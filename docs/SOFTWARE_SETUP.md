@@ -117,11 +117,11 @@ sudo apt install -y \
 
 ```bash
 cd ~
-git clone https://github.com/SSoggy-Group/yamper.git
+git clone https://github.com/SSoggyTacoMan/yamper.git
 cd yamper/software
 ```
 
-> Replace `SSoggy-Group` with your actual GitHub username if you forked the repository.
+> Replace `SSoggyTacoMan` with your actual GitHub username if you forked the repository.
 
 ## 7. Create a Python virtual environment
 
