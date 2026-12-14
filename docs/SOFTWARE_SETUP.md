@@ -203,6 +203,14 @@ python3 tools/test_openai.py
 
 You should hear the robot say a greeting.
 
+### Run the combined self-test
+
+```bash
+python3 tools/self_test.py
+```
+
+This checks config, provider key presence, audio devices, internet, OLEDs, button, PiSugar battery (if present), and the shutdown sudoers permission.
+
 ## 11. Run Yamper manually
 
 Once all tests pass:
@@ -279,7 +287,7 @@ pi ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now
 Yamper calls `sudo -n /usr/sbin/shutdown -h now` on a long button press. Test the permission safely without powering off (the probe uses `sudo -n -l`):
 
 ```bash
-python3 ~/yamper/software/tools/self_test.py
+~/yamper/software/.venv/bin/python3 ~/yamper/software/tools/self_test.py
 ```
 
 Look for `[OK] Shutdown permission present` in the output.
@@ -381,6 +389,26 @@ BATTERY_POLL_SECONDS=60
 
 `python3 tools/self_test.py` checks `get battery` and prints `[OK] PiSugar battery: ...%`, or `[SKIP] PiSugar server not detected (optional)`.
 
+## 14. Safety and privacy
+
+Defaults protect recordings and conversations:
+
+- **Recording indicator:** the button LED lights up only while Yamper is listening/recording (`listening` eyes state). It turns off for thinking, speaking, errors, and idle. The 0.15 s startup settle time happens with the LED on and the microphone guard checks the button is still held before opening the audio stream.
+- **Never record unless the button is held:** `process_audio_interaction` checks the button before listening, and both real and fake microphone adapters check `is_pressed_func()` before opening a stream / reading audio and discard audio if the button was released. If the button is not held, no recording starts.
+- **No audio on disk by default:** recordings and TTS stay in memory. Temporary files only exist for MP3 fallback decoding (`ffmpeg`) or the macOS `afplay` fallback; they are created in `/dev/shm` (tmpfs) on Linux when available and removed in `finally` via `TemporaryDirectory`. The pipeline never calls `save_wav`; only the manual `tools/test_mic.py` writes `test_recording.wav` when you run it yourself.
+- **History cap:** conversation history is trimmed by whole turns and by character/token budgets using `MAX_HISTORY` (default 10 turns), `MAX_HISTORY_CHARS` (default 4000), and `MAX_HISTORY_TOKENS` (default 1000 estimated tokens).
+- **No transcript logging by default:** `user said:` and `yamper says:` lines are suppressed unless `DEBUG_LOG_TRANSCRIPTS=1` is set in `software/.env`. The `YAMPER_TIMING` line contains only stage durations, outcome, and segment count — no transcript text. Leave debug logging off for normal use; if you enable it temporarily, remove it afterwards.
+- **Prompt behavior:** the system prompt tells Yamper it is an AI (not a human), asks for short age-appropriate answers (one to three sentences), refuses unsafe topics (self-harm, violence, weapons, sexual content, drugs/alcohol, illegal/dangerous activities), redirects to a trusted adult or safe topic, and avoids medical/legal/emergency advice.
+
+To enable temporary transcript logging for debugging:
+
+```bash
+# in software/.env
+DEBUG_LOG_TRANSCRIPTS=1
+```
+
+Then revert to `0` (or remove the line) when finished; `journalctl -u yamper` retains logs according to your journald configuration.
+
 ---
 
 ## Troubleshooting
@@ -435,7 +463,11 @@ python3 ~/yamper/software/tools/self_test.py
 ### MP3 playback fails
 
 - Make sure `ffmpeg` is installed: `sudo apt install ffmpeg`
-- The `pydub` package uses `ffmpeg` to decode MP3 files from OpenAI TTS.
+- OpenAI TTS now requests WAV (`response_format="wav"`) and decodes PCM directly without pydub/ffmpeg. The gTTS fallback still returns MP3, which uses `pydub` + `ffmpeg` (or the macOS `afplay` fallback) to decode.
+
+### No transcripts in logs
+
+- This is the default privacy behavior. `user said:` / `yamper says:` lines only appear when `DEBUG_LOG_TRANSCRIPTS=1` is set in `software/.env`. The `YAMPER_TIMING` line never contains transcript text.
 
 ### Audio too quiet or too loud
 
@@ -449,7 +481,9 @@ python3 ~/yamper/software/tools/self_test.py
 ```
 yamper/
 ├── docs/
-│   └── SOFTWARE_SETUP.md       # this file
+│   ├── SOFTWARE_SETUP.md       # this file
+│   ├── PERFORMANCE.md          # timing line, latency table (Pi numbers pending)
+│   └── OWNER_TASKS.md          # real-hardware checks for the owner
 ├── software/
 │   ├── .env                    # your keys (not in git, canonical location)
 │   ├── .env.example            # canonical template, copy to software/.env

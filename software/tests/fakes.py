@@ -17,8 +17,9 @@ class RecordingEyes:
 class RecordingButton:
     """Minimal button + LED stub."""
 
-    def __init__(self, pressed_sequence=None):
+    def __init__(self, pressed_sequence=None, pressed=False):
         self.pressed_sequence = list(pressed_sequence or [])
+        self.pressed = pressed
         self.led_on = None
         self.led_history = []
         self.cleaned = False
@@ -30,7 +31,7 @@ class RecordingButton:
     def is_pressed(self):
         if self.pressed_sequence:
             return self.pressed_sequence.pop(0)
-        return False
+        return self.pressed
 
     def wait_for_press(self, timeout=None):
         return False

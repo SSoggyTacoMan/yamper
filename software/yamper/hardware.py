@@ -183,6 +183,8 @@ class FakeMicrophone:
     ) -> bytes | None:
         pressed = bool(is_pressed_fn())
         self.record_calls.append((max_seconds, pressed))
+        if not pressed:
+            return None
         return self.wav_bytes  # type: ignore[return-value]
 
     def record_seconds(self, duration: float = 3.0) -> bytes | None:
@@ -551,6 +553,10 @@ class SoundDeviceMicrophone:
         total_frames = 0
         max_frames = int(rate * max_seconds)
 
+        if not is_pressed_fn():
+            print("button not held, not recording")
+            return None
+
         print("started recording...")
         stream = None
         try:
@@ -562,13 +568,21 @@ class SoundDeviceMicrophone:
                 device=config.MIC_DEVICE_INDEX,
             )
             stream.start()
+            if not is_pressed_fn():
+                stream.stop()
+                stream.close()
+                stream = None
+                print("button released, no recording")
+                return None
 
             while total_frames < max_frames:
-                data, _ = stream.read(chunk_frames)
-                frames.append(data.copy())
-                total_frames += len(data)
                 if not is_pressed_fn():
                     break
+                data, _ = stream.read(chunk_frames)
+                if not is_pressed_fn():
+                    break
+                frames.append(data.copy())
+                total_frames += len(data)
 
             stream.stop()
             stream.close()
@@ -625,6 +639,17 @@ class SoundDeviceMicrophone:
             return None
 
 
+def audio_temp_dir() -> str | None:
+    """Use Linux tmpfs /dev/shm for any temporary audio files when available."""
+    if (
+        sys.platform.startswith("linux")
+        and os.path.isdir("/dev/shm")
+        and os.access("/dev/shm", os.W_OK)
+    ):
+        return "/dev/shm"
+    return None
+
+
 class SoundDeviceSpeaker:
     def __init__(self, sd_module: Any = None):
         if sd_module is None:
@@ -670,31 +695,26 @@ class SoundDeviceSpeaker:
             print("pydub failed:", e)
 
         print("falling back to OS player / ffmpeg for mp3")
-        tmp_mp3_name = None
-        tmp_wav_name = None
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
-                tmp_mp3.write(mp3_bytes)
-                tmp_mp3_name = tmp_mp3.name
-            tmp_wav_name = tmp_mp3_name.replace(".mp3", ".wav")
+        with tempfile.TemporaryDirectory(
+            prefix="yamper-audio-", dir=audio_temp_dir()
+        ) as tmpdir:
+            mp3_path = os.path.join(tmpdir, "speech.mp3")
+            wav_path = os.path.join(tmpdir, "speech.wav")
+            with open(mp3_path, "wb") as f:
+                f.write(mp3_bytes)
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-i", tmp_mp3_name,
+                    "ffmpeg", "-y", "-i", mp3_path,
                     "-ar", str(config.TTS_SAMPLE_RATE), "-ac", "1",
-                    "-f", "wav", tmp_wav_name,
+                    "-f", "wav", wav_path,
                 ],
                 capture_output=True,
                 check=True,
                 timeout=config.PLAYBACK_TIMEOUT,
             )
-            with open(tmp_wav_name, "rb") as f:
+            with open(wav_path, "rb") as f:
                 wav_data = f.read()
             return self._decode_wav(wav_data)
-        finally:
-            if tmp_mp3_name and os.path.exists(tmp_mp3_name):
-                os.unlink(tmp_mp3_name)
-            if tmp_wav_name and os.path.exists(tmp_wav_name):
-                os.unlink(tmp_wav_name)
 
     def _timed_wav(self, wav_bytes: bytes) -> PlaybackResult:
         start = time.perf_counter()
@@ -717,25 +737,24 @@ class SoundDeviceSpeaker:
         )
 
     def _play_afplay(self, mp3_bytes: bytes) -> PlaybackResult:
-        tmp_mp3_name = None
         start = time.perf_counter()
         try:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
-                tmp_mp3.write(mp3_bytes)
-                tmp_mp3_name = tmp_mp3.name
-            subprocess.run(
-                ["afplay", tmp_mp3_name],
-                check=True,
-                timeout=config.PLAYBACK_TIMEOUT,
-            )
+            with tempfile.TemporaryDirectory(
+                prefix="yamper-audio-", dir=audio_temp_dir()
+            ) as tmpdir:
+                mp3_path = os.path.join(tmpdir, "speech.mp3")
+                with open(mp3_path, "wb") as f:
+                    f.write(mp3_bytes)
+                subprocess.run(
+                    ["afplay", mp3_path],
+                    check=True,
+                    timeout=config.PLAYBACK_TIMEOUT,
+                )
             # OS player decodes and plays in one process, so decode is not
             # separable here; report 0.0 decode and measured total as play.
             return PlaybackResult(True, 0.0, (time.perf_counter() - start) * 1000.0)
         except Exception:
             return PlaybackResult(False, 0.0, (time.perf_counter() - start) * 1000.0)
-        finally:
-            if tmp_mp3_name and os.path.exists(tmp_mp3_name):
-                os.unlink(tmp_mp3_name)
 
     def _timed_mp3(self, mp3_bytes: bytes) -> PlaybackResult:
         start = time.perf_counter()

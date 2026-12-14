@@ -70,7 +70,7 @@ def test_every_failure_ends_in_same_reset_state(
     monkeypatch, recorded_sleeps, capsys, failure, expected_message
 ):
     eyes = RecordingEyes()
-    button = RecordingButton()
+    button = RecordingButton(pressed=True)
     history = [{"role": "user", "content": "old"}]
 
     kwargs = {}
@@ -93,21 +93,21 @@ def test_every_failure_ends_in_same_reset_state(
         assert result == history
     assert eyes.state == "idle"
     assert eyes.states[-2:] == ["error", "idle"]
-    assert button.led_on is True
+    assert button.led_on is False
     assert button.led_history[0] is False
     assert 2.0 in recorded_sleeps
     assert expected_message in capsys.readouterr().out
 
 
-def test_success_resets_to_idle_and_led_on(monkeypatch, recorded_sleeps):
+def test_success_resets_to_idle_and_led_off(monkeypatch, recorded_sleeps):
     eyes = RecordingEyes()
-    button = RecordingButton()
+    button = RecordingButton(pressed=True)
     history = []
     _run_interaction(monkeypatch, {})
     result = main.process_audio_interaction(eyes, button, history)
     assert result[-1]["content"] == "hi back"
     assert eyes.states == ["listening", "thinking", "speaking", "idle"]
-    assert button.led_on is True
+    assert button.led_on is False
 
 
 def test_long_press_returns_shutdown_without_error_path(monkeypatch, recorded_sleeps):
@@ -122,7 +122,7 @@ def test_long_press_returns_shutdown_without_error_path(monkeypatch, recorded_sl
         return WAV
 
     monkeypatch.setattr(main.audio, "record_while_pressed", record)
-    times = iter([100.0, 100.0 + config.SHUTDOWN_HOLD_SECONDS + 1.0])
+    times = iter([100.0, 100.0, 100.0 + config.SHUTDOWN_HOLD_SECONDS + 1.0])
     monkeypatch.setattr(main.time, "time", lambda: next(times))
     button.is_pressed = lambda: True
 
@@ -136,7 +136,7 @@ def test_long_press_returns_shutdown_without_error_path(monkeypatch, recorded_sl
 
 def test_short_press_processes_normally_through_check_button(monkeypatch, recorded_sleeps):
     eyes = RecordingEyes()
-    button = RecordingButton(pressed_sequence=[False])
+    button = RecordingButton(pressed_sequence=[True, True, False])
     history = []
     calls = _run_interaction(monkeypatch, {})
 
@@ -149,7 +149,7 @@ def test_short_press_processes_normally_through_check_button(monkeypatch, record
     assert result[-1]["content"] == "hi back"
     assert calls["transcribe"] == 1
     assert eyes.state == "idle"
-    assert button.led_on is True
+    assert button.led_on is False
 
 
 def test_chat_retries_once_with_backoff_and_explicit_timeout(monkeypatch):

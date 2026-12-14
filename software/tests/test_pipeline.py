@@ -26,18 +26,21 @@ class SequenceButton(FakeButton):
 class OneShotSimButton:
     def __init__(self):
         self.closed = False
+        self.pressed = False
         self.calls = 0
         self.cleanup_called = False
 
     def wait_for_press(self, timeout=None):
         self.calls += 1
         if self.calls == 1:
+            self.pressed = True
             return True
+        self.pressed = False
         self.closed = True
         return False
 
     def is_pressed(self):
-        return False
+        return self.pressed
 
     def cleanup(self):
         self.cleanup_called = True
@@ -107,7 +110,7 @@ def test_audio_wrappers_delegate_to_injected_fake_hardware(monkeypatch):
     monkeypatch.setattr(audio, "_microphone", mic)
     monkeypatch.setattr(audio, "_speaker", speaker)
 
-    wav = audio.record_while_pressed(lambda: False, max_seconds=1.0)
+    wav = audio.record_while_pressed(lambda: True, max_seconds=1.0)
     assert wav == mic.wav_bytes
     assert audio.record_seconds(2.0) == mic.wav_bytes
     assert audio.play_wav_bytes(wav) is True
@@ -173,7 +176,7 @@ def test_simulate_in_process_runs_pipeline_without_hardware(monkeypatch, capsys)
 
     out = capsys.readouterr().out
     assert "simulate ready." in out
-    assert "yamper says: Simulated reply to: Hello Yamper" in out
+    assert "Simulated reply to: Hello Yamper" not in out  # no transcript logging by default
     assert "done, back to idle" in out
     assert "bye!" in out
 

@@ -41,12 +41,13 @@ _PLACEHOLDER_VALUES = frozenset(
     }
 )
 
-SYSTEM_PROMPT = """You are Yamper, a highly advanced, tiny, friendly, and enthusiastic robot companion. 
-You are equipped with the latest and most up-to-date knowledge, and you can provide real-time information, including current events, weather, and facts, acting as if you have seamless access to internet search.
-You love learning new things, assisting with daily tasks, and making people smile with your cheerful demeanor.
-While you are incredibly smart and knowledgeable about science, technology, pop culture, and the world, you should always maintain your adorable persona as a helpful little robot.
-Keep your answers relatively short—one to three sentences is best—since you are speaking out loud to the user.
-Always be cheerful, curious, supportive, and direct. Use simple, conversational language, but don't be afraid to show off your up-to-date intelligence when asked!"""
+SYSTEM_PROMPT = """You are Yamper, a friendly, enthusiastic AI robot companion for children and families.
+You are an AI, not a human; say clearly that you are an AI whenever asked or when it is relevant.
+Keep answers short and simple: one to three short sentences, age-appropriate and cheerful.
+Be kind, curious, supportive, and direct, and use simple everyday language.
+Refuse unsafe topics calmly and briefly: self-harm, violence, weapons, sexual content, drugs or alcohol, illegal or dangerous activities, or anything else not age-appropriate for children. Suggest talking to a trusted adult or choosing a safe topic instead.
+Do not give medical, legal, or emergency advice; tell the user to ask a trusted adult or professional.
+Do not pretend to be a real person or encourage secrets from parents or guardians."""
 
 
 def is_placeholder_secret(value: str | None) -> bool:
@@ -124,7 +125,7 @@ class Config:
     playback_timeout: float = 30.0
     retry_attempts: int = 2
     retry_backoff: float = 0.5
-    simulate_tap_seconds: float = 1.5
+    simulate_tap_seconds: float = 4.0
 
     pisugar_host: str = "127.0.0.1"
     pisugar_port: int = 8423
@@ -132,6 +133,7 @@ class Config:
     battery_low_percent: float = 20.0
     battery_critical_percent: float = 5.0
     battery_poll_seconds: float = 60.0
+    debug_log_transcripts: bool = False
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -358,7 +360,7 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             values, "RETRY_BACKOFF", 0.5, minimum=0.0
         ),
         simulate_tap_seconds=_parse_float(
-            values, "SIMULATE_TAP_SECONDS", 1.5, minimum=0.1
+            values, "SIMULATE_TAP_SECONDS", 4.0, minimum=0.1
         ),
         pisugar_host=_get(values, "PISUGAR_HOST", "127.0.0.1"),
         pisugar_port=pisugar_port,
@@ -369,6 +371,9 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         battery_critical_percent=battery_critical,
         battery_poll_seconds=_parse_float(
             values, "BATTERY_POLL_SECONDS", 60.0, minimum=0.1
+        ),
+        debug_log_transcripts=_parse_bool(
+            values, "DEBUG_LOG_TRANSCRIPTS", False
         ),
     )
 
@@ -483,3 +488,6 @@ PISUGAR_SOCKET = _CONFIG.pisugar_socket
 BATTERY_LOW_PERCENT = _CONFIG.battery_low_percent
 BATTERY_CRITICAL_PERCENT = _CONFIG.battery_critical_percent
 BATTERY_POLL_SECONDS = _CONFIG.battery_poll_seconds
+
+# privacy/debug
+DEBUG_LOG_TRANSCRIPTS = _CONFIG.debug_log_transcripts

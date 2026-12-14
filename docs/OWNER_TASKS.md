@@ -12,3 +12,4 @@ These are recorded, not done by the software-only agent session. Mark each off o
 - [ ] Measure latency on the Pi with a real API key: collect the `YAMPER_TIMING` journald lines, record the numbers in `docs/PERFORMANCE.md` (Pi timings are currently untested; no numbers guessed).
 - [ ] Measure latency on a laptop in simulate mode with a real API key and record it separately in `docs/PERFORMANCE.md`.
 - [ ] Confirm the `systemd` unit starts non-root as `pi`, uses journald (`journalctl -u yamper -f`), does not loop when `software/.env` is missing (preflight exits 78), and backs off/restarts on real failures.
+- [ ] Confirm on the Pi that the button LED is on only while recording, no audio files are left in `/dev/shm` or `/tmp` after interactions, and transcripts are absent from `journalctl -u yamper` unless `DEBUG_LOG_TRANSCRIPTS=1`.

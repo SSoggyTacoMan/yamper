@@ -83,7 +83,7 @@ def test_stream_chat_yields_deltas_with_retry_timeout_and_history(monkeypatch):
 def test_pipeline_timing_one_line_with_decode_and_play_totals(monkeypatch, capsys):
     monkeypatch.setattr(main.time, "sleep", lambda _s: None)
     eyes = RecordingEyes()
-    button = RecordingButton()
+    button = RecordingButton(pressed=True)
     speaker = FakeSpeaker(decode_ms=1.5, play_ms=2.5)
     ai = ScriptedAI(["First sentence. Second sentence."])
     history = []
@@ -139,7 +139,7 @@ def test_first_sentence_tts_starts_before_reply_stream_finishes(monkeypatch, cap
     speaker = FakeSpeaker()
     result = main.process_audio_interaction(
         RecordingEyes(),
-        RecordingButton(),
+        RecordingButton(pressed=True),
         [],
         microphone=FakeMicrophone(make_silence_wav(0.02)),
         speaker=speaker,
@@ -172,7 +172,7 @@ def test_playback_starts_while_next_sentence_is_synthesized(monkeypatch, capsys)
     speaker = OverlapSpeaker()
     main.process_audio_interaction(
         RecordingEyes(),
-        RecordingButton(),
+        RecordingButton(pressed=True),
         [],
         microphone=FakeMicrophone(make_silence_wav(0.02)),
         speaker=speaker,

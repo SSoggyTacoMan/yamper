@@ -61,13 +61,19 @@ def cleanup(eyes, *devices):
 
 
 def _fail(eyes, button, message, history):
-    """Shared failure path: show error briefly, reset eyes/idle and LED on."""
+    """Shared failure path: show error briefly, reset eyes/idle and LED off."""
     print(message)
     eyes.set_state("error")
     time.sleep(2.0)
     eyes.set_state("idle")
-    _set_led(button, True)
+    _set_led(button, False)
     return history
+
+
+def _log_transcript(prefix, text):
+    """Transcripts are private by default; opt in with DEBUG_LOG_TRANSCRIPTS=1."""
+    if config.DEBUG_LOG_TRANSCRIPTS:
+        print(prefix, text)
 
 
 _TTS_ERROR = object()
@@ -151,23 +157,40 @@ def process_audio_interaction(
     try:
         print("button pressed, listening...")
         _set_led(led, False)
-        eyes.set_state("listening")
-        time.sleep(0.15)
-
         press_start = time.time()
         shutdown_requested = [False]
 
-        def check_button():
-            if not button.is_pressed():
-                return False
-            if time.time() - press_start >= config.SHUTDOWN_HOLD_SECONDS:
-                shutdown_requested[0] = True
-                return False
-            return True
+        if not button.is_pressed():
+            print("button not held, not recording")
+            eyes.set_state("idle")
+            outcome = "not_held"
+            return history
 
-        record_start = time.perf_counter()
-        wav_bytes = record_fn(check_button)
-        timings["record_ms"] = (time.perf_counter() - record_start) * 1000.0
+        eyes.set_state("listening")
+        _set_led(led, True)  # recording indicator LED on only while listening/recording
+        wav_bytes = None
+        try:
+            time.sleep(0.15)
+            if not button.is_pressed():
+                print("button not held, not recording")
+                eyes.set_state("idle")
+                outcome = "not_held"
+                return history
+            press_start = time.time()
+
+            def check_button():
+                if not button.is_pressed():
+                    return False
+                if time.time() - press_start >= config.SHUTDOWN_HOLD_SECONDS:
+                    shutdown_requested[0] = True
+                    return False
+                return True
+
+            record_start = time.perf_counter()
+            wav_bytes = record_fn(check_button)
+            timings["record_ms"] = (time.perf_counter() - record_start) * 1000.0
+        finally:
+            _set_led(led, False)
 
         if shutdown_requested[0]:
             outcome = "shutdown"
@@ -187,7 +210,7 @@ def process_audio_interaction(
             outcome = "stt_failed"
             return _fail(eyes, led, "couldn't understand that", history)
 
-        print("user said:", text)
+        _log_transcript("user said:", text)
 
         sentence_queue = queue.Queue()
         audio_queue = queue.Queue()
@@ -267,7 +290,7 @@ def process_audio_interaction(
 
         reply = "".join(reply_parts)
         if reply:
-            print("yamper says:", reply)
+            _log_transcript("yamper says:", reply)
 
         tts_thread.join()
         play_thread.join()
@@ -291,7 +314,7 @@ def process_audio_interaction(
             return _fail(eyes, led, "playback failed", history)
 
         eyes.set_state("idle")
-        _set_led(led, True)
+        _set_led(led, False)
         print("done, back to idle")
         return history
     finally:
@@ -421,7 +444,6 @@ def _run_simulate(fake_audio=False):
         running = False
 
     _install_signal_handlers(stop)
-    led.set(True)
     print("simulate ready.")
 
     try:
@@ -491,7 +513,7 @@ def run_robot(simulate=False, fake_audio=False):
 
     print("wifi ok! yamper is ready.")
     eyes.set_state("idle")
-    _set_led(led, True)
+    _set_led(led, False)
     battery_watcher = battery.BatteryWatcher()
 
     while running:
