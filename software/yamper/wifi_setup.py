@@ -46,19 +46,21 @@ def run_setup_mode(eyes):
         
         if not ssid:
             wifi.set_setup_status("failed")
+            eyes.set_state("wifi_error")
             error_msg = "No network selected."
             continue
-            
+
         # 5. Connect to chosen WiFi
         print(f"Connecting to SSID '{ssid}'...")
         success = wifi.connect_to_wifi(ssid, password)
-        
+
         if success:
             wifi.set_setup_status("success")
             print("Connected successfully!")
             return True
         else:
             wifi.set_setup_status("failed")
+            eyes.set_state("wifi_error")
             print("Connection failed.")
             error_msg = "Failed to connect. Please check password and try again."
             # Wait a few seconds before restarting the hotspot

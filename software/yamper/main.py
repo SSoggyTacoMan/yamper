@@ -20,12 +20,22 @@ def cleanup(eyes, button):
     button.cleanup()
     print("bye!")
 
+def _fail(eyes, button, message, history):
+    """Shared failure path: show error briefly, reset eyes/idle and LED on."""
+    print(message)
+    eyes.set_state("error")
+    time.sleep(2.0)
+    eyes.set_state("idle")
+    button.set_led(True)
+    return history
+
+
 def process_audio_interaction(eyes, button, history):
     print("button pressed, listening...")
     button.set_led(False)
     eyes.set_state("listening")
     time.sleep(0.15)
-    
+
     press_start = time.time()
     shutdown_requested = [False]
 
@@ -38,55 +48,36 @@ def process_audio_interaction(eyes, button, history):
         return True
 
     wav_bytes = audio.record_while_pressed(check_button)
-    
+
     if shutdown_requested[0]:
         return "SHUTDOWN"
 
     if not wav_bytes:
-        print("audio capture failed :(")
-        eyes.set_state("error")
-        time.sleep(2.0)
-        eyes.set_state("idle")
-        button.set_led(True)
-        return history
+        return _fail(eyes, button, "audio capture failed :(", history)
 
     print("thinking...")
     eyes.set_state("thinking")
 
     text = audio.transcribe(wav_bytes)
     if not text:
-        print("couldn't understand that")
-        eyes.set_state("error")
-        time.sleep(2.0)
-        eyes.set_state("idle")
-        button.set_led(True)
-        return history
-        
+        return _fail(eyes, button, "couldn't understand that", history)
+
     print("user said:", text)
     reply, history = audio.chat(text, history)
-    
+
     if not reply:
-        print("llm failed")
-        eyes.set_state("error")
-        time.sleep(2.0)
-        eyes.set_state("idle")
-        button.set_led(True)
-        return history
-        
+        return _fail(eyes, button, "llm failed", history)
+
     print("yamper says:", reply)
     mp3_data = audio.text_to_speech(reply)
-    
+
     if not mp3_data:
-        print("tts failed")
-        eyes.set_state("error")
-        time.sleep(2.0)
-        eyes.set_state("idle")
-        button.set_led(True)
-        return history
+        return _fail(eyes, button, "tts failed", history)
 
     print("speaking...")
     eyes.set_state("speaking")
-    audio.play_mp3_bytes(mp3_data)
+    if not audio.play_mp3_bytes(mp3_data):
+        return _fail(eyes, button, "playback failed", history)
 
     eyes.set_state("idle")
     button.set_led(True)
@@ -110,18 +101,24 @@ def handle_wifi_setup(eyes, force_setup, is_running_func):
     if is_running_func():
         print("checking internet...")
     internet_working = wifi.internet_ok()
+    if not internet_working:
+        # Distinct offline eyes state while setup is needed; internet_ok has
+        # explicit timeout + retry so startup cannot hang on the check.
+        eyes.set_state("wifi_error")
 
     while is_running_func() and (force_setup or not internet_working):
         if force_setup:
             print("force setup requested.")
         else:
             print("no internet, entering setup mode...")
-            
+
         success = wifi_setup.run_setup_mode(eyes)
         if success:
             force_setup = False
             print("setup complete, checking internet again...")
             internet_working = wifi.internet_ok()
+            if not internet_working:
+                eyes.set_state("wifi_error")
         else:
             print("setup mode failed or aborted, retrying in a moment...")
             time.sleep(2)
