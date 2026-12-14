@@ -80,8 +80,8 @@ def _ping_once():
 
 def internet_ok():
     global _mock_connected
-    if is_mock() and _mock_connected:
-        return True
+    if is_mock():
+        return bool(_mock_connected)
 
     def operation():
         if not _ping_once():

@@ -1,5 +1,12 @@
+"""Prints button press/release events and toggles the button LED."""
+import sys
 import time
-from .button import Button
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from yamper.button import Button
+
 
 def main():
     print("testing button... press ctrl+c to quit")
@@ -19,6 +26,7 @@ def main():
         print("done")
     finally:
         btn.cleanup()
+
 
 if __name__ == "__main__":
     main()

@@ -1,5 +1,12 @@
+"""Cycles every eye state on both OLED displays for 3 seconds each."""
+import sys
 import time
-from .eyes import Eyes
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from yamper.eyes import Eyes
+
 
 def main():
     print("testing screens...")
@@ -17,6 +24,7 @@ def main():
     time.sleep(2)
     eyes.stop()
     print("done")
+
 
 if __name__ == "__main__":
     main()

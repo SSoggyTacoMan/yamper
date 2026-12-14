@@ -1,24 +1,33 @@
+"""Checks config, API key presence, audio devices, internet, eyes, button, speaker, and mic."""
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 print("=== Yamper Self Test ===")
 
 # 1. Config Test
 try:
-    from . import config
+    from yamper import config
     print("[OK] Config loaded")
 except Exception as e:
     print(f"[FAIL] Config load failed: {e}")
     sys.exit(1)
 
 # 2. API Key Test
-if config.USE_FREE_AI:
-    if config.HACKCLUB_API_KEY and config.HACKCLUB_API_KEY != "sk-your-key-here":
+if config.LLM_PROVIDER == "openrouter":
+    if not config.is_placeholder_secret(config.OPENROUTER_API_KEY):
+        print("[OK] OPENROUTER_API_KEY present")
+    else:
+        print("[FAIL] OPENROUTER_API_KEY missing")
+elif config.LLM_PROVIDER == "hackclub":
+    if not config.is_placeholder_secret(config.HACKCLUB_API_KEY):
         print("[OK] HACKCLUB_API_KEY present")
     else:
         print("[FAIL] HACKCLUB_API_KEY missing")
-else:
-    if config.OPENAI_API_KEY and config.OPENAI_API_KEY != "sk-your-key-here":
+elif config.LLM_PROVIDER == "openai":
+    if not config.is_placeholder_secret(config.OPENAI_API_KEY):
         print("[OK] OPENAI_API_KEY present")
     else:
         print("[FAIL] OPENAI_API_KEY missing")
@@ -35,7 +44,7 @@ except Exception as e:
 
 # 4. Internet Check
 try:
-    from . import wifi
+    from yamper import wifi
     if wifi.internet_ok():
         print("[OK] Internet connection works")
     else:
@@ -45,7 +54,7 @@ except Exception as e:
 
 # 5. I2C / OLED
 try:
-    from . import eyes
+    from yamper import eyes
     e = eyes.Eyes()
     e.start()
     e.set_state("thinking")
@@ -57,7 +66,7 @@ except Exception as ex:
 
 # 6. Button
 try:
-    from .button import Button
+    from yamper.button import Button
     b = Button()
     b.set_led(True)
     print("[OK] Button initialized")
@@ -67,7 +76,7 @@ except Exception as ex:
 
 # 7. Speaker beep
 try:
-    from . import audio
+    from yamper import audio
     import numpy as np
     import sounddevice as sd
     print("Playing beep...")
@@ -84,7 +93,7 @@ except Exception as ex:
 
 # 8. Mic record
 try:
-    from . import audio
+    from yamper import audio
     import sounddevice as sd
     print("Recording for 2 seconds...")
     if sys.platform != "darwin" and not audio.has_sd:

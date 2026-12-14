@@ -166,7 +166,7 @@ Run each test one at a time to verify your wiring:
 ### Test the OLED eyes
 
 ```bash
-python3 -m yamper.test_eyes
+python3 tools/test_eyes.py
 ```
 
 You should see different eye animations cycle on the OLED screens.
@@ -174,7 +174,7 @@ You should see different eye animations cycle on the OLED screens.
 ### Test the button
 
 ```bash
-python3 -m yamper.test_button
+python3 tools/test_button.py
 ```
 
 Press the button — you should see messages in the terminal. The LED should light up while the button is held. Press `Ctrl+C` to stop.
@@ -182,7 +182,7 @@ Press the button — you should see messages in the terminal. The LED should lig
 ### Test the microphone
 
 ```bash
-python3 -m yamper.test_mic
+python3 tools/test_mic.py
 ```
 
 Speak during the 3-second recording. It will play back what it heard.
@@ -190,7 +190,7 @@ Speak during the 3-second recording. It will play back what it heard.
 ### Test the speaker
 
 ```bash
-python3 -m yamper.test_speaker
+python3 tools/test_speaker.py
 ```
 
 You should hear a 440 Hz beep tone.
@@ -198,7 +198,7 @@ You should hear a 440 Hz beep tone.
 ### Test the OpenAI API
 
 ```bash
-python3 -m yamper.test_openai
+python3 tools/test_openai.py
 ```
 
 You should hear the robot say a greeting.
@@ -228,6 +228,17 @@ In simulate mode:
 - STT/LLM/TTS are mocked (no API key or network required).
 
 If the laptop has no usable audio device, add `--fake-audio` to use fake microphone/speaker implementations instead.
+
+### Run tests and lint (no hardware, no secrets)
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+cd ~/yamper
+ruff check software
+pytest --cov=yamper --cov-report=term-missing
+```
+
+CI runs the same `ruff check software` and `pytest` on Python 3.11 and 3.12 with hardware and network mocked and no secrets.
 
 If Yamper cannot connect to the internet, its eyes will show a WiFi setup screen and it will create a hotspot named **Yamper Setup**. Connect to this network on your phone or computer and open `http://192.168.4.1:8080` in your browser to enter your home WiFi credentials.
 
@@ -331,18 +342,29 @@ yamper/
 │   ├── requirements-dev.txt    # pytest + ruff
 │   ├── systemd/
 │   │   └── yamper.service      # autostart service
+│   ├── tests/                  # pytest suite (hardware/network mocked)
+│   ├── tools/                  # manual hardware/API scripts (see tools/README.md)
+│   │   ├── test_eyes.py        # test: OLED displays
+│   │   ├── test_button.py      # test: push button
+│   │   ├── test_mic.py         # test: microphone
+│   │   ├── test_speaker.py     # test: speaker
+│   │   ├── test_openai.py      # test: OpenAI API
+│   │   ├── test_hardware.py    # guided full hardware test
+│   │   └── self_test.py        # self test
 │   └── yamper/
 │       ├── __init__.py
-│       ├── config.py           # all settings and pin numbers
-│       ├── main.py             # main app loop
+│       ├── __main__.py         # python -m yamper --simulate
+│       ├── config.py           # validated settings and pin numbers
+│       ├── main.py             # main app loop + _fail error path
+│       ├── hardware.py         # display/button/LED/mic/speaker interfaces
+│       ├── simulate.py         # mock AI for simulation
 │       ├── eyes.py             # OLED eye animations
-│       ├── button.py           # GPIO button handler
-│       ├── audio.py            # mic, speaker, OpenAI API
-│       ├── test_eyes.py        # test: OLED displays
-│       ├── test_button.py      # test: push button
-│       ├── test_mic.py         # test: microphone
-│       ├── test_speaker.py     # test: speaker
-│       └── test_openai.py      # test: OpenAI API
+│       ├── button.py           # button facade over hardware interfaces
+│       ├── audio.py            # mic/speaker wrappers + STT/LLM/TTS
+│       ├── resilience.py       # retry with backoff helper
+│       ├── wifi.py             # network/hotspot helpers
+│       ├── wifi_portal.py      # captive portal + validation
+│       └── wifi_setup.py       # setup mode flow
 └── hardware/
     └── ...                     # 3D print files
 ```

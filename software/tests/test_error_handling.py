@@ -215,6 +215,7 @@ def test_transcribe_openai_retries_once_with_backoff_and_timeout(monkeypatch):
 def test_internet_ok_has_timeout_retry_backoff_and_bounded_failure(monkeypatch):
     sleeps = []
     calls = []
+    monkeypatch.setattr(wifi, "is_mock", lambda: False)
     monkeypatch.setattr(wifi.time, "sleep", lambda seconds: sleeps.append(seconds))
     monkeypatch.setattr(config, "RETRY_ATTEMPTS", 2)
     monkeypatch.setattr(config, "RETRY_BACKOFF", 0.25)
@@ -234,6 +235,7 @@ def test_internet_ok_has_timeout_retry_backoff_and_bounded_failure(monkeypatch):
 
 def test_internet_ok_succeeds_first_try(monkeypatch):
     sleeps = []
+    monkeypatch.setattr(wifi, "is_mock", lambda: False)
     monkeypatch.setattr(wifi.time, "sleep", lambda seconds: sleeps.append(seconds))
     monkeypatch.setattr(wifi.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0))
     assert wifi.internet_ok() is True

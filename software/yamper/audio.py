@@ -248,6 +248,50 @@ def transcribe(wav_bytes):
     return _transcribe_free(wav_bytes)
 
 
+def estimate_tokens(text):
+    """Cheap token estimate (about 4 characters per token)."""
+    return max(1, (len(text) + 3) // 4)
+
+
+def trim_history(history, max_turns=None, max_chars=None, max_tokens=None):
+    """Trim conversation history by whole turns and by char/token budget.
+
+    - max_turns: number of user/assistant pairs to keep (oldest dropped first).
+    - max_chars: maximum total characters across retained message contents.
+    - max_tokens: maximum estimated tokens across retained message contents.
+    Oldest complete turns are dropped until all limits are satisfied.
+    """
+    if max_turns is None:
+        max_turns = config.MAX_HISTORY
+    if max_chars is None:
+        max_chars = config.MAX_HISTORY_CHARS
+    if max_tokens is None:
+        max_tokens = config.MAX_HISTORY_TOKENS
+
+    messages = list(history or [])
+    if max_turns <= 0:
+        return []
+    max_messages = int(max_turns) * 2
+    if len(messages) > max_messages:
+        messages = messages[-max_messages:]
+
+    def total_chars(msgs):
+        return sum(len(str(m.get("content") or "")) for m in msgs)
+
+    def total_tokens(msgs):
+        return sum(
+            estimate_tokens(str(m.get("content") or "")) if (m.get("content") or "") else 0
+            for m in msgs
+        )
+
+    while messages and (
+        total_chars(messages) > max_chars or total_tokens(messages) > max_tokens
+    ):
+        drop = 2 if len(messages) >= 2 else 1
+        messages = messages[drop:]
+    return messages
+
+
 def chat(user_text, history=None):
     if history is None:
         history = []
@@ -255,15 +299,14 @@ def chat(user_text, history=None):
         reply = f"Mock reply: {user_text}"
         history.append({"role": "user", "content": user_text})
         history.append({"role": "assistant", "content": reply})
-        if len(history) > config.MAX_HISTORY * 2:
-            history = history[-(config.MAX_HISTORY * 2):]
-        return reply, history
+        return reply, trim_history(history)
 
     client = _get_client()
     if not client:
         return None, history
 
-    msgs = [{"role": "system", "content": config.SYSTEM_PROMPT}] + history + [
+    trimmed_history = trim_history(history)
+    msgs = [{"role": "system", "content": config.SYSTEM_PROMPT}] + trimmed_history + [
         {"role": "user", "content": user_text}
     ]
 
@@ -285,9 +328,7 @@ def chat(user_text, history=None):
         )
         history.append({"role": "user", "content": user_text})
         history.append({"role": "assistant", "content": reply})
-        if len(history) > config.MAX_HISTORY * 2:
-            history = history[-(config.MAX_HISTORY * 2):]
-        return reply, history
+        return reply, trim_history(history)
     except Exception as e:
         print("chat failed:", e)
         return None, history

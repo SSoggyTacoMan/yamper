@@ -37,10 +37,9 @@ class MockAI:
         history = list(history)
         history.append({"role": "user", "content": user_text})
         history.append({"role": "assistant", "content": reply})
-        limit = config.MAX_HISTORY * 2
-        if len(history) > limit:
-            history = history[-limit:]
-        return reply, history
+        from .audio import trim_history
+
+        return reply, trim_history(history)
 
     def text_to_speech(self, text: str) -> bytes:
         return _tone_wav(text)

@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            software/requirements.txt
+            software/requirements-dev.txt
+      - name: Install runtime and dev dependencies (no hardware)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r software/requirements.txt -r software/requirements-dev.txt
+      - name: Ruff critical checks
+        run: ruff check software
+      - name: Pytest (hardware and network mocked)
+        run: pytest --cov=yamper --cov-report=term-missing
