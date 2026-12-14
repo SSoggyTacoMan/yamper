@@ -1,7 +1,9 @@
 import argparse
+import queue
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from . import audio
@@ -14,6 +16,7 @@ from .hardware import (
     FakeMicrophone,
     FakeSpeaker,
     KeyboardButton,
+    PlaybackResult,
     TerminalLed,
     create_microphone,
     create_speaker,
@@ -66,6 +69,43 @@ def _fail(eyes, button, message, history):
     return history
 
 
+_TTS_ERROR = object()
+
+
+def _timed_playback_fn(speaker):
+    if speaker is None:
+        return audio.play_audio_timed
+    if hasattr(speaker, "play_audio_timed"):
+        return speaker.play_audio_timed
+
+    def fallback(audio_bytes):
+        start = time.perf_counter()
+        ok = speaker.play_audio(audio_bytes)
+        return PlaybackResult(
+            ok=ok,
+            decode_ms=0.0,
+            play_ms=(time.perf_counter() - start) * 1000.0,
+        )
+
+    return fallback
+
+
+def _emit_timing(timings, outcome):
+    """Emit all per-stage timings as one journald-friendly line."""
+    fields = [
+        f"outcome={outcome}",
+        f"record_ms={timings.get('record_ms', 0.0):.1f}",
+        f"stt_ms={timings.get('stt_ms', 0.0):.1f}",
+        f"llm_ms={timings.get('llm_ms', 0.0):.1f}",
+        f"tts_ms={timings.get('tts_ms', 0.0):.1f}",
+        f"decode_ms={timings.get('decode_ms', 0.0):.1f}",
+        f"play_ms={timings.get('play_ms', 0.0):.1f}",
+        f"total_ms={timings.get('total_ms', 0.0):.1f}",
+        f"segments={timings.get('segments', 0)}",
+    ]
+    print("YAMPER_TIMING " + " ".join(fields), flush=True)
+
+
 def process_audio_interaction(
     eyes, button, history, *, led=None, microphone=None, speaker=None, ai=None
 ):
@@ -78,66 +118,184 @@ def process_audio_interaction(
         else audio.record_while_pressed
     )
     transcribe_fn = ai.transcribe if ai is not None else audio.transcribe
-    chat_fn = ai.chat if ai is not None else audio.chat
     tts_fn = ai.text_to_speech if ai is not None else audio.text_to_speech
-    if speaker is not None:
-        play_fn = speaker.play_audio
+    play_timed_fn = _timed_playback_fn(speaker)
+
+    if ai is not None:
+        stream_fn = getattr(ai, "stream_chat", None)
+        if stream_fn is None:
+            chat_fn = ai.chat
+
+            def stream_fn(user_text, hist):
+                reply, new_history = chat_fn(user_text, hist)
+                if reply:
+                    if new_history is not hist:
+                        hist[:] = new_history
+                    yield reply
     else:
-        play_fn = audio.play_mp3_bytes
+        stream_fn = audio.stream_chat
 
-    print("button pressed, listening...")
-    _set_led(led, False)
-    eyes.set_state("listening")
-    time.sleep(0.15)
+    timings = {
+        "record_ms": 0.0,
+        "stt_ms": 0.0,
+        "llm_ms": 0.0,
+        "tts_ms": 0.0,
+        "decode_ms": 0.0,
+        "play_ms": 0.0,
+        "segments": 0,
+    }
+    outcome = "ok"
+    total_start = time.perf_counter()
 
-    press_start = time.time()
-    shutdown_requested = [False]
+    try:
+        print("button pressed, listening...")
+        _set_led(led, False)
+        eyes.set_state("listening")
+        time.sleep(0.15)
 
-    def check_button():
-        if not button.is_pressed():
-            return False
-        if time.time() - press_start >= config.SHUTDOWN_HOLD_SECONDS:
-            shutdown_requested[0] = True
-            return False
-        return True
+        press_start = time.time()
+        shutdown_requested = [False]
 
-    wav_bytes = record_fn(check_button)
+        def check_button():
+            if not button.is_pressed():
+                return False
+            if time.time() - press_start >= config.SHUTDOWN_HOLD_SECONDS:
+                shutdown_requested[0] = True
+                return False
+            return True
 
-    if shutdown_requested[0]:
-        return "SHUTDOWN"
+        record_start = time.perf_counter()
+        wav_bytes = record_fn(check_button)
+        timings["record_ms"] = (time.perf_counter() - record_start) * 1000.0
 
-    if not wav_bytes:
-        return _fail(eyes, led, "audio capture failed :(", history)
+        if shutdown_requested[0]:
+            outcome = "shutdown"
+            return "SHUTDOWN"
 
-    print("thinking...")
-    eyes.set_state("thinking")
+        if not wav_bytes:
+            outcome = "mic_failed"
+            return _fail(eyes, led, "audio capture failed :(", history)
 
-    text = transcribe_fn(wav_bytes)
-    if not text:
-        return _fail(eyes, led, "couldn't understand that", history)
+        print("thinking...")
+        eyes.set_state("thinking")
 
-    print("user said:", text)
-    reply, history = chat_fn(text, history)
+        stt_start = time.perf_counter()
+        text = transcribe_fn(wav_bytes)
+        timings["stt_ms"] = (time.perf_counter() - stt_start) * 1000.0
+        if not text:
+            outcome = "stt_failed"
+            return _fail(eyes, led, "couldn't understand that", history)
 
-    if not reply:
-        return _fail(eyes, led, "llm failed", history)
+        print("user said:", text)
 
-    print("yamper says:", reply)
-    audio_data = tts_fn(reply)
+        sentence_queue = queue.Queue()
+        audio_queue = queue.Queue()
+        worker_lock = threading.Lock()
+        worker_state = {
+            "tts_ms": 0.0,
+            "decode_ms": 0.0,
+            "play_ms": 0.0,
+            "segments": 0,
+            "tts_error": None,
+            "play_error": None,
+            "speaking_started": False,
+        }
 
-    if not audio_data:
-        return _fail(eyes, led, "tts failed", history)
+        def tts_worker():
+            while True:
+                sentence = sentence_queue.get()
+                if sentence is None:
+                    audio_queue.put(None)
+                    return
+                t0 = time.perf_counter()
+                audio_data = tts_fn(sentence)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if not audio_data:
+                    with worker_lock:
+                        worker_state["tts_error"] = "tts failed"
+                    audio_queue.put(_TTS_ERROR)
+                    return
+                with worker_lock:
+                    worker_state["tts_ms"] += elapsed_ms
+                    worker_state["segments"] += 1
+                audio_queue.put(audio_data)
 
-    print("speaking...")
-    eyes.set_state("speaking")
-    if not play_fn(audio_data):
-        return _fail(eyes, led, "playback failed", history)
+        def playback_worker():
+            while True:
+                audio_data = audio_queue.get()
+                if audio_data is None:
+                    return
+                if audio_data is _TTS_ERROR:
+                    return
+                if not worker_state["speaking_started"]:
+                    worker_state["speaking_started"] = True
+                    eyes.set_state("speaking")
+                result = play_timed_fn(audio_data)
+                with worker_lock:
+                    worker_state["decode_ms"] += result.decode_ms
+                    worker_state["play_ms"] += result.play_ms
+                if not result.ok:
+                    with worker_lock:
+                        worker_state["play_error"] = "playback failed"
+                    return
 
-    eyes.set_state("idle")
-    _set_led(led, True)
-    print("done, back to idle")
-    return history
+        tts_thread = threading.Thread(target=tts_worker, daemon=True)
+        play_thread = threading.Thread(target=playback_worker, daemon=True)
+        tts_thread.start()
+        play_thread.start()
 
+        splitter = audio.SentenceSplitter()
+        reply_parts = []
+        llm_start = time.perf_counter()
+        stream_error = None
+        try:
+            for delta in stream_fn(text, history):
+                if not delta:
+                    continue
+                reply_parts.append(delta)
+                for sentence in splitter.feed(delta):
+                    sentence_queue.put(sentence)
+            for sentence in splitter.flush():
+                sentence_queue.put(sentence)
+        except Exception as exc:
+            stream_error = exc
+            print("llm failed:", exc)
+        finally:
+            timings["llm_ms"] = (time.perf_counter() - llm_start) * 1000.0
+            sentence_queue.put(None)
+
+        reply = "".join(reply_parts)
+        if reply:
+            print("yamper says:", reply)
+
+        tts_thread.join()
+        play_thread.join()
+
+        timings["tts_ms"] = worker_state["tts_ms"]
+        timings["decode_ms"] = worker_state["decode_ms"]
+        timings["play_ms"] = worker_state["play_ms"]
+        timings["segments"] = worker_state["segments"]
+
+        if not reply:
+            outcome = "llm_failed"
+            return _fail(eyes, led, "llm failed", history)
+        if stream_error is not None and not reply_parts:
+            outcome = "llm_failed"
+            return _fail(eyes, led, "llm failed", history)
+        if worker_state["tts_error"]:
+            outcome = "tts_failed"
+            return _fail(eyes, led, "tts failed", history)
+        if worker_state["play_error"]:
+            outcome = "playback_failed"
+            return _fail(eyes, led, "playback failed", history)
+
+        eyes.set_state("idle")
+        _set_led(led, True)
+        print("done, back to idle")
+        return history
+    finally:
+        timings["total_ms"] = (time.perf_counter() - total_start) * 1000.0
+        _emit_timing(timings, outcome)
 
 def check_force_setup(button):
     if not button.is_pressed():

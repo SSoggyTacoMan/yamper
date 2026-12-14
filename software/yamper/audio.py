@@ -1,12 +1,14 @@
 """Audio pipeline: AI providers plus thin wrappers over hardware interfaces."""
 
 import io
+import re
+import time
 import wave
 
 import numpy as np
 
 from . import config
-from .hardware import create_microphone, create_speaker
+from .hardware import PlaybackResult, create_microphone, create_speaker
 from .resilience import with_retry
 
 try:
@@ -75,6 +77,15 @@ def play_mp3_bytes(mp3_bytes):
 
 def play_audio(audio_bytes):
     return get_speaker().play_audio(audio_bytes)
+
+
+def play_audio_timed(audio_bytes):
+    speaker = get_speaker()
+    if hasattr(speaker, "play_audio_timed"):
+        return speaker.play_audio_timed(audio_bytes)
+    start = time.perf_counter()
+    ok = speaker.play_audio(audio_bytes)
+    return PlaybackResult(ok=ok, decode_ms=0.0, play_ms=(time.perf_counter() - start) * 1000.0)
 
 
 def play_tone(frequency=440.0, duration=2.0, volume=0.5):
@@ -292,6 +303,46 @@ def trim_history(history, max_turns=None, max_chars=None, max_tokens=None):
     return messages
 
 
+class SentenceSplitter:
+    """Split streamed text deltas into sentences for early TTS starts."""
+
+    def __init__(self):
+        self.buffer = ""
+
+    def feed(self, delta):
+        self.buffer += delta or ""
+        sentences = []
+        while True:
+            match = re.search(r"[.!?]+[\"') \]]*(?:\s+|\n+|$)", self.buffer)
+            if not match:
+                break
+            end = match.end()
+            sentence = self.buffer[:end].strip()
+            self.buffer = self.buffer[end:].lstrip()
+            if sentence:
+                sentences.append(sentence)
+        return sentences
+
+    def flush(self):
+        sentence = self.buffer.strip()
+        self.buffer = ""
+        return [sentence] if sentence else []
+
+
+def _extract_stream_delta(chunk):
+    if isinstance(chunk, dict):
+        choices = chunk.get("choices") or []
+        if not choices:
+            return ""
+        delta = choices[0].get("delta") or {}
+        return delta.get("content") or ""
+    choices = getattr(chunk, "choices", None) or []
+    if not choices:
+        return ""
+    delta = getattr(choices[0], "delta", None)
+    return (getattr(delta, "content", None) or "") if delta is not None else ""
+
+
 def chat(user_text, history=None):
     if history is None:
         history = []
@@ -332,6 +383,74 @@ def chat(user_text, history=None):
     except Exception as e:
         print("chat failed:", e)
         return None, history
+
+
+def stream_chat(user_text, history=None):
+    """Yield reply text deltas; mutate ``history`` in place when complete.
+
+    Falls back to the non-streaming :func:`chat` when no client is available
+    (which also keeps the old mocked pipeline hooks working in tests).
+    """
+    if history is None:
+        history = []
+    if config.LLM_PROVIDER == "mock":
+        reply = f"Mock reply: {user_text}"
+        history.append({"role": "user", "content": user_text})
+        history.append({"role": "assistant", "content": reply})
+        history[:] = trim_history(history)
+        if reply:
+            yield reply
+        return
+
+    client = _get_client()
+    if not client:
+        reply, new_history = chat(user_text, history)
+        if reply:
+            history[:] = new_history
+            yield reply
+        return
+
+    trimmed_history = trim_history(history)
+    msgs = [{"role": "system", "content": config.SYSTEM_PROMPT}] + trimmed_history + [
+        {"role": "user", "content": user_text}
+    ]
+    full = ""
+    attempts = max(1, int(config.RETRY_ATTEMPTS))
+    for attempt in range(1, attempts + 1):
+        yielded_any = False
+        try:
+            stream = client.chat.completions.create(
+                model=config.CHAT_MODEL,
+                messages=msgs,
+                max_tokens=200,
+                timeout=config.LLM_TIMEOUT,
+                stream=True,
+            )
+            try:
+                for chunk in stream:
+                    delta = _extract_stream_delta(chunk)
+                    if delta:
+                        full += delta
+                        yielded_any = True
+                        yield delta
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+            break
+        except Exception as exc:
+            if yielded_any:
+                print("chat stream failed:", exc)
+                break
+            if attempt >= attempts:
+                print("chat failed:", exc)
+                break
+            time.sleep(config.RETRY_BACKOFF * (2 ** (attempt - 1)))
+
+    if full:
+        history.append({"role": "user", "content": user_text})
+        history.append({"role": "assistant", "content": full})
+        history[:] = trim_history(history)
 
 
 def _mock_tts_wav(text):
@@ -385,6 +504,7 @@ def _text_to_speech_openai(text):
             model=config.TTS_MODEL,
             voice=config.TTS_VOICE,
             input=text,
+            response_format="wav",
             timeout=config.TTS_TIMEOUT,
         )
         data = res.content

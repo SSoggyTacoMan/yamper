@@ -260,6 +260,7 @@ def test_openai_tts_retries_once_with_backoff_and_timeout(monkeypatch, recorded_
     assert audio._text_to_speech_openai("hi") == b"OPENAI-MP3"
     assert len(calls) == 2
     assert calls[0]["timeout"] == 9.0
+    assert calls[0]["response_format"] == "wav"
     assert recorded_sleep == [0.25]
 
 

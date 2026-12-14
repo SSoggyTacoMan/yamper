@@ -16,6 +16,7 @@ import tempfile
 import time
 import wave
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from . import config
@@ -45,10 +46,18 @@ class Microphone(Protocol):
     def record_seconds(self, duration: float = 3.0) -> bytes | None: ...
 
 
+@dataclass
+class PlaybackResult:
+    ok: bool
+    decode_ms: float = 0.0
+    play_ms: float = 0.0
+
+
 class Speaker(Protocol):
     def play_wav_bytes(self, wav_bytes: bytes) -> bool: ...
     def play_mp3_bytes(self, mp3_bytes: bytes) -> bool: ...
     def play_audio(self, audio_bytes: bytes) -> bool: ...
+    def play_audio_timed(self, audio_bytes: bytes) -> PlaybackResult: ...
     def play_tone(
         self, frequency: float = 440.0, duration: float = 2.0, volume: float = 0.5
     ) -> bool: ...
@@ -182,13 +191,16 @@ class FakeMicrophone:
 
 
 class FakeSpeaker:
-    def __init__(self, fail: bool = False):
+    def __init__(self, fail: bool = False, decode_ms: float = 0.0, play_ms: float = 0.0):
         self.fail = fail
+        self.decode_ms = decode_ms
+        self.play_ms = play_ms
         self.played: list[tuple[str, Any]] = []
         self.wav_calls: list[bytes] = []
         self.mp3_calls: list[bytes] = []
         self.tone_calls: list[tuple[float, float, float]] = []
         self.audio_calls: list[bytes] = []
+        self.timed_audio_calls: list[tuple[bytes, PlaybackResult]] = []
 
     def _result(self) -> bool:
         return not self.fail
@@ -208,6 +220,12 @@ class FakeSpeaker:
         kind = "wav" if audio_bytes[:4] == b"RIFF" else "mp3"
         self.played.append((kind, audio_bytes))
         return self._result()
+
+    def play_audio_timed(self, audio_bytes: bytes) -> PlaybackResult:
+        ok = self.play_audio(audio_bytes)
+        result = PlaybackResult(ok=ok, decode_ms=self.decode_ms, play_ms=self.play_ms)
+        self.timed_audio_calls.append((audio_bytes, result))
+        return result
 
     def play_tone(
         self, frequency: float = 440.0, duration: float = 2.0, volume: float = 0.5
@@ -614,65 +632,38 @@ class SoundDeviceSpeaker:
             sd_module = sd
         self._sd = sd_module
 
-    def play_wav_bytes(self, wav_bytes: bytes) -> bool:
+    def _decode_wav(self, wav_bytes: bytes):
+        import numpy as np
+
+        buf = io.BytesIO(wav_bytes)
+        with wave.open(buf, "rb") as wf:
+            rate = wf.getframerate()
+            channels = wf.getnchannels()
+            frames = wf.readframes(wf.getnframes())
+            dtype = "int16" if wf.getsampwidth() == 2 else "int32"
+        data = np.frombuffer(frames, dtype=dtype)
+        if channels > 1:
+            data = data.reshape(-1, channels)
+        if len(data) == 0:
+            raise ValueError("empty wav audio")
+        return data, rate
+
+    def _play_pcm(self, data, rate: int) -> None:
+        self._sd.play(data, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX)
+        self._sd.wait()
+
+    def _decode_mp3(self, mp3_bytes: bytes):
         import numpy as np
 
         try:
-            buf = io.BytesIO(wav_bytes)
-            with wave.open(buf, "rb") as wf:
-                rate = wf.getframerate()
-                channels = wf.getnchannels()
-                frames = wf.readframes(wf.getnframes())
-                dtype = "int16" if wf.getsampwidth() == 2 else "int32"
-
-            data = np.frombuffer(frames, dtype=dtype)
-            if channels > 1:
-                data = data.reshape(-1, channels)
-
-            self._sd.play(
-                data, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX
-            )
-            self._sd.wait()
-            return True
-        except Exception as e:
-            print("wav play failed:", e)
-            return False
-
-    def play_mp3_bytes(self, mp3_bytes: bytes) -> bool:
-        if sys.platform == "darwin":
-            tmp_mp3_name = None
-            try:
-                with tempfile.NamedTemporaryFile(
-                    suffix=".mp3", delete=False
-                ) as tmp_mp3:
-                    tmp_mp3.write(mp3_bytes)
-                    tmp_mp3_name = tmp_mp3.name
-                subprocess.run(
-                    ["afplay", tmp_mp3_name],
-                    check=True,
-                    timeout=config.PLAYBACK_TIMEOUT,
-                )
-                return True
-            except Exception:
-                pass
-            finally:
-                if tmp_mp3_name and os.path.exists(tmp_mp3_name):
-                    os.unlink(tmp_mp3_name)
-
-        try:
-            import numpy as np
             from pydub import AudioSegment
 
             seg = AudioSegment.from_mp3(io.BytesIO(mp3_bytes))
             seg = seg.set_channels(1).set_frame_rate(config.TTS_SAMPLE_RATE)
             raw = np.array(seg.get_array_of_samples(), dtype=np.int16)
-            self._sd.play(
-                raw,
-                samplerate=config.TTS_SAMPLE_RATE,
-                device=config.SPEAKER_DEVICE_INDEX,
-            )
-            self._sd.wait()
-            return True
+            if len(raw) == 0:
+                raise ValueError("empty mp3 audio")
+            return raw, config.TTS_SAMPLE_RATE
         except ImportError:
             pass
         except Exception as e:
@@ -682,12 +673,9 @@ class SoundDeviceSpeaker:
         tmp_mp3_name = None
         tmp_wav_name = None
         try:
-            with tempfile.NamedTemporaryFile(
-                suffix=".mp3", delete=False
-            ) as tmp_mp3:
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
                 tmp_mp3.write(mp3_bytes)
                 tmp_mp3_name = tmp_mp3.name
-
             tmp_wav_name = tmp_mp3_name.replace(".mp3", ".wav")
             subprocess.run(
                 [
@@ -699,23 +687,91 @@ class SoundDeviceSpeaker:
                 check=True,
                 timeout=config.PLAYBACK_TIMEOUT,
             )
-
             with open(tmp_wav_name, "rb") as f:
                 wav_data = f.read()
-            return self.play_wav_bytes(wav_data)
-        except Exception as e:
-            print("ffmpeg fallback failed:", e)
-            return False
+            return self._decode_wav(wav_data)
         finally:
             if tmp_mp3_name and os.path.exists(tmp_mp3_name):
                 os.unlink(tmp_mp3_name)
             if tmp_wav_name and os.path.exists(tmp_wav_name):
                 os.unlink(tmp_wav_name)
 
-    def play_audio(self, audio_bytes: bytes) -> bool:
+    def _timed_wav(self, wav_bytes: bytes) -> PlaybackResult:
+        start = time.perf_counter()
+        try:
+            data, rate = self._decode_wav(wav_bytes)
+        except Exception as e:
+            print("wav play failed:", e)
+            return PlaybackResult(False, (time.perf_counter() - start) * 1000.0, 0.0)
+        decode_ms = (time.perf_counter() - start) * 1000.0
+        play_start = time.perf_counter()
+        try:
+            self._play_pcm(data, rate)
+        except Exception as e:
+            print("wav play failed:", e)
+            return PlaybackResult(
+                False, decode_ms, (time.perf_counter() - play_start) * 1000.0
+            )
+        return PlaybackResult(
+            True, decode_ms, (time.perf_counter() - play_start) * 1000.0
+        )
+
+    def _play_afplay(self, mp3_bytes: bytes) -> PlaybackResult:
+        tmp_mp3_name = None
+        start = time.perf_counter()
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
+                tmp_mp3.write(mp3_bytes)
+                tmp_mp3_name = tmp_mp3.name
+            subprocess.run(
+                ["afplay", tmp_mp3_name],
+                check=True,
+                timeout=config.PLAYBACK_TIMEOUT,
+            )
+            # OS player decodes and plays in one process, so decode is not
+            # separable here; report 0.0 decode and measured total as play.
+            return PlaybackResult(True, 0.0, (time.perf_counter() - start) * 1000.0)
+        except Exception:
+            return PlaybackResult(False, 0.0, (time.perf_counter() - start) * 1000.0)
+        finally:
+            if tmp_mp3_name and os.path.exists(tmp_mp3_name):
+                os.unlink(tmp_mp3_name)
+
+    def _timed_mp3(self, mp3_bytes: bytes) -> PlaybackResult:
+        start = time.perf_counter()
+        try:
+            data, rate = self._decode_mp3(mp3_bytes)
+        except Exception as e:
+            print("ffmpeg fallback failed:", e)
+            if sys.platform == "darwin":
+                return self._play_afplay(mp3_bytes)
+            return PlaybackResult(False, (time.perf_counter() - start) * 1000.0, 0.0)
+        decode_ms = (time.perf_counter() - start) * 1000.0
+        play_start = time.perf_counter()
+        try:
+            self._play_pcm(data, rate)
+        except Exception as e:
+            print("mp3 play failed:", e)
+            return PlaybackResult(
+                False, decode_ms, (time.perf_counter() - play_start) * 1000.0
+            )
+        return PlaybackResult(
+            True, decode_ms, (time.perf_counter() - play_start) * 1000.0
+        )
+
+    def play_audio_timed(self, audio_bytes: bytes) -> PlaybackResult:
         if audio_bytes[:4] == b"RIFF":
-            return self.play_wav_bytes(audio_bytes)
-        return self.play_mp3_bytes(audio_bytes)
+            return self._timed_wav(audio_bytes)
+        return self._timed_mp3(audio_bytes)
+
+    def play_wav_bytes(self, wav_bytes: bytes) -> bool:
+        return self.play_audio_timed(wav_bytes).ok
+
+    def play_mp3_bytes(self, mp3_bytes: bytes) -> bool:
+        return self.play_audio_timed(mp3_bytes).ok
+
+    def play_audio(self, audio_bytes: bytes) -> bool:
+        return self.play_audio_timed(audio_bytes).ok
 
     def play_tone(
         self, frequency: float = 440.0, duration: float = 2.0, volume: float = 0.5

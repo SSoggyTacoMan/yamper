@@ -3,6 +3,7 @@ import subprocess
 import pytest
 
 from yamper import audio, config, main, wifi, wifi_setup
+from yamper.hardware import PlaybackResult
 from tests.fakes import FailingClient, RecordingButton, RecordingEyes
 
 
@@ -43,15 +44,15 @@ def _run_interaction(monkeypatch, recordings, *, record_result=WAV, transcript="
         calls["tts"] += 1
         return tts_result
 
-    def play(_data):
+    def play_timed(_data):
         calls["play"] += 1
-        return play_result
+        return PlaybackResult(ok=play_result, decode_ms=1.0, play_ms=2.0)
 
     monkeypatch.setattr(main.audio, "record_while_pressed", record)
     monkeypatch.setattr(main.audio, "transcribe", transcribe)
     monkeypatch.setattr(main.audio, "chat", chat)
     monkeypatch.setattr(main.audio, "text_to_speech", tts)
-    monkeypatch.setattr(main.audio, "play_mp3_bytes", play)
+    monkeypatch.setattr(main.audio, "play_audio_timed", play_timed)
     return calls
 
 

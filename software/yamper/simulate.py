@@ -41,5 +41,17 @@ class MockAI:
 
         return reply, trim_history(history)
 
+    def stream_chat(self, user_text: str, history=None):
+        if history is None:
+            history = []
+        reply = f"Simulated reply to: {user_text}"
+        if reply:
+            yield reply
+        history.append({"role": "user", "content": user_text})
+        history.append({"role": "assistant", "content": reply})
+        from .audio import trim_history
+
+        history[:] = trim_history(history)
+
     def text_to_speech(self, text: str) -> bytes:
         return _tone_wav(text)
