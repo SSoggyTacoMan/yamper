@@ -1,21 +1,19 @@
+"""Audio pipeline: AI providers plus thin wrappers over hardware interfaces."""
+
 import io
-import os
-import subprocess
-import sys
-import tempfile
 import wave
 
 import numpy as np
 
 from . import config
+from .hardware import create_microphone, create_speaker
 from .resilience import with_retry
 
 try:
-    import sounddevice as sd
+    import sounddevice as sd  # noqa: F401
     has_sd = True
-except Exception as e:
+except Exception:
     has_sd = False
-    print("sounddevice not available:", e)
 
 try:
     from openai import OpenAI
@@ -24,102 +22,39 @@ except ImportError:
     has_openai = False
     print("openai package missing")
 
+_microphone = None
+_speaker = None
 
-def _valid_key(value):
-    return bool(value) and not config.is_placeholder_secret(value)
+
+def set_hardware(microphone=None, speaker=None):
+    """Override the default microphone/speaker adapters (used by simulation)."""
+    global _microphone, _speaker
+    if microphone is not None:
+        _microphone = microphone
+    if speaker is not None:
+        _speaker = speaker
+
+
+def get_microphone():
+    global _microphone
+    if _microphone is None:
+        _microphone = create_microphone("real")
+    return _microphone
+
+
+def get_speaker():
+    global _speaker
+    if _speaker is None:
+        _speaker = create_speaker("real")
+    return _speaker
 
 
 def record_while_pressed(is_pressed_fn, max_seconds=None):
-    if max_seconds is None:
-        max_seconds = float(config.MAX_RECORD_SECONDS)
-
-    if not has_sd:
-        print("can't record, no sounddevice")
-        return None
-
-    rate = config.MIC_SAMPLE_RATE
-    channels = config.MIC_CHANNELS
-    chunk_frames = int(rate * 0.1)
-    frames = []
-    total_frames = 0
-    max_frames = int(rate * max_seconds)
-
-    print("started recording...")
-    stream = None
-    try:
-        stream = sd.InputStream(
-            samplerate=rate,
-            channels=channels,
-            dtype=config.MIC_DTYPE,
-            blocksize=chunk_frames,
-            device=config.MIC_DEVICE_INDEX,
-        )
-        stream.start()
-
-        while total_frames < max_frames:
-            data, _ = stream.read(chunk_frames)
-            frames.append(data.copy())
-            total_frames += len(data)
-            if not is_pressed_fn():
-                break
-
-        stream.stop()
-        stream.close()
-        stream = None
-    except Exception as e:
-        print("recording failed:", e)
-        if stream is not None:
-            try:
-                stream.stop()
-                stream.close()
-            except Exception:
-                pass
-        return None
-
-    if not frames:
-        print("no audio captured")
-        return None
-
-    audio_data = np.concatenate(frames)
-    print(f"done recording: {len(audio_data) / rate:.1f}s")
-
-    # save to wav buffer
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(channels)
-        wf.setsampwidth(2)
-        wf.setframerate(rate)
-        wf.writeframes(audio_data.tobytes())
-    buf.seek(0)
-    return buf.read()
+    return get_microphone().record_while_pressed(is_pressed_fn, max_seconds)
 
 
 def record_seconds(duration=3.0):
-    if not has_sd:
-        return None
-    rate = config.MIC_SAMPLE_RATE
-    print(f"recording for {duration}s...")
-    try:
-        data = sd.rec(
-            int(rate * duration),
-            samplerate=rate,
-            channels=config.MIC_CHANNELS,
-            dtype=config.MIC_DTYPE,
-            device=config.MIC_DEVICE_INDEX,
-        )
-        sd.wait()
-
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(config.MIC_CHANNELS)
-            wf.setsampwidth(2)
-            wf.setframerate(rate)
-            wf.writeframes(data.tobytes())
-        buf.seek(0)
-        return buf.read()
-    except Exception as e:
-        print("fixed record failed:", e)
-        return None
+    return get_microphone().record_seconds(duration)
 
 
 def save_wav(wav_bytes, path):
@@ -131,108 +66,23 @@ def save_wav(wav_bytes, path):
 
 
 def play_wav_bytes(wav_bytes):
-    if not has_sd:
-        return False
-    try:
-        buf = io.BytesIO(wav_bytes)
-        with wave.open(buf, "rb") as wf:
-            rate = wf.getframerate()
-            channels = wf.getnchannels()
-            frames = wf.readframes(wf.getnframes())
-            dtype = "int16" if wf.getsampwidth() == 2 else "int32"
-
-        data = np.frombuffer(frames, dtype=dtype)
-        if channels > 1:
-            data = data.reshape(-1, channels)
-
-        sd.play(data, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX)
-        sd.wait()
-        return True
-    except Exception as e:
-        print("wav play failed:", e)
-        return False
+    return get_speaker().play_wav_bytes(wav_bytes)
 
 
 def play_mp3_bytes(mp3_bytes):
-    if not has_sd:
-        return False
+    return get_speaker().play_mp3_bytes(mp3_bytes)
 
-    if sys.platform == "darwin":
-        tmp_mp3_name = None
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
-                tmp_mp3.write(mp3_bytes)
-                tmp_mp3_name = tmp_mp3.name
-            subprocess.run(
-                ["afplay", tmp_mp3_name],
-                check=True,
-                timeout=config.PLAYBACK_TIMEOUT,
-            )
-            return True
-        except Exception:
-            pass
-        finally:
-            if tmp_mp3_name and os.path.exists(tmp_mp3_name):
-                os.unlink(tmp_mp3_name)
 
-    try:
-        from pydub import AudioSegment
-        seg = AudioSegment.from_mp3(io.BytesIO(mp3_bytes))
-        seg = seg.set_channels(1).set_frame_rate(config.TTS_SAMPLE_RATE)
-        raw = np.array(seg.get_array_of_samples(), dtype=np.int16)
-        sd.play(raw, samplerate=config.TTS_SAMPLE_RATE, device=config.SPEAKER_DEVICE_INDEX)
-        sd.wait()
-        return True
-    except ImportError:
-        pass
-    except Exception as e:
-        print("pydub failed:", e)
-
-    print("falling back to OS player / ffmpeg for mp3")
-    tmp_mp3_name = None
-    tmp_wav_name = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
-            tmp_mp3.write(mp3_bytes)
-            tmp_mp3_name = tmp_mp3.name
-
-        tmp_wav_name = tmp_mp3_name.replace(".mp3", ".wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", tmp_mp3_name,
-                "-ar", str(config.TTS_SAMPLE_RATE), "-ac", "1", "-f", "wav", tmp_wav_name,
-            ],
-            capture_output=True,
-            check=True,
-            timeout=config.PLAYBACK_TIMEOUT,
-        )
-
-        with open(tmp_wav_name, "rb") as f:
-            wav_data = f.read()
-        return play_wav_bytes(wav_data)
-    except Exception as e:
-        print("ffmpeg fallback failed:", e)
-        return False
-    finally:
-        if tmp_mp3_name and os.path.exists(tmp_mp3_name):
-            os.unlink(tmp_mp3_name)
-        if tmp_wav_name and os.path.exists(tmp_wav_name):
-            os.unlink(tmp_wav_name)
+def play_audio(audio_bytes):
+    return get_speaker().play_audio(audio_bytes)
 
 
 def play_tone(frequency=440.0, duration=2.0, volume=0.5):
-    if not has_sd:
-        return False
-    rate = config.TTS_SAMPLE_RATE
-    try:
-        t = np.linspace(0, duration, int(rate * duration), endpoint=False)
-        tone = (volume * 32767 * np.sin(2 * np.pi * frequency * t)).astype(np.int16)
-        sd.play(tone, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX)
-        sd.wait()
-        return True
-    except Exception as e:
-        print("tone play failed:", e)
-        return False
+    return get_speaker().play_tone(frequency, duration, volume)
+
+
+def _valid_key(value):
+    return bool(value) and not config.is_placeholder_secret(value)
 
 
 def _get_client():

@@ -211,6 +211,24 @@ Once all tests pass:
 python3 -m yamper.main
 ```
 
+### Laptop simulation (no Pi, no mic wiring, no API key)
+
+On a laptop with only the runtime requirements installed (`pip install -r requirements.txt`, no hardware packages):
+
+```bash
+cd ~/yamper/software
+python -m yamper --simulate
+```
+
+In simulate mode:
+
+- the button is a keyboard key (Space/Enter; hold it for a simulated long press, `q` or `Ctrl+C` quits),
+- audio uses the laptop microphone and speakers through `sounddevice`,
+- eyes render in the terminal,
+- STT/LLM/TTS are mocked (no API key or network required).
+
+If the laptop has no usable audio device, add `--fake-audio` to use fake microphone/speaker implementations instead.
+
 If Yamper cannot connect to the internet, its eyes will show a WiFi setup screen and it will create a hotspot named **Yamper Setup**. Connect to this network on your phone or computer and open `http://192.168.4.1:8080` in your browser to enter your home WiFi credentials.
 
 Once connected to the internet, press the button, speak, and Yamper will respond!
