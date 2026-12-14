@@ -105,4 +105,18 @@ try:
 except Exception as ex:
     print(f"[FAIL] Mic record failed: {ex}")
 
+# 9. Shutdown permission (sudoers rule, exact command, no wildcard)
+try:
+    from yamper.power import shutdown_permission_ok
+    print("\n[Shutdown] Checking sudoers permission for exact shutdown command...")
+    if shutdown_permission_ok():
+        print("[OK] Shutdown permission present")
+    else:
+        print(
+            "[FAIL] Shutdown permission missing; install "
+            "software/systemd/yamper-shutdown.sudoers (see docs/SOFTWARE_SETUP.md)"
+        )
+except Exception as ex:
+    print(f"[FAIL] Shutdown permission check failed: {ex}")
+
 print("\n=== Test Complete ===")

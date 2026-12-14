@@ -248,16 +248,51 @@ Press `Ctrl+C` to stop.
 
 ## 12. Enable autostart on boot
 
-Copy the systemd service file:
+The service runs as the non-root user `pi` (not root). Make sure `pi` can use the audio, GPIO, and I2C devices:
 
 ```bash
-sudo cp ~/yamper/software/systemd/yamper.service /etc/systemd/system/
+sudo usermod -aG audio,gpio,i2c pi
+groups pi
+```
+
+Log out and back in (or reboot) after changing groups.
+
+Copy the systemd service file and the exact-command shutdown sudoers rule:
+
+```bash
+sudo cp ~/yamper/software/systemd/yamper.service /etc/systemd/system/yamper.service
+sudo install -o root -g root -m 0440 \
+  ~/yamper/software/systemd/yamper-shutdown.sudoers \
+  /etc/sudoers.d/yamper-shutdown
+sudo visudo -cf /etc/sudoers.d/yamper-shutdown
 sudo systemctl daemon-reload
 sudo systemctl enable yamper
 sudo systemctl start yamper
 ```
 
-Check that it's running:
+The sudoers rule allows exactly one command with no wildcard:
+
+```text
+pi ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now
+```
+
+Yamper calls `sudo -n /usr/sbin/shutdown -h now` on a long button press. Test the permission safely without powering off (the probe uses `sudo -n -l`):
+
+```bash
+python3 ~/yamper/software/tools/self_test.py
+```
+
+Look for `[OK] Shutdown permission present` in the output.
+
+The unit:
+
+- runs as `User=pi` / `Group=pi` (non-root),
+- has an `ExecStartPre` preflight (`python3 -m yamper.preflight`) that checks `software/.env` and provider keys, exiting `78` on missing/invalid config,
+- uses `Restart=on-failure` with `RestartSec=10` and exponential backoff steps (`RestartSteps=5`, `RestartMaxDelaySec=120`; older systemd falls back to fixed 10s), bounded by `StartLimitBurst=3` in 120s,
+- never loops on a missing `.env`: `EnvironmentFile=-.../.env` is optional and `RestartPreventExitStatus=78` stops restarts when preflight fails,
+- logs to journald (`StandardOutput=journal`, `StandardError=journal`, `SyslogIdentifier=yamper`).
+
+Check that it is running:
 
 ```bash
 sudo systemctl status yamper
@@ -267,6 +302,12 @@ View live logs:
 
 ```bash
 journalctl -u yamper -f
+```
+
+View only timing lines:
+
+```bash
+journalctl -u yamper -o cat | grep YAMPER_TIMING | tail -20
 ```
 
 Now Yamper will start automatically every time the Pi boots.
@@ -301,10 +342,29 @@ sudo systemctl disable yamper
 - Reboot after changing config.txt.
 - Wiring: BCLK → GPIO 18, LRCLK → GPIO 19, DIN → GPIO 20, DOUT → GPIO 21.
 
-### "OPENAI_API_KEY not set"
+### "OPENAI_API_KEY not set" or service did not start
 
 - Make sure `software/.env` exists and has a valid key.
 - The key must start with `sk-`.
+- The service preflight exits with code `78` and logs a clear message if `software/.env` is missing or contains a placeholder key; `RestartPreventExitStatus=78` stops it from restarting in a loop.
+- Run the preflight manually to see the exact message:
+
+```bash
+cd ~/yamper/software
+.venv/bin/python3 -m yamper.preflight
+echo "exit=$?"
+```
+
+### Long press does not shut down
+
+- Check the sudoers rule is installed and valid:
+
+```bash
+sudo visudo -cf /etc/sudoers.d/yamper-shutdown
+python3 ~/yamper/software/tools/self_test.py
+```
+
+- The allowed command is exactly `sudo -n /usr/sbin/shutdown -h now`; do not add extra arguments or wildcards.
 
 ### "WiFi error eyes" (no-wifi symbol on screen)
 
@@ -341,7 +401,8 @@ yamper/
 │   ├── requirements-hw.txt     # Pi-only hardware dependencies
 │   ├── requirements-dev.txt    # pytest + ruff
 │   ├── systemd/
-│   │   └── yamper.service      # autostart service
+│   │   ├── yamper.service      # autostart service (non-root, journald, preflight)
+│   │   └── yamper-shutdown.sudoers # exact-command shutdown permission
 │   ├── tests/                  # pytest suite (hardware/network mocked)
 │   ├── tools/                  # manual hardware/API scripts (see tools/README.md)
 │   │   ├── test_eyes.py        # test: OLED displays
@@ -362,6 +423,8 @@ yamper/
 │       ├── button.py           # button facade over hardware interfaces
 │       ├── audio.py            # mic/speaker wrappers + STT/LLM/TTS
 │       ├── resilience.py       # retry with backoff helper
+│       ├── power.py            # exact sudo shutdown command + self-test
+│       ├── preflight.py        # ExecStartPre config check (exit 78)
 │       ├── wifi.py             # network/hotspot helpers
 │       ├── wifi_portal.py      # captive portal + validation
 │       └── wifi_setup.py       # setup mode flow

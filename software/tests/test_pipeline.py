@@ -61,7 +61,7 @@ def test_check_api_keys_fails_fast_with_clear_message(monkeypatch, capsys):
     eyes = RecordingEyes()
     with pytest.raises(SystemExit) as exc:
         main.check_api_keys(eyes)
-    assert exc.value.code == 1
+    assert exc.value.code == 78
     out = capsys.readouterr().out
     assert "OPENAI_API_KEY" in out
     assert "placeholder" in out
@@ -191,7 +191,7 @@ def test_simulate_long_press_does_not_call_system_shutdown(monkeypatch, capsys):
     def forbid_run(*args, **kwargs):
         raise AssertionError("simulate must never invoke sudo shutdown")
 
-    monkeypatch.setattr(main.subprocess, "run", forbid_run)
+    monkeypatch.setattr(main.power, "shutdown_now", forbid_run)
     main.main(["--simulate"])
     out = capsys.readouterr().out
     assert "simulated shutdown requested" in out

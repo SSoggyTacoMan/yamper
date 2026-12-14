@@ -1,13 +1,13 @@
 import argparse
 import queue
 import signal
-import subprocess
 import sys
 import threading
 import time
 
 from . import audio
 from . import config
+from . import power
 from . import wifi
 from . import wifi_setup
 from .button import Button
@@ -348,7 +348,7 @@ def check_api_keys(eyes):
         eyes.set_state("error")
         time.sleep(5)
         eyes.stop()
-        sys.exit(1)
+        sys.exit(power.EXIT_CONFIG)
 
 
 def _install_signal_handlers(set_running_false):
@@ -473,7 +473,7 @@ def run_robot(simulate=False, fake_audio=False):
             print("long press detected! initiating shutdown...")
             eyes.set_state("sleep")
             time.sleep(1.0)
-            subprocess.run(["sudo", "shutdown", "-h", "now"])
+            power.shutdown_now()
             running = False
             break
         history = res

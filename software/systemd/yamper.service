@@ -2,19 +2,26 @@
 Description=Yamper AI voice robot
 After=network-online.target sound.target
 Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
 
 [Service]
 Type=simple
 User=pi
 Group=pi
 WorkingDirectory=/home/pi/yamper/software
-EnvironmentFile=/home/pi/yamper/software/.env
+EnvironmentFile=-/home/pi/yamper/software/.env
 Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/home/pi/yamper/software/.venv/bin/python3 -m yamper.preflight
 ExecStart=/home/pi/yamper/software/.venv/bin/python3 -m yamper.main
 Restart=on-failure
 RestartSec=10
+RestartSteps=5
+RestartMaxDelaySec=120
+RestartPreventExitStatus=78
 StandardOutput=journal
 StandardError=journal
+SyslogIdentifier=yamper
 
 [Install]
 WantedBy=multi-user.target

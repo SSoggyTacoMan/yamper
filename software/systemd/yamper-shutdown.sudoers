@@ -1,0 +1,7 @@
+# Allow the non-root yamper service user to run exactly one shutdown command.
+# No wildcard is used: only this exact command line is permitted.
+# Install:
+#   sudo install -o root -g root -m 0440 software/systemd/yamper-shutdown.sudoers /etc/sudoers.d/yamper-shutdown
+# Validate:
+#   sudo visudo -cf /etc/sudoers.d/yamper-shutdown
+pi ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now
