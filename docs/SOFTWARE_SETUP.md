@@ -97,7 +97,7 @@ aplay -l
 
 You should see at least one recording device and one playback device.
 
-> **Optional:** If you have multiple audio devices, you can set `MIC_DEVICE_INDEX` and `SPEAKER_DEVICE_INDEX` in your `.env` file to force a specific device. You can run `python3 -c "import sounddevice as sd; print(sd.query_devices())"` inside the venv to find your device numbers.
+> **Optional:** If you have multiple audio devices, you can set `MIC_DEVICE_INDEX` and `SPEAKER_DEVICE_INDEX` in `software/.env` to force a specific device. You can run `python3 -c "import sounddevice as sd; print(sd.query_devices())"` inside the venv to find your device numbers.
 
 ## 5. Install system dependencies
 
@@ -139,23 +139,25 @@ source ~/yamper/software/.venv/bin/activate
 ## 8. Install Python packages
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-hw.txt
 ```
 
-This installs: `openai`, `Pillow`, `luma.oled`, `RPi.GPIO`, `sounddevice`, `numpy`, `python-dotenv`, `pydub`.
+`requirements.txt` contains the runtime dependencies (OpenAI client, Pillow, sounddevice, numpy, python-dotenv, pydub, SpeechRecognition, gTTS). `requirements-hw.txt` adds the Pi-only packages (`luma.oled`, `RPi.GPIO`, `smbus2`). On a laptop/simulation machine, install only `requirements.txt` (and `requirements-dev.txt` for pytest/ruff).
 
 > **Note:** On the Pi Zero 2 W this may take 5–10 minutes. Be patient.
 
-## 9. Set up your OpenAI API key
+## 9. Set up your environment file
+
+The one canonical runtime environment file is `software/.env` (ignored by git). Copy the template `software/.env.example` to it and fill in the keys for the providers you use:
 
 ```bash
-cp ../.env.example .env
+cp .env.example .env
 nano .env
 ```
 
-Replace `sk-your-key-here` with your real OpenAI API key. Save and exit (`Ctrl+X`, then `Y`, then `Enter`).
+`config.py` loads `software/.env` automatically. Replace the placeholder keys (for example `sk-your-key-here`) with real values. The app fails fast at startup with a clear message if the key required by the selected provider is missing or still a placeholder. Save and exit (`Ctrl+X`, then `Y`, then `Enter`).
 
-> Get an API key at https://platform.openai.com/api-keys
+> Get OpenAI keys at https://platform.openai.com/api-keys, OpenRouter keys at https://openrouter.ai/keys, and the free Hack Club proxy key at https://ai.hackclub.com/dashboard.
 
 ## 10. Test the hardware
 
@@ -301,12 +303,14 @@ sudo systemctl disable yamper
 
 ```
 yamper/
-├── .env.example                # copy to software/.env
 ├── docs/
 │   └── SOFTWARE_SETUP.md       # this file
 ├── software/
-│   ├── .env                    # your API key (not in git)
-│   ├── requirements.txt        # Python dependencies
+│   ├── .env                    # your keys (not in git, canonical location)
+│   ├── .env.example            # canonical template, copy to software/.env
+│   ├── requirements.txt        # runtime dependencies
+│   ├── requirements-hw.txt     # Pi-only hardware dependencies
+│   ├── requirements-dev.txt    # pytest + ruff
 │   ├── systemd/
 │   │   └── yamper.service      # autostart service
 │   └── yamper/

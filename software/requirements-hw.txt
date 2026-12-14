@@ -1,0 +1,5 @@
+# Raspberry Pi Zero 2 W hardware-only dependencies.
+# Install on the Pi with: pip install -r requirements.txt -r requirements-hw.txt
+RPi.GPIO>=0.7.1,<0.8; sys_platform == "linux"
+luma.oled>=3.16,<4.0; sys_platform == "linux"
+smbus2>=0.4,<1.0; sys_platform == "linux"

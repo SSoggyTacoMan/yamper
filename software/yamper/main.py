@@ -127,6 +127,16 @@ def handle_wifi_setup(eyes, force_setup, is_running_func):
             time.sleep(2)
 
 
+def check_api_keys(eyes):
+    try:
+        config.validate_api_keys(config.load_config())
+    except config.ConfigError as exc:
+        print(f"ERROR: {exc}")
+        eyes.set_state("error")
+        time.sleep(5)
+        eyes.stop()
+        sys.exit(1)
+
 def run_robot():
     print("starting yamper...")
 
@@ -162,20 +172,7 @@ def run_robot():
         cleanup(eyes, button)
         sys.exit(0)
 
-    if config.USE_FREE_AI:
-        if not config.HACKCLUB_API_KEY or config.HACKCLUB_API_KEY == "sk-your-key-here":
-            print("ERROR: HACKCLUB_API_KEY is not set in config/environment.")
-            eyes.set_state("error")
-            time.sleep(5)
-            eyes.stop()
-            sys.exit(1)
-    else:
-        if not config.OPENAI_API_KEY or config.OPENAI_API_KEY == "sk-your-key-here":
-            print("ERROR: OPENAI_API_KEY is not set in config/environment.")
-            eyes.set_state("error")
-            time.sleep(5)
-            eyes.stop()
-            sys.exit(1)
+    check_api_keys(eyes)
 
     print("wifi ok! yamper is ready.")
     eyes.set_state("idle")
