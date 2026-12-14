@@ -6,6 +6,7 @@ import threading
 import time
 
 from . import audio
+from . import battery
 from . import config
 from . import power
 from . import wifi
@@ -297,6 +298,34 @@ def process_audio_interaction(
         timings["total_ms"] = (time.perf_counter() - total_start) * 1000.0
         _emit_timing(timings, outcome)
 
+def _speak_notice(text, speaker=None):
+    audio_data = audio.text_to_speech(text)
+    if not audio_data:
+        return False
+    if speaker is not None:
+        return _timed_playback_fn(speaker)(audio_data).ok
+    return audio.play_audio_timed(audio_data).ok
+
+
+def handle_battery_check(watcher, eyes, now, *, speaker=None, shutdown_fn=None):
+    """Poll battery and apply low/critical handling; returns check status."""
+    status = watcher.check(now)
+    if status == "low":
+        battery.handle_battery_status(
+            "low",
+            eyes,
+            speak_fn=lambda text: _speak_notice(text, speaker=speaker),
+        )
+    elif status == "critical":
+        battery.handle_battery_status(
+            "critical",
+            eyes,
+            speak_fn=lambda text: _speak_notice(text, speaker=speaker),
+            shutdown_fn=shutdown_fn or power.shutdown_now,
+        )
+    return status
+
+
 def check_force_setup(button):
     if not button.is_pressed():
         return False
@@ -463,8 +492,14 @@ def run_robot(simulate=False, fake_audio=False):
     print("wifi ok! yamper is ready.")
     eyes.set_state("idle")
     _set_led(led, True)
+    battery_watcher = battery.BatteryWatcher()
 
     while running:
+        if handle_battery_check(
+            battery_watcher, eyes, time.monotonic(), shutdown_fn=power.shutdown_now
+        ) == "critical":
+            running = False
+            break
         if not button.wait_for_press(timeout=1.0):
             continue
 

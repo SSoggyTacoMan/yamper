@@ -105,7 +105,18 @@ try:
 except Exception as ex:
     print(f"[FAIL] Mic record failed: {ex}")
 
-# 9. Shutdown permission (sudoers rule, exact command, no wildcard)
+# 9. PiSugar battery (optional; silent if pisugar-server is absent)
+try:
+    from yamper.battery import PiSugarBattery
+    reading = PiSugarBattery().read()
+    if reading is not None:
+        print(f"\n[OK] PiSugar battery: {reading.percent:.1f}%")
+    else:
+        print("\n[SKIP] PiSugar server not detected (optional)")
+except Exception as ex:
+    print(f"\n[SKIP] PiSugar battery check skipped: {ex}")
+
+# 10. Shutdown permission (sudoers rule, exact command, no wildcard)
 try:
     from yamper.power import shutdown_permission_ok
     print("\n[Shutdown] Checking sudoers permission for exact shutdown command...")

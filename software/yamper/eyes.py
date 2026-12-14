@@ -94,6 +94,18 @@ def frame_boot(t):
     return img
 
 
+def frame_low_battery(t):
+    img = Image.new("1", (W, H), 0)
+    draw = ImageDraw.Draw(img)
+    blink = (t % 1.5) < 1.0
+    # Battery outline + terminal, with a small low charge bar.
+    draw.rectangle([CX - 24, CY - 13, CX + 22, CY + 13], outline=1, width=2)
+    draw.rectangle([CX + 22, CY - 5, CX + 27, CY + 5], fill=1)
+    if blink:
+        draw.rectangle([CX - 18, CY - 7, CX - 6, CY + 7], fill=1)
+    return img
+
+
 def frame_wifi_setup(t):
     img = Image.new("1", (W, H), 0)
     draw = ImageDraw.Draw(img)
@@ -119,6 +131,7 @@ frames_map = {
     "speaking": frame_speaking,
     "error": frame_error,
     "wifi_error": frame_wifi_error,
+    "low_battery": frame_low_battery,
     "sleep": frame_sleep,
     "boot": frame_boot,
     "wifi_setup": frame_wifi_setup,

@@ -126,6 +126,13 @@ class Config:
     retry_backoff: float = 0.5
     simulate_tap_seconds: float = 1.5
 
+    pisugar_host: str = "127.0.0.1"
+    pisugar_port: int = 8423
+    pisugar_socket: str = "/tmp/pisugar-server.sock"
+    battery_low_percent: float = 20.0
+    battery_critical_percent: float = 5.0
+    battery_poll_seconds: float = 60.0
+
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
     value = env.get(name)
@@ -253,6 +260,17 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
 
     port = _parse_int(values, "WIFI_SETUP_PORT", 8080, minimum=1, maximum=65535)
     retry_attempts = _parse_int(values, "RETRY_ATTEMPTS", 2, minimum=1, maximum=10)
+    pisugar_port = _parse_int(values, "PISUGAR_PORT", 8423, minimum=1, maximum=65535)
+    battery_low = _parse_float(values, "BATTERY_LOW_PERCENT", 20.0, minimum=0.0)
+    battery_critical = _parse_float(
+        values, "BATTERY_CRITICAL_PERCENT", 5.0, minimum=0.0
+    )
+    if battery_low > 100.0 or battery_critical > 100.0:
+        raise ConfigError("BATTERY_LOW_PERCENT and BATTERY_CRITICAL_PERCENT must be <= 100")
+    if battery_critical > battery_low:
+        raise ConfigError(
+            "BATTERY_CRITICAL_PERCENT must be <= BATTERY_LOW_PERCENT"
+        )
 
     return Config(
         openai_api_key=_get(values, "OPENAI_API_KEY", ""),
@@ -341,6 +359,16 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         ),
         simulate_tap_seconds=_parse_float(
             values, "SIMULATE_TAP_SECONDS", 1.5, minimum=0.1
+        ),
+        pisugar_host=_get(values, "PISUGAR_HOST", "127.0.0.1"),
+        pisugar_port=pisugar_port,
+        pisugar_socket=_get(
+            values, "PISUGAR_SOCKET", "/tmp/pisugar-server.sock"
+        ),
+        battery_low_percent=battery_low,
+        battery_critical_percent=battery_critical,
+        battery_poll_seconds=_parse_float(
+            values, "BATTERY_POLL_SECONDS", 60.0, minimum=0.1
         ),
     )
 
@@ -447,3 +475,11 @@ PLAYBACK_TIMEOUT = _CONFIG.playback_timeout
 RETRY_ATTEMPTS = _CONFIG.retry_attempts
 RETRY_BACKOFF = _CONFIG.retry_backoff
 SIMULATE_TAP_SECONDS = _CONFIG.simulate_tap_seconds
+
+# PiSugar 3 battery (optional; silent when pisugar-server is absent)
+PISUGAR_HOST = _CONFIG.pisugar_host
+PISUGAR_PORT = _CONFIG.pisugar_port
+PISUGAR_SOCKET = _CONFIG.pisugar_socket
+BATTERY_LOW_PERCENT = _CONFIG.battery_low_percent
+BATTERY_CRITICAL_PERCENT = _CONFIG.battery_critical_percent
+BATTERY_POLL_SECONDS = _CONFIG.battery_poll_seconds

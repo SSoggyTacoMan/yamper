@@ -325,6 +325,62 @@ sudo systemctl restart yamper
 sudo systemctl disable yamper
 ```
 
+## 13. Optional: PiSugar 3 battery monitoring
+
+Yamper can optionally read the PiSugar 3 battery level from `pisugar-server` and warn/shut down at configurable thresholds. If `pisugar-server` is not installed or not running, Yamper stays silent and all other features work unchanged.
+
+Install PiSugar Power Manager using the official instructions (quoted from https://github.com/PiSugar/pisugar-power-manager-rs#install):
+
+```bash
+wget -O pisugar-power-manager.sh https://cdn.pisugar.com/release/pisugar-power-manager.sh
+sudo bash pisugar-power-manager.sh --non-interactive --model 'PiSugar 3'
+```
+
+Make sure I2C is enabled (step 3); the PiSugar documentation lists I2C as a prerequisite.
+
+The official PiSugar Power Manager API documentation (https://github.com/PiSugar/pisugar-power-manager-rs#unix-domain-socket-websocket--tcp-api) lists these ports and commands:
+
+```text
+Default ports:
+    uds     /tmp/pisugar-server.sock
+    tcp     0.0.0.0:8423
+    ws      0.0.0.0:8422    # standalone websocket api
+    http    0.0.0.0:8421    # web UI and websocket (/ws)
+
+| get battery | battery level % | battery: [number] |
+| get battery_power_plugged | charging usb plugged (new model only) | battery_power_plugged: [true|false] |
+
+echo "get battery" | nc -q 0 127.0.0.1 8423
+```
+
+Yamper uses exactly the documented `get battery` command over TCP `127.0.0.1:8423` (with the documented Unix socket `/tmp/pisugar-server.sock` as a fallback) and parses `battery: [number]`. Verify it on the Pi:
+
+```bash
+echo "get battery" | nc -q 0 127.0.0.1 8423
+# expected shape: battery: 87.5
+```
+
+Battery behavior:
+
+- polls every `BATTERY_POLL_SECONDS` (default 60),
+- at or below `BATTERY_LOW_PERCENT` (default 20): shows the distinct `low_battery` eyes state and speaks "My battery is low. Please charge me." once per crossing,
+- at or below `BATTERY_CRITICAL_PERCENT` (default 5): shows `low_battery`, speaks "Battery critical. Shutting down now." once, and runs the exact sudoers-approved shutdown command (`sudo -n /usr/sbin/shutdown -h now`); make sure the rule from step 12 is installed,
+- recovers and resets the warnings if the battery goes back above the low threshold,
+- is completely silent when `pisugar-server` is absent.
+
+Optional overrides in `software/.env`:
+
+```text
+PISUGAR_HOST=127.0.0.1
+PISUGAR_PORT=8423
+PISUGAR_SOCKET=/tmp/pisugar-server.sock
+BATTERY_LOW_PERCENT=20
+BATTERY_CRITICAL_PERCENT=5
+BATTERY_POLL_SECONDS=60
+```
+
+`python3 tools/self_test.py` checks `get battery` and prints `[OK] PiSugar battery: ...%`, or `[SKIP] PiSugar server not detected (optional)`.
+
 ---
 
 ## Troubleshooting
@@ -425,6 +481,7 @@ yamper/
 │       ├── resilience.py       # retry with backoff helper
 │       ├── power.py            # exact sudo shutdown command + self-test
 │       ├── preflight.py        # ExecStartPre config check (exit 78)
+│       ├── battery.py          # optional PiSugar 3 battery watcher
 │       ├── wifi.py             # network/hotspot helpers
 │       ├── wifi_portal.py      # captive portal + validation
 │       └── wifi_setup.py       # setup mode flow
