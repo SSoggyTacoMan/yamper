@@ -19,6 +19,24 @@ This version targets a Raspberry Pi Zero 2 WH with a PiSugar 3 1200mAh battery.
 - 20 cm female-to-female Dupont wires
 - microSD card, 32 GB or bigger
 
+## Wiring
+
+[Wiring guide and table](docs/WIRING.md)
+
+![Yamper wiring diagram](docs/yamper_wiring_diagram.png)
+
+The visual diagram shows the boxes and colored wires. The wiring table lists every exact pin, so someone can copy the project from GitHub one wire at a time.
+
+## CAD assembly
+
+- [Full assembly STEP with internal components](cad/step/yamper_full_assembly_with_components.step)
+- [Exploded assembly STEP](cad/step/yamper_exploded_assembly.step)
+- [Finished printed opaque render](renders/yamper_finished_printed_opaque.png)
+- [Assembled render](renders/yamper_full_assembly_components_inside.png)
+- [Exploded view render](renders/yamper_exploded_view.png)
+- [Assembly guide](docs/ASSEMBLY.md)
+- [Dimensions](docs/DIMENSIONS.md)
+
 ## Folder layout
 
 ```text
