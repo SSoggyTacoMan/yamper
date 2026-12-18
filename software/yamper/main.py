@@ -11,6 +11,7 @@ from . import config
 from . import power
 from . import wifi
 from . import wifi_setup
+from .observability import init_sentry
 from .button import Button
 from .eyes import Eyes
 from .hardware import (
@@ -539,6 +540,7 @@ def run_robot(simulate=False, fake_audio=False):
 
 
 def main(argv=None):
+    init_sentry()
     parser = argparse.ArgumentParser(prog="python -m yamper")
     parser.add_argument(
         "--simulate",
