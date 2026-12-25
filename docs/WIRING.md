@@ -1,6 +1,6 @@
 # Wiring plan
 
-This is the first wiring plan for Mimo V6 Zero.
+These GPIO numbers match the defaults in `software/yamper/config.py` and `hardware/wiring-diagram-yamper.drawio.png`. The diagram does not show the button LED.
 
 ## OLED eyes
 
@@ -8,12 +8,12 @@ Both OLED displays use I2C.
 
 | OLED pin | Raspberry Pi pin |
 |---|---|
-| VCC | 3.3V or 5V |
+| VCC | 3.3V |
 | GND | GND |
 | SCL | GPIO 3 / SCL |
 | SDA | GPIO 2 / SDA |
 
-Important: many cheap OLEDs use the same I2C address. If both screens show the same thing, use an I2C multiplexer or buy OLEDs with changeable address. For the first version, mirrored eyes are acceptable.
+Important: many cheap OLEDs use the same I2C address. Yamper needs `0x3C` (left) and `0x3D` (right), so move the address resistor on the back of the right screen.
 
 ## INMP441 microphone
 
@@ -21,9 +21,9 @@ Important: many cheap OLEDs use the same I2C address. If both screens show the s
 |---|---|
 | VDD | 3.3V |
 | GND | GND |
-| SCK | I2S BCLK |
-| WS | I2S LRCLK |
-| SD | I2S data input |
+| SCK | GPIO 18 / pin 12 (I2S BCLK) |
+| WS | GPIO 19 / pin 35 (I2S LRCLK) |
+| SD | GPIO 20 / pin 38 (I2S data input) |
 | L/R | GND |
 
 ## MAX98357A amplifier
@@ -32,10 +32,10 @@ Important: many cheap OLEDs use the same I2C address. If both screens show the s
 |---|---|
 | VIN / VCC | 5V or 3.3V, depending on module |
 | GND | GND |
-| BCLK | I2S BCLK |
-| LRC | I2S LRCLK |
-| DIN | I2S data output |
-| SD | optional GPIO for amp enable |
+| BCLK | GPIO 18 / pin 12 (I2S BCLK) |
+| LRC | GPIO 19 / pin 35 (I2S LRCLK) |
+| DIN | GPIO 21 / pin 40 (I2S data output) |
+| SD | leave unconnected |
 | Speaker + / - | speaker red / black |
 
 ## Button
@@ -45,9 +45,16 @@ The button has 2 parts:
 1. the switch contacts
 2. the LED ring
 
-Use the switch as a normal GPIO input with pull-up or pull-down.
+| Button part | Raspberry Pi pin |
+|---|---|
+| Switch leg 1 | GPIO 17 / pin 11 |
+| Switch leg 2 | GND / pin 9 |
+| LED + | GPIO 27 / pin 13 |
+| LED - | GND |
 
-The LED ring depends on the exact voltage version. If it is the 3 to 6 V version, it can be powered from 3.3V or 5V with care. If it is the 12 to 24 V version, do not connect it directly.
+The code enables the internal pull-up on GPIO 17, so the switch needs no resistor.
+
+The LED ring depends on the exact voltage version. If it is the 3 to 6 V version with a built-in resistor, GPIO 27 can drive it. A GPIO pin can supply about 16 mA at most, so use a transistor if the ring needs more. If it is the 12 to 24 V version, do not connect it directly.
 
 ## First power-on safety
 

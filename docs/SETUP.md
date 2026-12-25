@@ -1,27 +1,20 @@
 # Raspberry Pi setup notes
 
-Recommended OS:
+The full setup steps are in [SOFTWARE_SETUP.md](SOFTWARE_SETUP.md). This page only lists ideas.
 
-- Raspberry Pi OS Lite
-- no desktop
+Already works:
 
-Goal:
+- boots headless on Raspberry Pi OS Lite (no desktop)
+- connects to WiFi, or opens a setup hotspot
+- starts Yamper automatically
+- shows its status on the OLED eyes
+- shuts down on a long button press or a critically low battery
 
-- boot headless
-- connect to WiFi
-- run Mimo automatically
-- show simple boot/status on OLED
-- shut down after idle time to save battery
+Power-saving ideas (not implemented):
 
-Estimated boot time:
-
-- normal: 25 to 45 seconds
-- optimized: 15 to 30 seconds
-
-Power-saving ideas:
-
+- shut down after 10 to 15 minutes idle
 - turn OLEDs off when idle
 - disable HDMI
 - disable Bluetooth if unused
-- keep speaker amp disabled until speaking
-- auto shutdown after 10 to 15 minutes idle
+
+Boot time has not been measured yet.

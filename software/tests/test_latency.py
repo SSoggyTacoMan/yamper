@@ -241,3 +241,27 @@ def test_thinking_eyes_animation_runs_on_own_thread():
     assert eyes.state == "thinking"
     assert left.display_calls >= 2
     assert right.display_calls >= 2
+
+
+def test_clients_do_not_stack_sdk_retries_on_top_of_ours(monkeypatch):
+    for key in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "HACKCLUB_API_KEY"):
+        monkeypatch.setattr(config, key, f"real-{key}")
+    hosts = {}
+    for provider in ("openrouter", "hackclub", "openai"):
+        monkeypatch.setattr(config, "LLM_PROVIDER", provider)
+        client = audio._get_client()
+        assert client.max_retries == 0
+        hosts[provider] = client.base_url.host
+    assert hosts == {
+        "openrouter": "openrouter.ai",
+        "hackclub": "ai.hackclub.com",
+        "openai": "api.openai.com",
+    }
+    assert audio._get_audio_client().max_retries == 0
+
+
+def test_openai_gets_the_token_limit_name_it_accepts(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    assert audio._reply_limit() == {"max_completion_tokens": 200}
+    monkeypatch.setattr(config, "LLM_PROVIDER", "hackclub")
+    assert audio._reply_limit() == {"max_tokens": 200}

@@ -1,9 +1,12 @@
 import subprocess
 import sys
+import threading
 import time
 
 from . import config
 from .resilience import with_retry
+
+HOTSPOT_CONNECTION = "yamper-hotspot"
 
 _setup_status = "hotspot starting"
 _mock_connected = False
@@ -98,19 +101,56 @@ def internet_ok():
         return False
 
 
+def wait_for_internet(timeout, should_continue=lambda: True):
+    """Give NetworkManager time to rejoin a saved network."""
+    deadline = time.monotonic() + timeout
+    while should_continue():
+        if internet_ok():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+    return False
+
+
+class ConnectivityMonitor:
+    """Check the internet in the background so pings never delay the button."""
+
+    def __init__(self, check=None, interval=None):
+        self.online = True
+        self._check = internet_ok if check is None else check
+        self._interval = config.WIFI_RETRY_INTERVAL if interval is None else interval
+        self._stopped = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        self._stopped.set()
+
+    def _run(self):
+        while not self._stopped.wait(self._interval):
+            online = self._check()
+            if online != self.online:
+                print("internet connection", "restored" if online else "lost")
+            self.online = online
+
+
 def scan_networks():
     if is_mock():
         return ["Fake_WiFi_1", "Fake_WiFi_2", "My_Home_Network"]
     try:
         res = subprocess.run(
-            ["nmcli", "-t", "-f", "SSID", "dev", "wifi"],
+            [
+                "nmcli", "-t", "-e", "no", "-f", "SSID",
+                "device", "wifi", "list", "--rescan", "yes",
+            ],
             capture_output=True,
             text=True,
             check=True,
-            timeout=config.NETWORK_TIMEOUT,
+            timeout=config.WIFI_CONNECT_TIMEOUT,
         )
-        ssids = {s for s in res.stdout.split("\n") if s.strip()}
-        return list(ssids)
+        return list(dict.fromkeys(s for s in res.stdout.split("\n") if s.strip()))
     except Exception as e:
         print("scan_networks failed:", e)
         return []
@@ -125,30 +165,50 @@ def start_hotspot():
 
     try:
         subprocess.run(
-            ["nmcli", "connection", "delete", "yamper-hotspot"],
+            ["nmcli", "connection", "delete", HOTSPOT_CONNECTION],
             capture_output=True,
             timeout=config.NETWORK_TIMEOUT,
         )
     except Exception:
         pass
 
+    # Not "nmcli device wifi hotspot": it invents a password when none is given
+    # and uses 10.42.0.1 instead of the documented setup address.
     cmd = [
-        "nmcli", "device", "wifi", "hotspot",
+        "nmcli", "connection", "add", "type", "wifi",
         "ifname", "wlan0",
+        "con-name", HOTSPOT_CONNECTION,
+        "autoconnect", "no",
         "ssid", ssid,
-        "con-name", "yamper-hotspot",
+        "802-11-wireless.mode", "ap",
+        "802-11-wireless.band", "bg",
+        "ipv4.method", "shared",
+        "ipv4.addresses", f"{config.WIFI_SETUP_IP}/24",
+        "ipv6.method", "disabled",
     ]
-    if len(password) > 0:
-        cmd.extend(["password", password])
+    if password:
+        cmd.extend([
+            "802-11-wireless-security.key-mgmt", "wpa-psk",
+            "802-11-wireless-security.proto", "rsn",
+            "802-11-wireless-security.pairwise", "ccmp",
+            "802-11-wireless-security.group", "ccmp",
+            "802-11-wireless-security.psk", password,
+        ])
 
     try:
-        subprocess.run(
-            cmd,
-            capture_output=True,
-            check=True,
-            timeout=config.WIFI_CONNECT_TIMEOUT,
-        )
+        for command in (cmd, ["nmcli", "connection", "up", HOTSPOT_CONNECTION]):
+            subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=config.WIFI_CONNECT_TIMEOUT,
+            )
         return True
+    except subprocess.CalledProcessError as exc:
+        # nmcli names the cause here, most often a missing polkit permission.
+        print("start_hotspot failed:", (exc.stderr or "").strip())
+        return False
     except Exception:
         print("start_hotspot failed")
         return False
@@ -161,12 +221,12 @@ def stop_hotspot():
 
     try:
         subprocess.run(
-            ["nmcli", "connection", "down", "yamper-hotspot"],
+            ["nmcli", "connection", "down", HOTSPOT_CONNECTION],
             capture_output=True,
             timeout=config.NETWORK_TIMEOUT,
         )
         subprocess.run(
-            ["nmcli", "connection", "delete", "yamper-hotspot"],
+            ["nmcli", "connection", "delete", HOTSPOT_CONNECTION],
             capture_output=True,
             timeout=config.NETWORK_TIMEOUT,
         )
@@ -197,9 +257,13 @@ def connect_to_wifi(ssid, password):
 
         return success
 
+    # The scan also refreshes NetworkManager's list, which is stale after AP mode.
+    visible = ssid in scan_networks()
     cmd = ["nmcli", "device", "wifi", "connect", ssid]
     if password:
         cmd.extend(["password", password])
+    if not visible:
+        cmd.extend(["hidden", "yes"])
 
     def operation():
         # Do not print raw command output (it can contain the WiFi password).

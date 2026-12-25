@@ -7,9 +7,11 @@ import os
 try:
     import sentry_sdk
     from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.integrations.stdlib import StdlibIntegration
 except ImportError:  # optional in test/CI environments without the dependency
     sentry_sdk = None
     LoggingIntegration = None
+    StdlibIntegration = None
 
 
 def _env_float(name: str, default: float) -> float:
@@ -26,7 +28,12 @@ def _env_float(name: str, default: float) -> float:
 
 
 def init_sentry() -> bool:
-    """Initialize Sentry from SENTRY_* environment variables when configured."""
+    """Initialize Sentry from SENTRY_* environment variables when configured.
+
+    Conversations and credentials must never leave the device this way: the SDK
+    collects LLM prompts/replies and stack variables unless told not to, and its
+    stdlib integration records subprocess arguments (nmcli gets the WiFi password).
+    """
     dsn = os.getenv("SENTRY_DSN", "").strip()
     if not dsn or sentry_sdk is None:
         return False
@@ -37,10 +44,16 @@ def init_sentry() -> bool:
         dsn=dsn,
         environment=environment,
         release=os.getenv("SENTRY_RELEASE", "").strip() or None,
-        data_collection={"user_info": False},
+        data_collection={
+            "user_info": False,
+            "gen_ai": {"inputs": False, "outputs": False},
+            "http_bodies": [],
+            "stack_frame_variables": False,
+        },
         traces_sample_rate=_env_float(
             "SENTRY_TRACES_SAMPLE_RATE", 1.0 if local else 0.1
         ),
         integrations=[LoggingIntegration()],
+        disabled_integrations=[StdlibIntegration],
     )
     return True

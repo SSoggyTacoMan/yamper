@@ -9,6 +9,14 @@ from yamper import audio
 from yamper import config
 from yamper.button import Button
 from yamper.eyes import Eyes
+from yamper.hardware import FakeButton, FakeDisplay
+
+problems = []
+
+
+def problem(message):
+    print("PROBLEM:", message)
+    problems.append(message)
 
 
 def test_eyes():
@@ -18,6 +26,8 @@ def test_eyes():
     eyes.set_state("boot")
     time.sleep(2)
     eyes.set_state("idle")
+    if isinstance(eyes.left, FakeDisplay) or isinstance(eyes.right, FakeDisplay):
+        problem("an OLED was not found, see the message above")
     print("Eyes should be displaying idle animation.")
     return eyes
 
@@ -25,6 +35,8 @@ def test_eyes():
 def test_button():
     print("\n2. Testing Button & LED...")
     button = Button()
+    if isinstance(button.input, FakeButton):
+        sys.exit("PROBLEM: GPIO is not available, cannot continue without the button.")
     button.set_led(True)
     print("Press the button to continue...")
     button.wait_for_press(timeout=None)
@@ -36,7 +48,8 @@ def test_button():
 def test_speaker(eyes):
     print("\n3. Testing Speaker...")
     eyes.set_state("speaking")
-    audio.play_tone(440, 1.0, 0.5)
+    if not audio.play_tone(440, 1.0, 0.5):
+        problem("the tone could not be played")
     eyes.set_state("idle")
 
 
@@ -54,23 +67,19 @@ def test_microphone(eyes, button):
     if wav_bytes:
         print("Playing back recorded audio...")
         eyes.set_state("speaking")
-        audio.play_wav_bytes(wav_bytes)
+        if not audio.play_wav_bytes(wav_bytes):
+            problem("the recording could not be played back")
         eyes.set_state("idle")
     else:
-        print("Microphone recording failed or was too short.")
+        problem("microphone recording failed or was too short")
 
 
 def test_api(eyes):
     print("\n5. Testing API Connection...")
-    if config.LLM_PROVIDER == "openrouter":
-        has_key = not config.is_placeholder_secret(config.OPENROUTER_API_KEY)
-    elif config.LLM_PROVIDER == "hackclub":
-        has_key = not config.is_placeholder_secret(config.HACKCLUB_API_KEY)
-    else:
-        has_key = not config.is_placeholder_secret(config.OPENAI_API_KEY)
-
-    if not has_key:
-        print("Skipping API test (no valid API key found).")
+    try:
+        config.validate_api_keys(config.load_config())
+    except config.ConfigError as exc:
+        problem(f"API test skipped: {exc}")
         return
 
     eyes.set_state("thinking")
@@ -82,11 +91,12 @@ def test_api(eyes):
         mp3 = audio.text_to_speech(reply)
         if mp3:
             print("Playing TTS reply...")
-            audio.play_mp3_bytes(mp3)
+            if not audio.play_mp3_bytes(mp3):
+                problem("the spoken reply could not be played")
         else:
-            print("TTS failed.")
+            problem("TTS failed")
     else:
-        print("Chat API failed.")
+        problem("chat API failed")
 
 
 def main():
@@ -97,13 +107,14 @@ def main():
     test_microphone(eyes, button)
     test_api(eyes)
 
-    print("\nTest complete! Cleaning up...")
+    print(f"\nTest complete with {len(problems)} problem(s). Cleaning up...")
     eyes.set_state("sleep")
     time.sleep(1)
     eyes.stop()
     button.cleanup()
     print("Done.")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -479,6 +479,11 @@ def create_display(address: int, *, force_fake: bool = False) -> Display:
 
 
 class GpioButton:
+    """Active-low button, polled because RPi.GPIO edge detection fails on kernels 6.6+."""
+
+    POLL_SECONDS = 0.01
+    DEBOUNCE_SECONDS = 0.02
+
     def __init__(self, pin: int | None = None, gpio: Any = None):
         if gpio is None:
             import RPi.GPIO as GPIO  # type: ignore
@@ -488,16 +493,27 @@ class GpioButton:
         self._gpio.setwarnings(False)
         self._gpio.setmode(self._gpio.BCM)
         self._gpio.setup(self._pin, self._gpio.IN, pull_up_down=self._gpio.PUD_UP)
+        self._released = True
 
     def wait_for_press(self, timeout: float | None = None) -> bool:
-        timeout_ms = int(timeout * 1000) if timeout else None
-        result = self._gpio.wait_for_edge(
-            self._pin, self._gpio.FALLING, bouncetime=200, timeout=timeout_ms
-        )
-        return result is not None
+        """Wait for a new press; a button still held from before does not count."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            if self.is_pressed():
+                if self._released:
+                    time.sleep(self.DEBOUNCE_SECONDS)
+                    if self.is_pressed():
+                        self._released = False
+                        return True
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
+            time.sleep(self.POLL_SECONDS)
 
     def is_pressed(self) -> bool:
-        return self._gpio.input(self._pin) == self._gpio.LOW
+        pressed = self._gpio.input(self._pin) == self._gpio.LOW
+        if not pressed:
+            self._released = True
+        return pressed
 
     def cleanup(self) -> None:
         try:

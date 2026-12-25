@@ -96,40 +96,37 @@ def _valid_key(value):
     return bool(value) and not config.is_placeholder_secret(value)
 
 
+_LLM_ENDPOINTS = {
+    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
+    "hackclub": ("HACKCLUB_API_KEY", "https://ai.hackclub.com/proxy/v1"),
+    "openai": ("OPENAI_API_KEY", None),
+}
+
+
 def _get_client():
     if not has_openai:
         return None
-    if config.LLM_PROVIDER == "openrouter" and _valid_key(config.OPENROUTER_API_KEY):
-        return OpenAI(
-            api_key=config.OPENROUTER_API_KEY,
-            base_url="https://openrouter.ai/api/v1",
-            timeout=config.LLM_TIMEOUT,
-        )
-    if config.LLM_PROVIDER == "hackclub" and _valid_key(config.HACKCLUB_API_KEY):
-        return OpenAI(
-            api_key=config.HACKCLUB_API_KEY,
-            base_url="https://ai.hackclub.com/proxy/v1",
-            timeout=config.LLM_TIMEOUT,
-        )
-    if config.LLM_PROVIDER == "openai" and _valid_key(config.OPENAI_API_KEY):
-        return OpenAI(api_key=config.OPENAI_API_KEY, timeout=config.LLM_TIMEOUT)
-
-    # Fallback for local/dev use when the selected provider key is absent.
-    if _valid_key(config.OPENROUTER_API_KEY):
-        return OpenAI(
-            api_key=config.OPENROUTER_API_KEY,
-            base_url="https://openrouter.ai/api/v1",
-            timeout=config.LLM_TIMEOUT,
-        )
-    if _valid_key(config.HACKCLUB_API_KEY):
-        return OpenAI(
-            api_key=config.HACKCLUB_API_KEY,
-            base_url="https://ai.hackclub.com/proxy/v1",
-            timeout=config.LLM_TIMEOUT,
-        )
-    if _valid_key(config.OPENAI_API_KEY):
-        return OpenAI(api_key=config.OPENAI_API_KEY, timeout=config.LLM_TIMEOUT)
+    # The selected provider comes first; the others are a fallback for local/dev
+    # use when its key is absent.
+    for name in sorted(_LLM_ENDPOINTS, key=lambda name: name != config.LLM_PROVIDER):
+        key_name, base_url = _LLM_ENDPOINTS[name]
+        api_key = getattr(config, key_name)
+        if _valid_key(api_key):
+            # max_retries=0: with_retry/stream_chat retry, and stacking the SDK's
+            # own retries on top would triple the wait when a provider is down.
+            return OpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=config.LLM_TIMEOUT,
+                max_retries=0,
+            )
     return None
+
+
+def _reply_limit():
+    """Current OpenAI models reject max_tokens; the other providers document it."""
+    name = "max_completion_tokens" if config.LLM_PROVIDER == "openai" else "max_tokens"
+    return {name: 200}
 
 
 def _get_audio_client(timeout=None):
@@ -138,6 +135,7 @@ def _get_audio_client(timeout=None):
     return OpenAI(
         api_key=config.OPENAI_API_KEY,
         timeout=config.STT_TIMEOUT if timeout is None else timeout,
+        max_retries=0,
     )
 
 
@@ -365,8 +363,8 @@ def chat(user_text, history=None):
         res = client.chat.completions.create(
             model=config.CHAT_MODEL,
             messages=msgs,
-            max_tokens=200,
             timeout=config.LLM_TIMEOUT,
+            **_reply_limit(),
         )  # type: ignore
         content = res.choices[0].message.content
         return content.strip() if content else ""
@@ -422,9 +420,9 @@ def stream_chat(user_text, history=None):
             stream = client.chat.completions.create(
                 model=config.CHAT_MODEL,
                 messages=msgs,
-                max_tokens=200,
                 timeout=config.LLM_TIMEOUT,
                 stream=True,
+                **_reply_limit(),
             )
             try:
                 for chunk in stream:

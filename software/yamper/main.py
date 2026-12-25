@@ -193,6 +193,11 @@ def process_audio_interaction(
         finally:
             _set_led(led, False)
 
+        if not wav_bytes:
+            # A broken microphone must not take the long-press shutdown with it.
+            while check_button():
+                time.sleep(0.05)
+
         if shutdown_requested[0]:
             outcome = "shutdown"
             return "SHUTDOWN"
@@ -341,12 +346,15 @@ def handle_battery_check(watcher, eyes, now, *, speaker=None, shutdown_fn=None):
             speak_fn=lambda text: _speak_notice(text, speaker=speaker),
         )
     elif status == "critical":
-        battery.handle_battery_status(
+        announced, watcher.critical_announced = watcher.critical_announced, True
+        status = battery.handle_battery_status(
             "critical",
             eyes,
-            speak_fn=lambda text: _speak_notice(text, speaker=speaker),
+            speak_fn=None if announced else lambda text: _speak_notice(text, speaker=speaker),
             shutdown_fn=shutdown_fn or power.shutdown_now,
         )
+        if status == "shutdown_failed":
+            watcher.critical_handled = False  # try again at the next poll
     return status
 
 
@@ -381,16 +389,23 @@ def handle_wifi_setup(eyes, force_setup, is_running_func):
         else:
             print("no internet, entering setup mode...")
 
-        success = wifi_setup.run_setup_mode(eyes)
+        success = wifi_setup.run_setup_mode(eyes, is_running_func)
         if success:
             force_setup = False
             print("setup complete, checking internet again...")
             internet_working = wifi.internet_ok()
             if not internet_working:
                 eyes.set_state("wifi_error")
-        else:
+        elif is_running_func():
             print("setup mode failed or aborted, retrying in a moment...")
             time.sleep(2)
+
+
+def show_resting_eyes(eyes, online):
+    """Between interactions, show idle eyes or the no-WiFi eyes when offline."""
+    resting = "idle" if online else "wifi_error"
+    if eyes.state != resting:
+        eyes.set_state(resting)
 
 
 def check_api_keys(eyes):
@@ -418,16 +433,18 @@ def _install_signal_handlers(set_running_false):
     signal.signal(signal.SIGINT, on_exit)
 
 
-def _run_simulate(fake_audio=False):
+def _run_simulate(fake_audio=False, real_ai=False):
     print("starting yamper in simulate mode...")
     print(
         "simulate: press Enter/Space to talk (hold to simulate long press), "
-        "q or Ctrl+C to quit; AI is mocked"
+        f"q or Ctrl+C to quit; AI is {'real (uses your API keys)' if real_ai else 'mocked'}"
     )
     left, right = make_terminal_displays()
     eyes = Eyes(left, right)
     eyes.start()
     eyes.set_state("boot")
+    if real_ai:
+        check_api_keys(eyes)
     time.sleep(0.5)
     eyes.set_state("idle")
 
@@ -435,7 +452,7 @@ def _run_simulate(fake_audio=False):
     led = TerminalLed()
     microphone = FakeMicrophone() if fake_audio else create_microphone("simulate")
     speaker = FakeSpeaker() if fake_audio else create_speaker("simulate")
-    ai = MockAI()
+    ai = None if real_ai else MockAI()
     history = []
 
     running = True
@@ -475,9 +492,9 @@ def _run_simulate(fake_audio=False):
         cleanup(eyes, button, led)
 
 
-def run_robot(simulate=False, fake_audio=False):
+def run_robot(simulate=False, fake_audio=False, real_ai=False):
     if simulate:
-        _run_simulate(fake_audio=fake_audio)
+        _run_simulate(fake_audio=fake_audio, real_ai=real_ai)
         return
 
     print("starting yamper...")
@@ -516,8 +533,11 @@ def run_robot(simulate=False, fake_audio=False):
     eyes.set_state("idle")
     _set_led(led, False)
     battery_watcher = battery.BatteryWatcher()
+    connectivity = wifi.ConnectivityMonitor()
+    connectivity.start()
 
     while running:
+        show_resting_eyes(eyes, connectivity.online)
         if handle_battery_check(
             battery_watcher, eyes, time.monotonic(), shutdown_fn=power.shutdown_now
         ) == "critical":
@@ -531,11 +551,14 @@ def run_robot(simulate=False, fake_audio=False):
             print("long press detected! initiating shutdown...")
             eyes.set_state("sleep")
             time.sleep(1.0)
-            power.shutdown_now()
-            running = False
-            break
+            if power.shutdown_now():
+                running = False
+                break
+            _fail(eyes, led, "shutdown not permitted, still running", history)
+            continue
         history = res
 
+    connectivity.stop()
     cleanup(eyes, button, led)
 
 
@@ -552,10 +575,17 @@ def main(argv=None):
         action="store_true",
         help="with --simulate: use fake microphone/speaker instead of laptop audio",
     )
+    parser.add_argument(
+        "--real-ai",
+        action="store_true",
+        help="with --simulate: call the configured AI providers (for latency measurements)",
+    )
     args = parser.parse_args(argv)
     if args.fake_audio and not args.simulate:
         parser.error("--fake-audio requires --simulate")
-    run_robot(simulate=args.simulate, fake_audio=args.fake_audio)
+    if args.real_ai and not args.simulate:
+        parser.error("--real-ai requires --simulate")
+    run_robot(simulate=args.simulate, fake_audio=args.fake_audio, real_ai=args.real_ai)
 
 
 if __name__ == "__main__":

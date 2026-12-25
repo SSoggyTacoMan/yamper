@@ -45,7 +45,7 @@ def test_provider_models_and_stt_tts_overrides():
         }
     )
     assert cfg.llm_provider == "hackclub"
-    assert cfg.chat_model == "qwen/qwen-2.5-32b-instruct"
+    assert cfg.chat_model == "qwen/qwen-2.5-72b-instruct"
     assert cfg.stt_provider == "free"
     assert cfg.tts_provider == "openai"
     assert cfg.max_history_turns == 4
@@ -59,7 +59,7 @@ def test_provider_models_and_stt_tts_overrides():
 
 
 def test_openai_and_mock_chat_models():
-    assert config.load_config({"LLM_PROVIDER": "openai"}).chat_model == "gpt-5.5-instant"
+    assert config.load_config({"LLM_PROVIDER": "openai"}).chat_model == "chat-latest"
     assert config.load_config({"LLM_PROVIDER": "mock"}).chat_model == "mock"
 
 
@@ -160,3 +160,14 @@ def test_canonical_env_file_and_template_exist():
     text = template.read_text()
     assert "OPENAI_API_KEY=sk-your-key-here" in text
     assert "software/.env" in text
+
+
+def test_oled_addresses_accept_hex_as_printed_by_i2cdetect():
+    cfg = config.load_config({"OLED_LEFT_ADDR": "0x3d", "OLED_RIGHT_ADDR": "0x3C"})
+    assert (cfg.oled_left_addr, cfg.oled_right_addr) == (0x3D, 0x3C)
+
+
+def test_setup_hotspot_password_length_is_validated():
+    assert config.load_config({"WIFI_SETUP_AP_PASSWORD": ""}).wifi_setup_ap_password == ""
+    with pytest.raises(config.ConfigError, match="WIFI_SETUP_AP_PASSWORD"):
+        config.load_config({"WIFI_SETUP_AP_PASSWORD": "short"})

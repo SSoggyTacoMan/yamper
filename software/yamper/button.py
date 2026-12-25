@@ -6,6 +6,8 @@ LED interfaces). This facade keeps manual tools and older imports working.
 
 from __future__ import annotations
 
+import sys
+
 from .hardware import (
     ButtonInput,
     FakeButton,
@@ -18,8 +20,10 @@ from .hardware import (
 try:
     import RPi.GPIO as GPIO  # type: ignore  # noqa: F401
     has_gpio = True
-except Exception:
+except Exception as exc:
     has_gpio = False
+    if sys.platform.startswith("linux"):
+        print(f"WARNING: GPIO unavailable ({exc}); the button and LED will not work")
 
 
 class Button:

@@ -9,12 +9,14 @@ from yamper import config
 
 
 def main():
-    print("testing openai api...")
-    if config.is_placeholder_secret(config.OPENAI_API_KEY):
-        print("no api key found in config")
+    print(f"testing {config.LLM_PROVIDER} api with model {config.CHAT_MODEL}...")
+    try:
+        config.validate_api_keys(config.load_config())
+    except config.ConfigError as exc:
+        print(exc)
         return
 
-    print("asking chatgpt to say hello")
+    print("asking it to say hello")
     reply, _ = audio.chat("say hello in one short sentence")
     if not reply:
         print("chat failed")

@@ -3,15 +3,18 @@ from . import config
 from . import wifi
 from . import wifi_portal
 
-def run_setup_mode(eyes):
+def run_setup_mode(eyes, should_continue=lambda: True):
+    """Serve the setup hotspot until connected; return False if asked to stop.
+
+    The hotspot closes every WIFI_SETUP_TIMEOUT seconds to retry saved networks,
+    so Yamper recovers by itself when the router was only slow to come back.
+    """
     print("entering wifi setup mode...")
-    
-    # 1. Update display to setup state
-    eyes.set_state("wifi_setup")
     
     error_msg = None
     
-    while True:
+    while should_continue():
+        eyes.set_state("wifi_setup")
         wifi.set_setup_status("scanning...")
         print("scanning for networks...")
         networks = wifi.scan_networks()
@@ -29,9 +32,15 @@ def run_setup_mode(eyes):
         # 3. Run Portal
         ssid = None
         password = None
+        deadline = time.monotonic() + config.WIFI_SETUP_TIMEOUT
         try:
             # Blocks until credentials are submitted
-            ssid, password = wifi_portal.run_portal(config.WIFI_SETUP_PORT, error_msg=error_msg, networks=networks)
+            ssid, password = wifi_portal.run_portal(
+                config.WIFI_SETUP_PORT,
+                error_msg=error_msg,
+                networks=networks,
+                should_continue=lambda: should_continue() and time.monotonic() < deadline,
+            )
         except Exception:
             # Password safety: never print raw exceptions that could contain passwords
             print("Portal encountered an error.")
@@ -45,9 +54,14 @@ def run_setup_mode(eyes):
         time.sleep(2)
         
         if not ssid:
-            wifi.set_setup_status("failed")
+            if not should_continue():
+                break
+            wifi.set_setup_status("reconnecting")
             eyes.set_state("wifi_error")
-            error_msg = "No network selected."
+            if wifi.wait_for_internet(config.WIFI_CONNECT_TIMEOUT, should_continue):
+                print("Saved network is back.")
+                return True
+            error_msg = None
             continue
 
         # 5. Connect to chosen WiFi
@@ -65,3 +79,5 @@ def run_setup_mode(eyes):
             error_msg = "Failed to connect. Please check password and try again."
             # Wait a few seconds before restarting the hotspot
             time.sleep(3)
+
+    return False

@@ -29,41 +29,46 @@ def test_battery_parser_uses_documented_response():
     assert battery.parse_battery_level("") is None
 
 
-def test_pisugar_tcp_protocol_uses_get_battery_command():
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("127.0.0.1", 0))
-    server.listen(1)
-    port = server.getsockname()[1]
+@pytest.mark.parametrize(
+    ("plugged_reply", "plugged"),
+    [
+        (b"battery_power_plugged: true\n", True),
+        (b"battery_power_plugged: false\n", False),
+        (b"Invalid request.\n", False),
+    ],
+)
+def test_pisugar_tcp_protocol_uses_documented_commands(plugged_reply, plugged):
+    server = socket.create_server(("127.0.0.1", 0))
     received = []
 
     def serve():
-        connection, _ = server.accept()
-        with connection:
-            data = b""
-            while not data.endswith(b"\n"):
-                chunk = connection.recv(1024)
-                if not chunk:
-                    break
-                data += chunk
-            received.append(data.decode("utf-8"))
-            connection.sendall(b"battery: 42.5\n")
+        for reply in (b"battery: 42.5\n", plugged_reply):
+            connection, _ = server.accept()
+            with connection:
+                data = b""
+                while not data.endswith(b"\n"):
+                    chunk = connection.recv(1024)
+                    if not chunk:
+                        break
+                    data += chunk
+                received.append(data.decode("utf-8"))
+                connection.sendall(reply)
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     try:
         reading = battery.PiSugarBattery(
             host="127.0.0.1",
-            port=port,
+            port=server.getsockname()[1],
             socket_path="/nonexistent-pisugar.sock",
             timeout=2.0,
         ).read()
     finally:
-        server.close()
         thread.join(timeout=2)
+        server.close()
 
-    assert reading == battery.BatteryReading(percent=42.5)
-    assert received == ["get battery\n"]
+    assert reading == battery.BatteryReading(percent=42.5, plugged=plugged)
+    assert received == ["get battery\n", "get battery_power_plugged\n"]
 
 
 def test_pisugar_absent_is_silent(monkeypatch, capsys):
@@ -200,3 +205,39 @@ def test_config_battery_thresholds_parse_and_validate():
         )
     with pytest.raises(config.ConfigError, match="BATTERY_LOW_PERCENT"):
         config.load_config({"BATTERY_LOW_PERCENT": "101"})
+
+
+class PluggableBattery:
+    def __init__(self, readings):
+        self.readings = [battery.BatteryReading(*reading) for reading in readings]
+
+    def read(self):
+        return self.readings.pop(0)
+
+
+def test_charging_suppresses_warnings_and_shutdown_until_unplugged():
+    watcher = battery.BatteryWatcher(
+        battery=PluggableBattery([(3, True), (15, True), (15, False), (15, True), (3, False)]),
+        low_percent=20,
+        critical_percent=5,
+        poll_seconds=0,
+    )
+    assert [watcher.check(t) for t in range(5)] == ["ok", "ok", "low", "ok", "critical"]
+
+
+def test_failed_critical_shutdown_is_retried_but_announced_once(monkeypatch):
+    spoken = []
+    monkeypatch.setattr(main.audio, "text_to_speech", lambda text: spoken.append(text))
+    watcher = battery.BatteryWatcher(
+        battery=FakeBattery([3, 3]), low_percent=20, critical_percent=5, poll_seconds=0
+    )
+    outcomes = [False, True]
+    results = [
+        main.handle_battery_check(
+            watcher, RecordingEyes(), now, shutdown_fn=lambda: outcomes.pop(0)
+        )
+        for now in (1.0, 2.0)
+    ]
+    # Only "critical" ends the main loop, so the robot stays up after a failure.
+    assert results == ["shutdown_failed", "critical"]
+    assert spoken == [battery.CRITICAL_BATTERY_MESSAGE]

@@ -136,6 +136,7 @@ frames_map = {
     "boot": frame_boot,
     "wifi_setup": frame_wifi_setup,
 }
+text_states = frozenset({"wifi_setup"})
 
 
 class Eyes:
@@ -197,7 +198,10 @@ class Eyes:
 
             if self.right is not self.left:
                 try:
-                    self.right.display(img.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+                    mirrored = state not in text_states
+                    self.right.display(
+                        img.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if mirrored else img
+                    )
                 except Exception:
                     pass
 

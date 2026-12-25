@@ -83,8 +83,8 @@ def test_systemd_unit_service_hardening_and_preflight():
     assert service["RestartPreventExitStatus"] == "78"
     assert service["EnvironmentFile"].startswith("-")
     assert service["EnvironmentFile"].endswith("/home/pi/yamper/software/.env")
-    assert "ExecStartPre" in service
-    assert service["ExecStartPre"].endswith("-m yamper.preflight")
+    assert "ExecStartPre" not in service
+    assert service["ExecCondition"].endswith("-m yamper.preflight")
     assert service["ExecStart"].endswith("-m yamper.main")
     assert service["StandardOutput"] == "journal"
     assert service["StandardError"] == "journal"

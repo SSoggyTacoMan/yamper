@@ -1,0 +1,16 @@
+// Let the non-root yamper service user scan, join WiFi and open the setup hotspot.
+// Without this NetworkManager refuses, because a service has no login session.
+// Install:
+//   sudo install -o root -g root -m 0644 software/polkit/50-yamper-networkmanager.rules /etc/polkit-1/rules.d/
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.wifi.share.open",
+        "org.freedesktop.NetworkManager.wifi.share.protected"
+    ];
+    if (subject.user == "pi" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

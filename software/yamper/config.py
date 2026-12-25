@@ -117,6 +117,7 @@ class Config:
     wifi_setup_port: int = 8080
     wifi_setup_force_hold_seconds: float = 5.0
     wifi_connect_timeout: float = 30.0
+    wifi_setup_timeout: float = 300.0
 
     stt_timeout: float = 15.0
     llm_timeout: float = 20.0
@@ -148,12 +149,13 @@ def _parse_int(
     *,
     minimum: int | None = None,
     maximum: int | None = None,
+    base: int = 10,
 ) -> int:
     raw = _get(env, name, "")
     if raw == "":
         return default
     try:
-        value = int(raw, 10)
+        value = int(raw, base)
     except ValueError as exc:
         raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
     if minimum is not None and value < minimum:
@@ -243,21 +245,27 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
 
     default_chat_model = {
         "openrouter": "openrouter/free",
-        "openai": "gpt-5.5-instant",
-        "hackclub": "qwen/qwen-2.5-32b-instruct",
+        "openai": "chat-latest",
+        "hackclub": "qwen/qwen-2.5-72b-instruct",
         "mock": "mock",
     }[llm_provider]
 
     oled_left = _parse_int(
-        values, "OLED_LEFT_ADDR", 0x3C, minimum=0, maximum=0x7F
+        values, "OLED_LEFT_ADDR", 0x3C, minimum=0, maximum=0x7F, base=0
     )
     oled_right = _parse_int(
-        values, "OLED_RIGHT_ADDR", 0x3D, minimum=0, maximum=0x7F
+        values, "OLED_RIGHT_ADDR", 0x3D, minimum=0, maximum=0x7F, base=0
     )
     if oled_left == oled_right:
         raise ConfigError(
             "OLED_LEFT_ADDR and OLED_RIGHT_ADDR must differ "
             f"(both are {oled_left:#x})"
+        )
+
+    ap_password = _get(values, "WIFI_SETUP_AP_PASSWORD", "")
+    if ap_password and not 8 <= len(ap_password) <= 63:
+        raise ConfigError(
+            "WIFI_SETUP_AP_PASSWORD must be 8-63 characters, or blank for an open hotspot"
         )
 
     port = _parse_int(values, "WIFI_SETUP_PORT", 8080, minimum=1, maximum=65535)
@@ -333,11 +341,11 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             values, "WIFI_CHECK_TIMEOUT", 3.0, minimum=0.1
         ),
         wifi_retry_interval=_parse_float(
-            values, "WIFI_RETRY_INTERVAL", 10.0, minimum=0.0
+            values, "WIFI_RETRY_INTERVAL", 10.0, minimum=1.0
         ),
         wifi_mock_mode=_parse_bool(values, "WIFI_MOCK_MODE", False),
         wifi_setup_ap_ssid=_get(values, "WIFI_SETUP_AP_SSID", "Yamper Setup"),
-        wifi_setup_ap_password=_get(values, "WIFI_SETUP_AP_PASSWORD", ""),
+        wifi_setup_ap_password=ap_password,
         wifi_setup_ip=_get(values, "WIFI_SETUP_IP", "192.168.4.1"),
         wifi_setup_port=port,
         wifi_setup_force_hold_seconds=_parse_float(
@@ -345,6 +353,9 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         ),
         wifi_connect_timeout=_parse_float(
             values, "WIFI_CONNECT_TIMEOUT", 30.0, minimum=0.1
+        ),
+        wifi_setup_timeout=_parse_float(
+            values, "WIFI_SETUP_TIMEOUT", 300.0, minimum=1.0
         ),
         stt_timeout=_parse_float(values, "STT_TIMEOUT", 15.0, minimum=0.1),
         llm_timeout=_parse_float(values, "LLM_TIMEOUT", 20.0, minimum=0.1),
@@ -469,6 +480,7 @@ WIFI_SETUP_IP = _CONFIG.wifi_setup_ip
 WIFI_SETUP_PORT = _CONFIG.wifi_setup_port
 WIFI_SETUP_FORCE_HOLD_SECONDS = _CONFIG.wifi_setup_force_hold_seconds
 WIFI_CONNECT_TIMEOUT = _CONFIG.wifi_connect_timeout
+WIFI_SETUP_TIMEOUT = _CONFIG.wifi_setup_timeout
 WIFI_MOCK_MODE = _CONFIG.wifi_mock_mode
 
 # timeouts, retries, simulation

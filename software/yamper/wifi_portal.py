@@ -92,6 +92,9 @@ def _render_page(options, status_msg, status_class):
 
 
 class PortalHandler(http.server.BaseHTTPRequestHandler):
+    # Phones open idle connections that would block this single-threaded server.
+    timeout = 5
+
     def log_message(self, format, *args):
         # Suppress logging to keep console clean
         pass
@@ -206,7 +209,14 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(html_content.encode("utf-8"))
 
 
-def run_portal(port, error_msg=None, networks=None, server_class=http.server.HTTPServer, handler_class=PortalHandler):
+def run_portal(
+    port,
+    error_msg=None,
+    networks=None,
+    server_class=http.server.HTTPServer,
+    handler_class=PortalHandler,
+    should_continue=lambda: True,
+):
     global setup_complete, chosen_ssid, chosen_password, current_error_msg, cached_networks
     setup_complete = False
     chosen_ssid = None
@@ -231,8 +241,14 @@ def run_portal(port, error_msg=None, networks=None, server_class=http.server.HTT
             raise
 
     httpd.timeout = 1
-    while not setup_complete:
-        httpd.handle_request()
+    try:
+        while not setup_complete and should_continue():
+            httpd.handle_request()
+    finally:
+        httpd.server_close()
 
-    print("Portal: connection details submitted, shutting down server.")
+    if setup_complete:
+        print("Portal: connection details submitted, shutting down server.")
+    else:
+        print("Portal: closed without connection details.")
     return chosen_ssid, chosen_password

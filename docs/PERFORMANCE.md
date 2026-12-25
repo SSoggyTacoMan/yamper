@@ -23,6 +23,13 @@ Collect real lines on the Pi with:
 journalctl -u yamper -o cat | grep YAMPER_TIMING | tail -20
 ```
 
+Collect real lines on a laptop (real keys in `software/.env`, uses API quota):
+
+```bash
+cd software && python -m yamper --simulate --real-ai 2>&1 | tee /tmp/yamper-laptop.log
+grep YAMPER_TIMING /tmp/yamper-laptop.log
+```
+
 ## Measurements
 
 **No real latency numbers have been measured in this session.** No API key was provided for simulate-mode measurement, and Pi hardware was not available. Per the project rule, no numbers are guessed here. The timing instrumentation itself is covered by mocked pytest checks (which verify the line format and stage accounting, not real device performance).

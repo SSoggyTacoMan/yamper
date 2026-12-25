@@ -14,8 +14,8 @@ Quoted from the official PiSugar Power Manager documentation / README
 
     echo "get battery" | nc -q 0 127.0.0.1 8423
 
-Yamper only uses the documented ``get battery`` command over TCP
-127.0.0.1:8423 (falling back to the documented UDS path if present) using the
+Yamper only uses the documented ``get battery`` and ``get battery_power_plugged``
+commands over TCP 127.0.0.1:8423 (falling back to the documented UDS path if present) using the
 standard library socket module. When pisugar-server is absent, ``read()``
 returns None silently.
 """
@@ -30,7 +30,9 @@ import socket
 from . import config
 
 BATTERY_COMMAND = "get battery"
+PLUGGED_COMMAND = "get battery_power_plugged"
 BATTERY_RESPONSE_RE = re.compile(r"battery:\s*([0-9]+(?:\.[0-9]+)?)")
+PLUGGED_RESPONSE_RE = re.compile(r"battery_power_plugged:\s*(true|false)")
 LOW_BATTERY_MESSAGE = "My battery is low. Please charge me."
 CRITICAL_BATTERY_MESSAGE = "Battery critical. Shutting down now."
 
@@ -38,6 +40,7 @@ CRITICAL_BATTERY_MESSAGE = "Battery critical. Shutting down now."
 @dataclass(frozen=True)
 class BatteryReading:
     percent: float
+    plugged: bool = False
 
 
 def parse_battery_level(response: str) -> float | None:
@@ -51,6 +54,12 @@ def parse_battery_level(response: str) -> float | None:
     if not 0.0 <= value <= 100.0:
         return None
     return value
+
+
+def parse_plugged(response: str) -> bool:
+    """An unknown answer counts as unplugged, so the battery stays protected."""
+    match = PLUGGED_RESPONSE_RE.search(response or "")
+    return match is not None and match.group(1) == "true"
 
 
 def _exchange(connection: socket.socket, command: str) -> str:
@@ -89,39 +98,41 @@ class PiSugarBattery:
         self.socket_path = config.PISUGAR_SOCKET if socket_path is None else socket_path
         self.timeout = timeout
 
-    def _read_tcp(self) -> BatteryReading | None:
-        try:
-            with socket.create_connection(
-                (self.host, self.port), timeout=self.timeout
-            ) as connection:
-                response = _exchange(connection, BATTERY_COMMAND)
-        except Exception:
-            return None
-        percent = parse_battery_level(response)
-        return BatteryReading(percent=percent) if percent is not None else None
+    def _ask_tcp(self, command: str) -> str:
+        with socket.create_connection(
+            (self.host, self.port), timeout=self.timeout
+        ) as connection:
+            return _exchange(connection, command)
 
-    def _read_socket(self) -> BatteryReading | None:
+    def _ask_socket(self, command: str) -> str:
         if not self.socket_path or not os.path.exists(self.socket_path):
-            return None
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.settimeout(self.timeout)
-                connection.connect(self.socket_path)
-                response = _exchange(connection, BATTERY_COMMAND)
-        except Exception:
-            return None
-        percent = parse_battery_level(response)
-        return BatteryReading(percent=percent) if percent is not None else None
+            return ""
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(self.timeout)
+            connection.connect(self.socket_path)
+            return _exchange(connection, command)
 
     def read(self) -> BatteryReading | None:
-        reading = self._read_tcp()
-        if reading is not None:
-            return reading
-        return self._read_socket()
+        for ask in (self._ask_tcp, self._ask_socket):
+            try:
+                percent = parse_battery_level(ask(BATTERY_COMMAND))
+            except Exception:
+                continue
+            if percent is None:
+                continue
+            try:
+                plugged = parse_plugged(ask(PLUGGED_COMMAND))
+            except Exception:
+                plugged = False
+            return BatteryReading(percent=percent, plugged=plugged)
+        return None
 
 
 class BatteryWatcher:
-    """Poll battery periodically; announce low once per crossing; critical once."""
+    """Poll battery periodically; announce low once per crossing; critical once.
+
+    While the charger is connected nothing is announced and nothing shuts down.
+    """
 
     def __init__(
         self,
@@ -145,6 +156,7 @@ class BatteryWatcher:
         self._last_check: float | None = None
         self.low_announced = False
         self.critical_handled = False
+        self.critical_announced = False
 
     def check(self, now: float) -> str | None:
         if (
@@ -156,6 +168,9 @@ class BatteryWatcher:
         reading = self.battery.read()
         if reading is None:
             return None
+        if reading.plugged:
+            self._reset()
+            return "ok"
         if reading.percent <= self.critical_percent:
             if self.critical_handled:
                 return None
@@ -166,9 +181,13 @@ class BatteryWatcher:
                 return None
             self.low_announced = True
             return "low"
+        self._reset()
+        return "ok"
+
+    def _reset(self) -> None:
         self.low_announced = False
         self.critical_handled = False
-        return "ok"
+        self.critical_announced = False
 
 
 def handle_battery_status(status, eyes, speak_fn=None, shutdown_fn=None):
@@ -184,7 +203,7 @@ def handle_battery_status(status, eyes, speak_fn=None, shutdown_fn=None):
         if speak_fn is not None:
             speak_fn(CRITICAL_BATTERY_MESSAGE)
         eyes.set_state("sleep")
-        if shutdown_fn is not None:
-            shutdown_fn()
+        if shutdown_fn is not None and shutdown_fn() is False:
+            return "shutdown_failed"
         return "critical"
     return status

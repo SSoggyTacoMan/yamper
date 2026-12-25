@@ -157,6 +157,7 @@ def test_wifi_setup_flow_retries_and_sets_wifi_error_state(monkeypatch):
         wifi_portal, "run_portal", lambda *a, **k: next(portal_answers)
     )
 
+    monkeypatch.setattr(config, "WIFI_CONNECT_TIMEOUT", 0)
     assert wifi_setup.run_setup_mode(eyes) is True
     assert "wifi_setup" in eyes.states
     assert "wifi_error" in eyes.states
@@ -203,6 +204,26 @@ def test_simulate_long_press_does_not_call_system_shutdown(monkeypatch, capsys):
 def test_cli_rejects_fake_audio_without_simulate(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         main.main(["--fake-audio"])
+    assert exc.value.code == 2
+
+
+def test_simulate_real_ai_uses_configured_providers(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(main, "_install_signal_handlers", lambda stop: None)
+    monkeypatch.setattr(main, "make_terminal_displays", lambda: make_terminal_displays(_Sink()))
+    monkeypatch.setattr(main, "KeyboardButton", OneShotSimButton)
+    monkeypatch.setattr(main, "TerminalLed", lambda: FakeLed())
+    monkeypatch.setattr(main, "check_api_keys", lambda eyes: seen.setdefault("checked", True))
+    monkeypatch.setattr(
+        main, "process_audio_interaction", lambda *a, **k: seen.update(k) or "SHUTDOWN"
+    )
+    main.main(["--simulate", "--fake-audio", "--real-ai"])
+    assert seen["checked"] is True
+    assert seen["ai"] is None
+
+    with pytest.raises(SystemExit) as exc:
+        main.main(["--real-ai"])
     assert exc.value.code == 2
 
 

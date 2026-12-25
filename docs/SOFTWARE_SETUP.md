@@ -55,7 +55,7 @@ sudo apt install -y i2c-tools
 i2cdetect -y 1
 ```
 
-You should see `3c` (and possibly `3d`) in the grid. These are your OLED displays.
+You should see both `3c` and `3d` in the grid. These are your OLED displays. A PiSugar 3 adds its own addresses (`57` and `68`).
 
 > **Important (OLED Address Conflict):** Yamper uses two OLED screens on the same I2C bus. To prevent conflicts, they MUST have different addresses (`0x3C` and `0x3D`). Most screens default to `0x3C`. You will likely need to move the resistor on the back of one screen from `0x78` to `0x7A` (which maps to `0x3D`).
 
@@ -76,11 +76,7 @@ Add these lines at the bottom:
 dtoverlay=googlevoicehat-soundcard
 ```
 
-> **Alternative:** If `googlevoicehat-soundcard` doesn't work, try:
-> ```ini
-> dtoverlay=hifiberry-dac
-> dtoverlay=i2s-mmap
-> ```
+> This overlay also takes GPIO 16, so leave that pin unconnected. Do not switch to `hifiberry-dac`: it is playback only, so the microphone would not work.
 
 Save and reboot:
 
@@ -95,9 +91,9 @@ arecord -l
 aplay -l
 ```
 
-You should see at least one recording device and one playback device.
+Both lists should contain the card `sndrpigooglevoi`. HDMI may be listed as well. Step 6 makes the voiceHAT card the default device.
 
-> **Optional:** If you have multiple audio devices, you can set `MIC_DEVICE_INDEX` and `SPEAKER_DEVICE_INDEX` in `software/.env` to force a specific device. You can run `python3 -c "import sounddevice as sd; print(sd.query_devices())"` inside the venv to find your device numbers.
+> **Leave `MIC_DEVICE_INDEX` and `SPEAKER_DEVICE_INDEX` unset.** The voiceHAT driver only accepts 48 kHz stereo, and only the default device from step 6 converts Yamper's audio to that. The numbers are also **not** the card numbers from `arecord -l` / `aplay -l`. If you really need them, use the ones from `python3 -c "import sounddevice as sd; print(sd.query_devices())"` inside the venv.
 
 ## 5. Install system dependencies
 
@@ -110,8 +106,12 @@ sudo apt install -y \
   libasound2-dev \
   portaudio19-dev \
   ffmpeg \
+  flac \
+  dnsmasq-base \
   git
 ```
+
+`flac` is needed by the free speech recognition (it has no bundled encoder for the Pi), and `dnsmasq-base` gives phones an address on the setup hotspot.
 
 ## 6. Clone the project
 
@@ -122,6 +122,13 @@ cd yamper/software
 ```
 
 > Replace `SSoggyTacoMan` with your actual GitHub username if you forked the repository.
+
+Make the I2S card the default audio device, then test it. Speak during the recording:
+
+```bash
+sudo cp ~/yamper/software/alsa/asound.conf /etc/asound.conf
+arecord -f S16_LE -r 16000 -c 1 -d 3 /tmp/mic.wav && aplay /tmp/mic.wav; rm -f /tmp/mic.wav
+```
 
 ## 7. Create a Python virtual environment
 
@@ -161,7 +168,7 @@ nano .env
 
 ## 10. Test the hardware
 
-Run each test one at a time to verify your wiring:
+Run each test one at a time to verify your wiring. If the service from step 12 is already running, stop it first (`sudo systemctl stop yamper`), because it uses the same button, screens, and audio.
 
 ### Test the OLED eyes
 
@@ -195,13 +202,13 @@ python3 tools/test_speaker.py
 
 You should hear a 440 Hz beep tone.
 
-### Test the OpenAI API
+### Test the AI provider
 
 ```bash
 python3 tools/test_openai.py
 ```
 
-You should hear the robot say a greeting.
+This uses the `LLM_PROVIDER` and `AUDIO_PROVIDER` from `software/.env`. You should hear the robot say a greeting.
 
 ### Run the combined self-test
 
@@ -209,7 +216,7 @@ You should hear the robot say a greeting.
 python3 tools/self_test.py
 ```
 
-This checks config, provider key presence, audio devices, internet, OLEDs, button, PiSugar battery (if present), and the shutdown sudoers permission.
+This checks config, provider key presence, audio devices and programs, internet, WiFi setup permission, both OLEDs, button, speaker, microphone level, PiSugar battery (if present), and the shutdown permission. Any `[FAIL]` makes it exit with code 1. The WiFi and shutdown permissions are installed in step 12, so those two can fail until then.
 
 ## 11. Run Yamper manually
 
@@ -237,6 +244,13 @@ In simulate mode:
 
 If the laptop has no usable audio device, add `--fake-audio` to use fake microphone/speaker implementations instead.
 
+To measure latency with the real providers, add `--real-ai`. This needs real keys in `software/.env` and uses your API quota:
+
+```bash
+python -m yamper --simulate --real-ai 2>&1 | tee /tmp/yamper-laptop.log
+grep YAMPER_TIMING /tmp/yamper-laptop.log
+```
+
 ### Run tests and lint (no hardware, no secrets)
 
 ```bash
@@ -246,9 +260,13 @@ ruff check software
 pytest --cov=yamper --cov-report=term-missing
 ```
 
-CI runs the same `ruff check software` and `pytest` on Python 3.11 and 3.12 with hardware and network mocked and no secrets.
+CI runs the same `ruff check software` and `pytest` on Python 3.11, 3.12 and 3.13 with hardware and network mocked and no secrets.
 
-If Yamper cannot connect to the internet, its eyes will show a WiFi setup screen and it will create a hotspot named **Yamper Setup**. Connect to this network on your phone or computer and open `http://192.168.4.1:8080` in your browser to enter your home WiFi credentials.
+If Yamper cannot connect to the internet, its eyes will show a WiFi setup screen and it will create a hotspot named **Yamper Setup**. Connect to this network on your phone or computer and open `http://192.168.4.1:8080` in your browser to enter your home WiFi credentials. The page does not open by itself, and your phone may warn that the network has no internet.
+
+> **Security:** by default the hotspot is open, so the WiFi password you enter can be read by anyone in radio range. Set `WIFI_SETUP_AP_PASSWORD` (8-63 characters) in `software/.env` to encrypt it.
+
+The hotspot closes every `WIFI_SETUP_TIMEOUT` seconds (default 300) to retry saved networks, so Yamper recovers by itself after a power cut. If the internet drops while Yamper is already running, it shows the WiFi error eyes until the connection returns. It does not open the hotspot then; restart Yamper to get it.
 
 Once connected to the internet, press the button, speak, and Yamper will respond!
 
@@ -265,7 +283,7 @@ groups pi
 
 Log out and back in (or reboot) after changing groups.
 
-Copy the systemd service file and the exact-command shutdown sudoers rule:
+Copy the systemd service file, the exact-command shutdown sudoers rule, and the NetworkManager permission (without it, a service may not start the setup hotspot or join a network):
 
 ```bash
 sudo cp ~/yamper/software/systemd/yamper.service /etc/systemd/system/yamper.service
@@ -273,6 +291,9 @@ sudo install -o root -g root -m 0440 \
   ~/yamper/software/systemd/yamper-shutdown.sudoers \
   /etc/sudoers.d/yamper-shutdown
 sudo visudo -cf /etc/sudoers.d/yamper-shutdown
+sudo install -o root -g root -m 0644 \
+  ~/yamper/software/polkit/50-yamper-networkmanager.rules \
+  /etc/polkit-1/rules.d/50-yamper-networkmanager.rules
 sudo systemctl daemon-reload
 sudo systemctl enable yamper
 sudo systemctl start yamper
@@ -290,14 +311,14 @@ Yamper calls `sudo -n /usr/sbin/shutdown -h now` on a long button press. Test th
 ~/yamper/software/.venv/bin/python3 ~/yamper/software/tools/self_test.py
 ```
 
-Look for `[OK] Shutdown permission present` in the output.
+Look for `[OK] Shutdown permission present` and `[OK] WiFi setup permission present` in the output.
 
 The unit:
 
 - runs as `User=pi` / `Group=pi` (non-root),
-- has an `ExecStartPre` preflight (`python3 -m yamper.preflight`) that checks `software/.env` and provider keys, exiting `78` on missing/invalid config,
-- uses `Restart=on-failure` with `RestartSec=10` and exponential backoff steps (`RestartSteps=5`, `RestartMaxDelaySec=120`; older systemd falls back to fixed 10s), bounded by `StartLimitBurst=3` in 120s,
-- never loops on a missing `.env`: `EnvironmentFile=-.../.env` is optional and `RestartPreventExitStatus=78` stops restarts when preflight fails,
+- has an `ExecCondition` preflight (`python3 -m yamper.preflight`) that checks `software/.env` and provider keys, exiting `78` on missing/invalid config,
+- uses `Restart=on-failure` with `RestartSec=10` and exponential backoff steps (`RestartSteps=5`, `RestartMaxDelaySec=120`; older systemd falls back to fixed 10s), bounded by `StartLimitBurst=3` in 120s: after 3 quick crashes it stays `failed` until `sudo systemctl reset-failed yamper && sudo systemctl start yamper`,
+- never loops on a missing `.env`: `EnvironmentFile=-.../.env` is optional and a failed preflight skips the start. The service is then `inactive (dead)`, not `failed`, and the reason is in the journal. `RestartPreventExitStatus=78` does the same if the app itself finds invalid keys,
 - logs to journald (`StandardOutput=journal`, `StandardError=journal`, `SyslogIdentifier=yamper`).
 
 Check that it is running:
@@ -361,20 +382,32 @@ Default ports:
 echo "get battery" | nc -q 0 127.0.0.1 8423
 ```
 
-Yamper uses exactly the documented `get battery` command over TCP `127.0.0.1:8423` (with the documented Unix socket `/tmp/pisugar-server.sock` as a fallback) and parses `battery: [number]`. Verify it on the Pi:
+Yamper uses exactly the documented `get battery` and `get battery_power_plugged` commands over TCP `127.0.0.1:8423` (with the documented Unix socket `/tmp/pisugar-server.sock` as a fallback) and parses `battery: [number]` and `battery_power_plugged: [true|false]`. Verify it on the Pi:
 
 ```bash
 echo "get battery" | nc -q 0 127.0.0.1 8423
 # expected shape: battery: 87.5
+echo "get battery_power_plugged" | nc -q 0 127.0.0.1 8423
+# expected shape: battery_power_plugged: true
 ```
 
 Battery behavior:
 
 - polls every `BATTERY_POLL_SECONDS` (default 60),
 - at or below `BATTERY_LOW_PERCENT` (default 20): shows the distinct `low_battery` eyes state and speaks "My battery is low. Please charge me." once per crossing,
-- at or below `BATTERY_CRITICAL_PERCENT` (default 5): shows `low_battery`, speaks "Battery critical. Shutting down now." once, and runs the exact sudoers-approved shutdown command (`sudo -n /usr/sbin/shutdown -h now`); make sure the rule from step 12 is installed,
+- at or below `BATTERY_CRITICAL_PERCENT` (default 5): shows `low_battery`, speaks "Battery critical. Shutting down now." once, and runs the exact sudoers-approved shutdown command (`sudo -n /usr/sbin/shutdown -h now`); make sure the rule from step 12 is installed. If the shutdown fails, Yamper keeps running and tries again at the next poll,
+- while the charger is plugged in: no warnings and no shutdown, at any battery level,
 - recovers and resets the warnings if the battery goes back above the low threshold,
 - is completely silent when `pisugar-server` is absent.
+
+To test the warnings without draining the battery, **unplug the charger** and run Yamper by hand with raised thresholds. Do **not** put a high critical value in `software/.env`: the service would shut the Pi down at every boot on battery power.
+
+```bash
+sudo systemctl stop yamper
+cd ~/yamper/software && source .venv/bin/activate
+BATTERY_LOW_PERCENT=100 BATTERY_CRITICAL_PERCENT=0 python3 -m yamper.main    # low warning, once
+BATTERY_LOW_PERCENT=100 BATTERY_CRITICAL_PERCENT=100 python3 -m yamper.main  # powers off the Pi
+```
 
 Optional overrides in `software/.env`:
 
@@ -398,6 +431,7 @@ Defaults protect recordings and conversations:
 - **No audio on disk by default:** recordings and TTS stay in memory. Temporary files only exist for MP3 fallback decoding (`ffmpeg`) or the macOS `afplay` fallback; they are created in `/dev/shm` (tmpfs) on Linux when available and removed in `finally` via `TemporaryDirectory`. The pipeline never calls `save_wav`; only the manual `tools/test_mic.py` writes `test_recording.wav` when you run it yourself.
 - **History cap:** conversation history is trimmed by whole turns and by character/token budgets using `MAX_HISTORY` (default 10 turns), `MAX_HISTORY_CHARS` (default 4000), and `MAX_HISTORY_TOKENS` (default 1000 estimated tokens).
 - **No transcript logging by default:** `user said:` and `yamper says:` lines are suppressed unless `DEBUG_LOG_TRANSCRIPTS=1` is set in `software/.env`. The `YAMPER_TIMING` line contains only stage durations, outcome, and segment count — no transcript text. Leave debug logging off for normal use; if you enable it temporarily, remove it afterwards.
+- **Sentry (optional):** when `SENTRY_DSN` is set, only errors, traces and logs are sent. Prompts, replies, HTTP bodies, stack variables and subprocess arguments (which include the WiFi password) are never collected.
 - **Prompt behavior:** the system prompt tells Yamper it is an AI (not a human), asks for short age-appropriate answers (one to three sentences), refuses unsafe topics (self-harm, violence, weapons, sexual content, drugs/alcohol, illegal/dangerous activities), redirects to a trusted adult or safe topic, and avoids medical/legal/emergency advice.
 
 To enable temporary transcript logging for debugging:
@@ -424,13 +458,14 @@ Then revert to `0` (or remove the line) when finished; `journalctl -u yamper` re
 - Check `arecord -l` and `aplay -l`.
 - Make sure the I2S overlay is in `/boot/firmware/config.txt`.
 - Reboot after changing config.txt.
-- Wiring: BCLK → GPIO 18, LRCLK → GPIO 19, DIN → GPIO 20, DOUT → GPIO 21.
+- Check that `/etc/asound.conf` is installed (step 6) and that `MIC_DEVICE_INDEX` / `SPEAKER_DEVICE_INDEX` are not set. "Invalid sample rate" means the default device is being bypassed.
+- Wiring: BCLK → GPIO 18, LRCLK/WS → GPIO 19, microphone SD → GPIO 20, amplifier DIN → GPIO 21.
 
 ### "OPENAI_API_KEY not set" or service did not start
 
 - Make sure `software/.env` exists and has a valid key.
 - The key must start with `sk-`.
-- The service preflight exits with code `78` and logs a clear message if `software/.env` is missing or contains a placeholder key; `RestartPreventExitStatus=78` stops it from restarting in a loop.
+- The service preflight exits with code `78` and logs a clear message if `software/.env` is missing or contains a placeholder key; systemd then skips the start instead of restarting in a loop.
 - Run the preflight manually to see the exact message:
 
 ```bash
@@ -454,11 +489,13 @@ python3 ~/yamper/software/tools/self_test.py
 
 - Check WiFi: `ping 8.8.8.8`
 - Reconnect: `sudo raspi-config` → System Options → Wireless LAN.
+- If the hotspot does not appear, look for `start_hotspot failed` in `journalctl -u yamper`. "Not authorized" means the NetworkManager permission from step 12 is missing.
 
 ### Button not working
 
 - Check wiring: one switch leg to GPIO 17, other to GND.
 - The code uses an internal pull-up resistor, so no external resistor is needed.
+- The LED ring is driven by GPIO 27 (see `docs/WIRING.md`).
 
 ### MP3 playback fails
 
@@ -471,8 +508,9 @@ python3 ~/yamper/software/tools/self_test.py
 
 ### Audio too quiet or too loud
 
-- Use `alsamixer` to adjust volume: `alsamixer`
-- Use arrow keys to change levels. Press `Esc` to save.
+- The I2S microphone and amplifier have no volume controls, so `alsamixer` cannot change them.
+- Microphone: change the gain (`ttable.0.0`) in `/etc/asound.conf`.
+- Speaker: change the MAX98357A `GAIN` pin wiring.
 
 ---
 
@@ -493,13 +531,15 @@ yamper/
 │   ├── systemd/
 │   │   ├── yamper.service      # autostart service (non-root, journald, preflight)
 │   │   └── yamper-shutdown.sudoers # exact-command shutdown permission
+│   ├── alsa/asound.conf        # default audio device for the I2S card
+│   ├── polkit/                 # NetworkManager permission for the service user
 │   ├── tests/                  # pytest suite (hardware/network mocked)
 │   ├── tools/                  # manual hardware/API scripts (see tools/README.md)
 │   │   ├── test_eyes.py        # test: OLED displays
 │   │   ├── test_button.py      # test: push button
 │   │   ├── test_mic.py         # test: microphone
 │   │   ├── test_speaker.py     # test: speaker
-│   │   ├── test_openai.py      # test: OpenAI API
+│   │   ├── test_openai.py      # test: configured AI provider
 │   │   ├── test_hardware.py    # guided full hardware test
 │   │   └── self_test.py        # self test
 │   └── yamper/
@@ -514,7 +554,7 @@ yamper/
 │       ├── audio.py            # mic/speaker wrappers + STT/LLM/TTS
 │       ├── resilience.py       # retry with backoff helper
 │       ├── power.py            # exact sudo shutdown command + self-test
-│       ├── preflight.py        # ExecStartPre config check (exit 78)
+│       ├── preflight.py        # ExecCondition config check (exit 78)
 │       ├── battery.py          # optional PiSugar 3 battery watcher
 │       ├── wifi.py             # network/hotspot helpers
 │       ├── wifi_portal.py      # captive portal + validation

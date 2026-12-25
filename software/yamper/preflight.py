@@ -1,4 +1,4 @@
-"""ExecStartPre preflight: fail fast with exit 78 if configuration is missing."""
+"""ExecCondition preflight: fail fast with exit 78 if configuration is missing."""
 
 from __future__ import annotations
 

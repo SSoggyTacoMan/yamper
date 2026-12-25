@@ -12,6 +12,7 @@ from yamper.hardware import (
     FakeLed,
     FakeMicrophone,
     FakeSpeaker,
+    GpioButton,
     TerminalDisplay,
     TerminalLed,
     TerminalEyeRenderer,
@@ -107,3 +108,52 @@ def test_terminal_led_prints_changes_only():
     led.set(True)
     led.set(False)
     assert stream.getvalue() == "[led] on\n[led] off\n"
+
+
+class FakeGpio:
+    """GPIO without edge detection: any wait_for_edge call is an AttributeError."""
+
+    BCM, IN, PUD_UP, LOW, HIGH = "bcm", "in", "up", 0, 1
+
+    def __init__(self, levels):
+        self.levels = list(levels)
+
+    def setwarnings(self, _on):
+        pass
+
+    def setmode(self, _mode):
+        pass
+
+    def setup(self, *_args, **_kwargs):
+        pass
+
+    def input(self, _pin):
+        return self.levels.pop(0) if len(self.levels) > 1 else self.levels[0]
+
+
+def test_gpio_button_detects_press_without_edge_detection():
+    assert GpioButton(gpio=FakeGpio([1, 1, 0])).wait_for_press(timeout=1.0) is True
+    assert GpioButton(gpio=FakeGpio([1])).wait_for_press(timeout=0.03) is False
+
+
+def test_gpio_button_ignores_bounce_and_requires_release_between_presses():
+    assert GpioButton(gpio=FakeGpio([0, 1])).wait_for_press(timeout=0.05) is False
+
+    gpio = FakeGpio([0])
+    button = GpioButton(gpio=gpio)
+    assert button.wait_for_press(timeout=1.0) is True
+    assert button.wait_for_press(timeout=0.05) is False  # still held
+    gpio.levels = [1, 0]
+    assert button.wait_for_press(timeout=1.0) is True
+
+
+def test_setup_text_is_not_mirrored_on_the_right_eye():
+    left, right = FakeDisplay(), FakeDisplay()
+    eyes = Eyes(left, right)
+    eyes.set_state("wifi_setup")
+    eyes.start()
+    deadline = time.time() + 2.0
+    while right.display_calls == 0 and time.time() < deadline:
+        time.sleep(0.01)
+    eyes.stop()
+    assert left.images[0].tobytes() == right.images[0].tobytes()

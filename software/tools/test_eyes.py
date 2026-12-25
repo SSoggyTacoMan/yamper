@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from yamper.eyes import Eyes
+from yamper.eyes import Eyes, frames_map
 
 
 def main():
@@ -13,8 +13,7 @@ def main():
     eyes = Eyes()
     eyes.start()
 
-    states = ["boot", "idle", "listening", "thinking", "speaking", "error", "wifi_error", "sleep"]
-    for s in states:
+    for s in frames_map:
         print("showing:", s)
         eyes.set_state(s)
         time.sleep(3)

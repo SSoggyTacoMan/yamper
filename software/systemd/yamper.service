@@ -12,7 +12,9 @@ Group=pi
 WorkingDirectory=/home/pi/yamper/software
 EnvironmentFile=-/home/pi/yamper/software/.env
 Environment=PYTHONUNBUFFERED=1
-ExecStartPre=/home/pi/yamper/software/.venv/bin/python3 -m yamper.preflight
+# ExecCondition, not ExecStartPre: RestartPreventExitStatus ignores ExecStartPre,
+# so a missing .env would be retried until the start limit is hit.
+ExecCondition=/home/pi/yamper/software/.venv/bin/python3 -m yamper.preflight
 ExecStart=/home/pi/yamper/software/.venv/bin/python3 -m yamper.main
 Restart=on-failure
 RestartSec=10

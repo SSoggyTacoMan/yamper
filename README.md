@@ -23,22 +23,41 @@ This version targets a Raspberry Pi Zero 2 WH with a PiSugar 3 1200mAh battery.
 
 ```text
 hardware/
-  v6-zero-fixed/
-    stl/       3D-print files
-    source/    dimensions, source notes and preview files
-    renders/   concept render
+  cad/
+    stl/          3D-print files, one per part
+    print-plates/ parts arranged for printing
+    step/ scad/   editable CAD
+  docs/           assembly, printing and pre-print notes
+  wiring-diagram-yamper.drawio.png
 software/
-  yamper/        early Python app skeleton
-  systemd/     service file for autostart
-docs/          wiring and build notes
+  yamper/         Python app
+  tools/          manual hardware and API tests
+  tests/          pytest suite (no hardware needed)
+  systemd/        autostart service and shutdown permission
+  polkit/         WiFi permission for the service
+  alsa/           default audio device for the I2S card
+docs/             setup, wiring and build notes
 ```
 
+## Software setup
+
+Follow [docs/SOFTWARE_SETUP.md](docs/SOFTWARE_SETUP.md). To try Yamper on a laptop without any hardware or API key:
+
+```bash
+cd software
+pip install -r requirements.txt
+python -m yamper --simulate
+```
+
+Checks that still need the real robot are in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+
+## Printing
 
 
 Start by printing only:
 
 ```text
-hardware/v6-zero-fixed/stl/robot_v6_zero_fixed_front_shell.stl
+hardware/cad/stl/yamper_v11_front_shell_fused.stl
 ```
 
 Then test-fit:
