@@ -5,7 +5,6 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 
 import pytest
-
 from yamper import wifi_portal
 
 
@@ -84,7 +83,10 @@ def test_portal_get_escapes_network_names_and_status(portal_server):
 def test_portal_rejects_invalid_submission(portal_server):
     form = urllib.parse.urlencode({"ssid": "", "password": "short"})
     status, body = _request(
-        portal_server, "POST", "/connect", body=form,
+        portal_server,
+        "POST",
+        "/connect",
+        body=form,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     assert status == 400
@@ -95,7 +97,10 @@ def test_portal_rejects_invalid_submission(portal_server):
 
 def test_portal_rejects_oversized_form(portal_server):
     status, body = _request(
-        portal_server, "POST", "/connect", body="x" * 5000,
+        portal_server,
+        "POST",
+        "/connect",
+        body="x" * 5000,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     assert status == 400
@@ -108,7 +113,10 @@ def test_portal_accepts_valid_submission_and_manual_ssid(portal_server):
         {"ssid": "HomeNet", "manual_ssid": "HiddenNet", "password": "password123"}
     )
     status, body = _request(
-        portal_server, "POST", "/connect", body=form,
+        portal_server,
+        "POST",
+        "/connect",
+        body=form,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     assert status == 200

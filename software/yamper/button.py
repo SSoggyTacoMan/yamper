@@ -19,6 +19,7 @@ from .hardware import (
 
 try:
     import RPi.GPIO as GPIO  # type: ignore  # noqa: F401
+
     has_gpio = True
 except Exception as exc:
     has_gpio = False

@@ -1,12 +1,12 @@
 """Runs the full guided hardware test: eyes, button, speaker, mic, and API."""
+
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from yamper import audio
-from yamper import config
+from yamper import audio, config
 from yamper.button import Button
 from yamper.eyes import Eyes
 from yamper.hardware import FakeButton, FakeDisplay

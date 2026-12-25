@@ -1,10 +1,8 @@
-import io
 import sys
 import time
 import types
 
 import pytest
-
 from yamper import audio, config
 
 
@@ -126,9 +124,7 @@ def test_free_stt_google_key_rejected_falls_back_to_default_endpoint(
     assert recorded_sleep == []  # auth rejection goes straight to fallback, no retry
 
 
-def test_free_stt_retries_transient_error_once_with_backoff(
-    monkeypatch, fake_sr, recorded_sleep
-):
+def test_free_stt_retries_transient_error_once_with_backoff(monkeypatch, fake_sr, recorded_sleep):
     monkeypatch.setattr(config, "GOOGLE_API_KEY", "")
     monkeypatch.setattr(config, "RETRY_ATTEMPTS", 2)
     monkeypatch.setattr(config, "RETRY_BACKOFF", 0.25)

@@ -2,7 +2,6 @@ import io
 import time
 
 from PIL import Image
-
 from yamper import config
 from yamper.button import Button
 from yamper.eyes import Eyes
@@ -14,8 +13,8 @@ from yamper.hardware import (
     FakeSpeaker,
     GpioButton,
     TerminalDisplay,
-    TerminalLed,
     TerminalEyeRenderer,
+    TerminalLed,
     make_silence_wav,
     make_terminal_displays,
 )

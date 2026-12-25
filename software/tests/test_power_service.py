@@ -1,10 +1,9 @@
 import configparser
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
-
-from yamper import config, main, power, preflight
+from yamper import config, power, preflight
 
 SOFTWARE_DIR = Path(__file__).resolve().parents[1]
 
@@ -50,6 +49,7 @@ def test_shutdown_permission_self_test_does_not_power_off():
         return subprocess.CompletedProcess(args, 1)
 
     assert power.shutdown_permission_ok(runner=denied_run) is False
+
     def raise_error(*args, **kwargs):
         raise OSError("no sudo")
 

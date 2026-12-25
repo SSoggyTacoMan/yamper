@@ -13,12 +13,14 @@ from .resilience import with_retry
 
 try:
     import sounddevice as sd  # noqa: F401
+
     has_sd = True
 except Exception:
     has_sd = False
 
 try:
     from openai import OpenAI
+
     has_openai = True
 except ImportError:
     has_openai = False
@@ -293,9 +295,7 @@ def trim_history(history, max_turns=None, max_chars=None, max_tokens=None):
             for m in msgs
         )
 
-    while messages and (
-        total_chars(messages) > max_chars or total_tokens(messages) > max_tokens
-    ):
+    while messages and (total_chars(messages) > max_chars or total_tokens(messages) > max_tokens):
         drop = 2 if len(messages) >= 2 else 1
         messages = messages[drop:]
     return messages
@@ -355,9 +355,11 @@ def chat(user_text, history=None):
         return None, history
 
     trimmed_history = trim_history(history)
-    msgs = [{"role": "system", "content": config.SYSTEM_PROMPT}] + trimmed_history + [
-        {"role": "user", "content": user_text}
-    ]
+    msgs = (
+        [{"role": "system", "content": config.SYSTEM_PROMPT}]
+        + trimmed_history
+        + [{"role": "user", "content": user_text}]
+    )
 
     def operation():
         res = client.chat.completions.create(
@@ -409,9 +411,11 @@ def stream_chat(user_text, history=None):
         return
 
     trimmed_history = trim_history(history)
-    msgs = [{"role": "system", "content": config.SYSTEM_PROMPT}] + trimmed_history + [
-        {"role": "user", "content": user_text}
-    ]
+    msgs = (
+        [{"role": "system", "content": config.SYSTEM_PROMPT}]
+        + trimmed_history
+        + [{"role": "user", "content": user_text}]
+    )
     full = ""
     attempts = max(1, int(config.RETRY_ATTEMPTS))
     for attempt in range(1, attempts + 1):

@@ -1,4 +1,5 @@
 """Cycles every eye state on both OLED displays for 3 seconds each."""
+
 import sys
 import time
 from pathlib import Path

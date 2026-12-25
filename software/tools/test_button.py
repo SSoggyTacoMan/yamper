@@ -1,4 +1,5 @@
 """Prints button press/release events and toggles the button LED."""
+
 import sys
 import time
 from pathlib import Path

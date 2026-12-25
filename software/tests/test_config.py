@@ -1,5 +1,4 @@
 import pytest
-
 from yamper import config
 
 
@@ -146,9 +145,7 @@ def test_validate_api_keys_requires_selected_llm_provider_key():
 
 
 def test_free_audio_and_mock_provider_do_not_require_keys():
-    config.validate_api_keys(
-        config.load_config({"LLM_PROVIDER": "mock", "AUDIO_PROVIDER": "free"})
-    )
+    config.validate_api_keys(config.load_config({"LLM_PROVIDER": "mock", "AUDIO_PROVIDER": "free"}))
 
 
 def test_canonical_env_file_and_template_exist():

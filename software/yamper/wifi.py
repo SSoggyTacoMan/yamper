@@ -30,9 +30,10 @@ def get_ip_address(ifname="wlan0"):
     if is_mock():
         return "127.0.0.1"
     try:
-        import socket
         import fcntl
+        import socket
         import struct
+
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         return socket.inet_ntoa(
             fcntl.ioctl(
@@ -71,7 +72,11 @@ def _ping_once():
     wait_arg = str(int(timeout * 1000)) if sys.platform == "darwin" else str(timeout)
     subprocess.run(
         [
-            "ping", "-c", "1", "-W", wait_arg,
+            "ping",
+            "-c",
+            "1",
+            "-W",
+            wait_arg,
             config.WIFI_CHECK_HOST,
         ],
         capture_output=True,
@@ -142,8 +147,17 @@ def scan_networks():
     try:
         res = subprocess.run(
             [
-                "nmcli", "-t", "-e", "no", "-f", "SSID",
-                "device", "wifi", "list", "--rescan", "yes",
+                "nmcli",
+                "-t",
+                "-e",
+                "no",
+                "-f",
+                "SSID",
+                "device",
+                "wifi",
+                "list",
+                "--rescan",
+                "yes",
             ],
             capture_output=True,
             text=True,
@@ -175,25 +189,45 @@ def start_hotspot():
     # Not "nmcli device wifi hotspot": it invents a password when none is given
     # and uses 10.42.0.1 instead of the documented setup address.
     cmd = [
-        "nmcli", "connection", "add", "type", "wifi",
-        "ifname", "wlan0",
-        "con-name", HOTSPOT_CONNECTION,
-        "autoconnect", "no",
-        "ssid", ssid,
-        "802-11-wireless.mode", "ap",
-        "802-11-wireless.band", "bg",
-        "ipv4.method", "shared",
-        "ipv4.addresses", f"{config.WIFI_SETUP_IP}/24",
-        "ipv6.method", "disabled",
+        "nmcli",
+        "connection",
+        "add",
+        "type",
+        "wifi",
+        "ifname",
+        "wlan0",
+        "con-name",
+        HOTSPOT_CONNECTION,
+        "autoconnect",
+        "no",
+        "ssid",
+        ssid,
+        "802-11-wireless.mode",
+        "ap",
+        "802-11-wireless.band",
+        "bg",
+        "ipv4.method",
+        "shared",
+        "ipv4.addresses",
+        f"{config.WIFI_SETUP_IP}/24",
+        "ipv6.method",
+        "disabled",
     ]
     if password:
-        cmd.extend([
-            "802-11-wireless-security.key-mgmt", "wpa-psk",
-            "802-11-wireless-security.proto", "rsn",
-            "802-11-wireless-security.pairwise", "ccmp",
-            "802-11-wireless-security.group", "ccmp",
-            "802-11-wireless-security.psk", password,
-        ])
+        cmd.extend(
+            [
+                "802-11-wireless-security.key-mgmt",
+                "wpa-psk",
+                "802-11-wireless-security.proto",
+                "rsn",
+                "802-11-wireless-security.pairwise",
+                "ccmp",
+                "802-11-wireless-security.group",
+                "ccmp",
+                "802-11-wireless-security.psk",
+                password,
+            ]
+        )
 
     try:
         for command in (cmd, ["nmcli", "connection", "up", HOTSPOT_CONNECTION]):

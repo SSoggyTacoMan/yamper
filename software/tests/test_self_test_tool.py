@@ -2,7 +2,6 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-
 from yamper import audio
 from yamper.hardware import FakeMicrophone, FakeSpeaker
 

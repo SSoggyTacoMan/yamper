@@ -1,4 +1,5 @@
 """Plays a 2-second 440 Hz tone on the speaker."""
+
 import sys
 from pathlib import Path
 

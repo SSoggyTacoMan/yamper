@@ -4,18 +4,17 @@ import tempfile
 import types
 
 import pytest
-
 from yamper import audio, config, hardware, main
 from yamper.hardware import (
     FakeLed,
     FakeMicrophone,
     FakeSpeaker,
-    PlaybackResult,
     SoundDeviceMicrophone,
     SoundDeviceSpeaker,
     audio_temp_dir,
     make_silence_wav,
 )
+
 from tests.fakes import RecordingButton, RecordingEyes
 
 

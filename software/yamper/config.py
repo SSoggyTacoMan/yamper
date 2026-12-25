@@ -7,10 +7,10 @@ so startup fails fast with a clear message instead of failing mid-interaction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
 
 from dotenv import load_dotenv
 
@@ -165,9 +165,7 @@ def _parse_int(
     return value
 
 
-def _parse_optional_int(
-    env: Mapping[str, str], name: str, *, minimum: int = 0
-) -> int | None:
+def _parse_optional_int(env: Mapping[str, str], name: str, *, minimum: int = 0) -> int | None:
     raw = _get(env, name, "")
     if raw == "":
         return None
@@ -210,9 +208,7 @@ def _parse_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
     raise ConfigError(f"{name} must be a boolean (true/false), got {raw!r}")
 
 
-def _provider(
-    env: Mapping[str, str], name: str, default: str, allowed: frozenset[str]
-) -> str:
+def _provider(env: Mapping[str, str], name: str, default: str, allowed: frozenset[str]) -> str:
     value = _get(env, name, default).lower()
     if value not in allowed:
         choices = ", ".join(sorted(allowed))
@@ -226,12 +222,8 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
 
     llm_provider = _provider(values, "LLM_PROVIDER", "openrouter", LLM_PROVIDERS)
     audio_provider = _provider(values, "AUDIO_PROVIDER", "free", AUDIO_PROVIDERS)
-    stt_provider = (
-        _get(values, "STT_PROVIDER", "").lower() or audio_provider
-    )
-    tts_provider = (
-        _get(values, "TTS_PROVIDER", "").lower() or audio_provider
-    )
+    stt_provider = _get(values, "STT_PROVIDER", "").lower() or audio_provider
+    tts_provider = _get(values, "TTS_PROVIDER", "").lower() or audio_provider
     if stt_provider not in AUDIO_PROVIDERS:
         raise ConfigError(
             f"STT_PROVIDER must be one of: {', '.join(sorted(AUDIO_PROVIDERS))}; "
@@ -250,16 +242,11 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         "mock": "mock",
     }[llm_provider]
 
-    oled_left = _parse_int(
-        values, "OLED_LEFT_ADDR", 0x3C, minimum=0, maximum=0x7F, base=0
-    )
-    oled_right = _parse_int(
-        values, "OLED_RIGHT_ADDR", 0x3D, minimum=0, maximum=0x7F, base=0
-    )
+    oled_left = _parse_int(values, "OLED_LEFT_ADDR", 0x3C, minimum=0, maximum=0x7F, base=0)
+    oled_right = _parse_int(values, "OLED_RIGHT_ADDR", 0x3D, minimum=0, maximum=0x7F, base=0)
     if oled_left == oled_right:
         raise ConfigError(
-            "OLED_LEFT_ADDR and OLED_RIGHT_ADDR must differ "
-            f"(both are {oled_left:#x})"
+            f"OLED_LEFT_ADDR and OLED_RIGHT_ADDR must differ (both are {oled_left:#x})"
         )
 
     ap_password = _get(values, "WIFI_SETUP_AP_PASSWORD", "")
@@ -272,15 +259,11 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
     retry_attempts = _parse_int(values, "RETRY_ATTEMPTS", 2, minimum=1, maximum=10)
     pisugar_port = _parse_int(values, "PISUGAR_PORT", 8423, minimum=1, maximum=65535)
     battery_low = _parse_float(values, "BATTERY_LOW_PERCENT", 20.0, minimum=0.0)
-    battery_critical = _parse_float(
-        values, "BATTERY_CRITICAL_PERCENT", 5.0, minimum=0.0
-    )
+    battery_critical = _parse_float(values, "BATTERY_CRITICAL_PERCENT", 5.0, minimum=0.0)
     if battery_low > 100.0 or battery_critical > 100.0:
         raise ConfigError("BATTERY_LOW_PERCENT and BATTERY_CRITICAL_PERCENT must be <= 100")
     if battery_critical > battery_low:
-        raise ConfigError(
-            "BATTERY_CRITICAL_PERCENT must be <= BATTERY_LOW_PERCENT"
-        )
+        raise ConfigError("BATTERY_CRITICAL_PERCENT must be <= BATTERY_LOW_PERCENT")
 
     return Config(
         openai_api_key=_get(values, "OPENAI_API_KEY", ""),
@@ -295,15 +278,9 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         tts_model=_get(values, "TTS_MODEL", "tts-1"),
         tts_voice=_get(values, "TTS_VOICE", "nova"),
         system_prompt=SYSTEM_PROMPT,
-        max_history_turns=_parse_int(
-            values, "MAX_HISTORY", 10, minimum=0
-        ),
-        max_history_chars=_parse_int(
-            values, "MAX_HISTORY_CHARS", 4000, minimum=1
-        ),
-        max_history_tokens=_parse_int(
-            values, "MAX_HISTORY_TOKENS", 1000, minimum=1
-        ),
+        max_history_turns=_parse_int(values, "MAX_HISTORY", 10, minimum=0),
+        max_history_chars=_parse_int(values, "MAX_HISTORY_CHARS", 4000, minimum=1),
+        max_history_tokens=_parse_int(values, "MAX_HISTORY_TOKENS", 1000, minimum=1),
         button_pin=_parse_int(values, "BUTTON_PIN", 17, minimum=0),
         button_led_pin=_parse_int(values, "BUTTON_LED_PIN", 27, minimum=0),
         oled_width=_parse_int(values, "OLED_WIDTH", 128, minimum=1),
@@ -311,38 +288,20 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         oled_left_addr=oled_left,
         oled_right_addr=oled_right,
         i2c_port=_parse_int(values, "I2C_PORT", 1, minimum=0),
-        mic_sample_rate=_parse_int(
-            values, "MIC_SAMPLE_RATE", 16000, minimum=1
-        ),
+        mic_sample_rate=_parse_int(values, "MIC_SAMPLE_RATE", 16000, minimum=1),
         mic_channels=_parse_int(values, "MIC_CHANNELS", 1, minimum=1),
         mic_dtype=_get(values, "MIC_DTYPE", "int16"),
-        tts_sample_rate=_parse_int(
-            values, "TTS_SAMPLE_RATE", 24000, minimum=1
-        ),
-        speaker_channels=_parse_int(
-            values, "SPEAKER_CHANNELS", 1, minimum=1
-        ),
+        tts_sample_rate=_parse_int(values, "TTS_SAMPLE_RATE", 24000, minimum=1),
+        speaker_channels=_parse_int(values, "SPEAKER_CHANNELS", 1, minimum=1),
         mic_device_index=_parse_optional_int(values, "MIC_DEVICE_INDEX"),
         speaker_device_index=_parse_optional_int(values, "SPEAKER_DEVICE_INDEX"),
-        max_record_seconds=_parse_float(
-            values, "MAX_RECORD_SECONDS", 15.0, minimum=0.1
-        ),
-        silence_threshold=_parse_int(
-            values, "SILENCE_THRESHOLD", 400, minimum=0
-        ),
-        silence_duration=_parse_float(
-            values, "SILENCE_DURATION", 1.5, minimum=0.0
-        ),
-        shutdown_hold_seconds=_parse_float(
-            values, "SHUTDOWN_HOLD_SECONDS", 10.0, minimum=0.1
-        ),
+        max_record_seconds=_parse_float(values, "MAX_RECORD_SECONDS", 15.0, minimum=0.1),
+        silence_threshold=_parse_int(values, "SILENCE_THRESHOLD", 400, minimum=0),
+        silence_duration=_parse_float(values, "SILENCE_DURATION", 1.5, minimum=0.0),
+        shutdown_hold_seconds=_parse_float(values, "SHUTDOWN_HOLD_SECONDS", 10.0, minimum=0.1),
         wifi_check_host=_get(values, "WIFI_CHECK_HOST", "dns.google"),
-        wifi_check_timeout=_parse_float(
-            values, "WIFI_CHECK_TIMEOUT", 3.0, minimum=0.1
-        ),
-        wifi_retry_interval=_parse_float(
-            values, "WIFI_RETRY_INTERVAL", 10.0, minimum=1.0
-        ),
+        wifi_check_timeout=_parse_float(values, "WIFI_CHECK_TIMEOUT", 3.0, minimum=0.1),
+        wifi_retry_interval=_parse_float(values, "WIFI_RETRY_INTERVAL", 10.0, minimum=1.0),
         wifi_mock_mode=_parse_bool(values, "WIFI_MOCK_MODE", False),
         wifi_setup_ap_ssid=_get(values, "WIFI_SETUP_AP_SSID", "Yamper Setup"),
         wifi_setup_ap_password=ap_password,
@@ -351,41 +310,23 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         wifi_setup_force_hold_seconds=_parse_float(
             values, "WIFI_SETUP_FORCE_HOLD_SECONDS", 5.0, minimum=0.1
         ),
-        wifi_connect_timeout=_parse_float(
-            values, "WIFI_CONNECT_TIMEOUT", 30.0, minimum=0.1
-        ),
-        wifi_setup_timeout=_parse_float(
-            values, "WIFI_SETUP_TIMEOUT", 300.0, minimum=1.0
-        ),
+        wifi_connect_timeout=_parse_float(values, "WIFI_CONNECT_TIMEOUT", 30.0, minimum=0.1),
+        wifi_setup_timeout=_parse_float(values, "WIFI_SETUP_TIMEOUT", 300.0, minimum=1.0),
         stt_timeout=_parse_float(values, "STT_TIMEOUT", 15.0, minimum=0.1),
         llm_timeout=_parse_float(values, "LLM_TIMEOUT", 20.0, minimum=0.1),
         tts_timeout=_parse_float(values, "TTS_TIMEOUT", 15.0, minimum=0.1),
-        network_timeout=_parse_float(
-            values, "NETWORK_TIMEOUT", 3.0, minimum=0.1
-        ),
-        playback_timeout=_parse_float(
-            values, "PLAYBACK_TIMEOUT", 30.0, minimum=0.1
-        ),
+        network_timeout=_parse_float(values, "NETWORK_TIMEOUT", 3.0, minimum=0.1),
+        playback_timeout=_parse_float(values, "PLAYBACK_TIMEOUT", 30.0, minimum=0.1),
         retry_attempts=retry_attempts,
-        retry_backoff=_parse_float(
-            values, "RETRY_BACKOFF", 0.5, minimum=0.0
-        ),
-        simulate_tap_seconds=_parse_float(
-            values, "SIMULATE_TAP_SECONDS", 4.0, minimum=0.1
-        ),
+        retry_backoff=_parse_float(values, "RETRY_BACKOFF", 0.5, minimum=0.0),
+        simulate_tap_seconds=_parse_float(values, "SIMULATE_TAP_SECONDS", 4.0, minimum=0.1),
         pisugar_host=_get(values, "PISUGAR_HOST", "127.0.0.1"),
         pisugar_port=pisugar_port,
-        pisugar_socket=_get(
-            values, "PISUGAR_SOCKET", "/tmp/pisugar-server.sock"
-        ),
+        pisugar_socket=_get(values, "PISUGAR_SOCKET", "/tmp/pisugar-server.sock"),
         battery_low_percent=battery_low,
         battery_critical_percent=battery_critical,
-        battery_poll_seconds=_parse_float(
-            values, "BATTERY_POLL_SECONDS", 60.0, minimum=0.1
-        ),
-        debug_log_transcripts=_parse_bool(
-            values, "DEBUG_LOG_TRANSCRIPTS", False
-        ),
+        battery_poll_seconds=_parse_float(values, "BATTERY_POLL_SECONDS", 60.0, minimum=0.1),
+        debug_log_transcripts=_parse_bool(values, "DEBUG_LOG_TRANSCRIPTS", False),
     )
 
 

@@ -6,8 +6,8 @@ one retry with exponential backoff (attempts=2 means one retry).
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import time
+from collections.abc import Callable
 from typing import TypeVar
 
 T = TypeVar("T")

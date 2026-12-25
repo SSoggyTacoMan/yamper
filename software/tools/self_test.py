@@ -2,6 +2,7 @@
 
 Exits 1 if any check fails. Missing hardware is a failure, never a silent fallback.
 """
+
 import shutil
 import subprocess
 import sys
@@ -69,7 +70,10 @@ def check_wifi_permission():
         raise Skip("WiFi is mocked on this computer")
     result = subprocess.run(
         ["nmcli", "-t", "-f", "PERMISSION,VALUE", "general", "permissions"],
-        capture_output=True, text=True, check=True, timeout=10,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
     )
     granted = dict(line.rsplit(":", 1) for line in result.stdout.splitlines() if ":" in line)
     denied = [name for name in NETWORK_PERMISSIONS if granted.get(name) != "yes"]
@@ -135,7 +139,6 @@ def check_microphone():
     import wave
 
     import numpy as np
-
     from yamper import audio
 
     print("Recording for 2 seconds, please speak...")

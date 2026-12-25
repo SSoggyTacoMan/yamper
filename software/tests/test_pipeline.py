@@ -1,14 +1,13 @@
 import pytest
-
 from yamper import audio, config, main, wifi, wifi_portal, wifi_setup
 from yamper.hardware import (
     FakeButton,
-    FakeDisplay,
     FakeLed,
     FakeMicrophone,
     FakeSpeaker,
     make_terminal_displays,
 )
+
 from tests.fakes import RecordingEyes
 
 
@@ -150,12 +149,12 @@ def test_wifi_setup_flow_retries_and_sets_wifi_error_state(monkeypatch):
     monkeypatch.setattr(wifi, "scan_networks", lambda: ["HomeNet"])
     monkeypatch.setattr(wifi, "start_hotspot", lambda: True)
     monkeypatch.setattr(wifi, "stop_hotspot", lambda: True)
-    monkeypatch.setattr(wifi, "connect_to_wifi", lambda ssid, pw: ssid == "HomeNet" and pw == "password123")
+    monkeypatch.setattr(
+        wifi, "connect_to_wifi", lambda ssid, pw: ssid == "HomeNet" and pw == "password123"
+    )
 
     portal_answers = iter([("", ""), ("HomeNet", "password123")])
-    monkeypatch.setattr(
-        wifi_portal, "run_portal", lambda *a, **k: next(portal_answers)
-    )
+    monkeypatch.setattr(wifi_portal, "run_portal", lambda *a, **k: next(portal_answers))
 
     monkeypatch.setattr(config, "WIFI_CONNECT_TIMEOUT", 0)
     assert wifi_setup.run_setup_mode(eyes) is True

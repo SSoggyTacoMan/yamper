@@ -2,9 +2,9 @@ import socket
 import threading
 
 import pytest
-
 from yamper import battery, config, main
-from yamper.hardware import FakeSpeaker, PlaybackResult
+from yamper.hardware import FakeSpeaker
+
 from tests.fakes import RecordingEyes
 
 
@@ -106,9 +106,7 @@ def test_battery_watcher_exact_sequence():
 
 
 def test_battery_watcher_silent_when_absent():
-    watcher = battery.BatteryWatcher(
-        battery=FakeBattery([None, None]), poll_seconds=0
-    )
+    watcher = battery.BatteryWatcher(battery=FakeBattery([None, None]), poll_seconds=0)
     assert watcher.check(0) is None
     assert watcher.check(1) is None
 
@@ -151,29 +149,41 @@ def test_main_battery_check_speaks_low_once_and_shuts_down_critical(monkeypatch)
         poll_seconds=0,
     )
 
-    assert main.handle_battery_check(
-        watcher, eyes, 1.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-    ) == "low"
+    assert (
+        main.handle_battery_check(
+            watcher, eyes, 1.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
+        )
+        == "low"
+    )
     assert eyes.states == ["low_battery", "idle"]
     assert spoken == [battery.LOW_BATTERY_MESSAGE]
     assert len(speaker.audio_calls) == 1
 
     # Still low: no second spoken warning.
-    assert main.handle_battery_check(
-        watcher, eyes, 2.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-    ) is None
+    assert (
+        main.handle_battery_check(
+            watcher, eyes, 2.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
+        )
+        is None
+    )
     assert spoken == [battery.LOW_BATTERY_MESSAGE]
 
-    assert main.handle_battery_check(
-        watcher, eyes, 3.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-    ) == "critical"
+    assert (
+        main.handle_battery_check(
+            watcher, eyes, 3.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
+        )
+        == "critical"
+    )
     assert spoken[-1] == battery.CRITICAL_BATTERY_MESSAGE
     assert shutdowns == [1]
     assert eyes.states[-2:] == ["low_battery", "sleep"]
 
-    assert main.handle_battery_check(
-        watcher, eyes, 4.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-    ) is None
+    assert (
+        main.handle_battery_check(
+            watcher, eyes, 4.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
+        )
+        is None
+    )
     assert shutdowns == [1]
 
 
@@ -200,9 +210,7 @@ def test_config_battery_thresholds_parse_and_validate():
     assert cfg.battery_critical_percent == 10.0
     assert cfg.battery_poll_seconds == 30.0
     with pytest.raises(config.ConfigError, match="BATTERY_CRITICAL_PERCENT"):
-        config.load_config(
-            {"BATTERY_LOW_PERCENT": "10", "BATTERY_CRITICAL_PERCENT": "20"}
-        )
+        config.load_config({"BATTERY_LOW_PERCENT": "10", "BATTERY_CRITICAL_PERCENT": "20"})
     with pytest.raises(config.ConfigError, match="BATTERY_LOW_PERCENT"):
         config.load_config({"BATTERY_LOW_PERCENT": "101"})
 

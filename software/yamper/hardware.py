@@ -155,9 +155,7 @@ class TerminalLed(FakeLed):
             self._stream.flush()
 
 
-def make_silence_wav(
-    duration: float = 0.1, rate: int | None = None, channels: int = 1
-) -> bytes:
+def make_silence_wav(duration: float = 0.1, rate: int | None = None, channels: int = 1) -> bytes:
     rate = config.MIC_SAMPLE_RATE if rate is None else rate
     frames = int(rate * duration)
     buf = io.BytesIO()
@@ -261,7 +259,6 @@ class TerminalEyeRenderer:
         self.last_output: str | None = None
 
     def _render_one(self, image: Any) -> list[str]:
-        from PIL import Image
 
         resized = image.convert("1").resize((self.width, self.height))
         pixels = resized.load()
@@ -282,8 +279,14 @@ class TerminalEyeRenderer:
             self.images[side] = image
         left = self.images.get("left")
         right = self.images.get("right")
-        left_lines = self._render_one(left) if left is not None else [" " * self.width] * (self.height // 2)
-        right_lines = self._render_one(right) if right is not None else [" " * self.width] * (self.height // 2)
+        left_lines = (
+            self._render_one(left) if left is not None else [" " * self.width] * (self.height // 2)
+        )
+        right_lines = (
+            self._render_one(right)
+            if right is not None
+            else [" " * self.width] * (self.height // 2)
+        )
         combined = "\n".join(f"{l}  {r}" for l, r in zip(left_lines, right_lines))
         if combined == self.last_output:
             return
@@ -324,17 +327,13 @@ class KeyboardButton:
     def __init__(self, stream=None, tap_seconds: float | None = None):
         self._input = sys.stdin
         self._stream = stream or sys.stdout
-        self._tap_seconds = (
-            config.SIMULATE_TAP_SECONDS if tap_seconds is None else tap_seconds
-        )
+        self._tap_seconds = config.SIMULATE_TAP_SECONDS if tap_seconds is None else tap_seconds
         self._pressed = False
         self._pressed_at = 0.0
         self._last_key_at = 0.0
         self._pressed_until = 0.0
         self._fd_attrs = None
-        self._is_tty = bool(
-            hasattr(self._input, "isatty") and self._input.isatty()
-        )
+        self._is_tty = bool(hasattr(self._input, "isatty") and self._input.isatty())
         self.closed = False
         if self._is_tty:
             try:
@@ -353,9 +352,7 @@ class KeyboardButton:
             try:
                 import termios
 
-                termios.tcsetattr(
-                    self._input.fileno(), termios.TCSADRAIN, self._fd_attrs
-                )
+                termios.tcsetattr(self._input.fileno(), termios.TCSADRAIN, self._fd_attrs)
             except Exception:
                 pass
             self._fd_attrs = None
@@ -487,6 +484,7 @@ class GpioButton:
     def __init__(self, pin: int | None = None, gpio: Any = None):
         if gpio is None:
             import RPi.GPIO as GPIO  # type: ignore
+
             gpio = GPIO
         self._gpio = gpio
         self._pin = config.BUTTON_PIN if pin is None else pin
@@ -526,6 +524,7 @@ class GpioLed:
     def __init__(self, pin: int | None = None, gpio: Any = None):
         if gpio is None:
             import RPi.GPIO as GPIO  # type: ignore
+
             gpio = GPIO
         self._gpio = gpio
         self._pin = config.BUTTON_LED_PIN if pin is None else pin
@@ -535,9 +534,7 @@ class GpioLed:
         self.set(False)
 
     def set(self, on: bool) -> None:
-        self._gpio.output(
-            self._pin, self._gpio.HIGH if on else self._gpio.LOW
-        )
+        self._gpio.output(self._pin, self._gpio.HIGH if on else self._gpio.LOW)
 
     def cleanup(self) -> None:
         try:
@@ -551,6 +548,7 @@ class SoundDeviceMicrophone:
     def __init__(self, sd_module: Any = None):
         if sd_module is None:
             import sounddevice as sd
+
             sd_module = sd
         self._sd = sd_module
 
@@ -670,6 +668,7 @@ class SoundDeviceSpeaker:
     def __init__(self, sd_module: Any = None):
         if sd_module is None:
             import sounddevice as sd
+
             sd_module = sd
         self._sd = sd_module
 
@@ -711,18 +710,24 @@ class SoundDeviceSpeaker:
             print("pydub failed:", e)
 
         print("falling back to OS player / ffmpeg for mp3")
-        with tempfile.TemporaryDirectory(
-            prefix="yamper-audio-", dir=audio_temp_dir()
-        ) as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="yamper-audio-", dir=audio_temp_dir()) as tmpdir:
             mp3_path = os.path.join(tmpdir, "speech.mp3")
             wav_path = os.path.join(tmpdir, "speech.wav")
             with open(mp3_path, "wb") as f:
                 f.write(mp3_bytes)
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-i", mp3_path,
-                    "-ar", str(config.TTS_SAMPLE_RATE), "-ac", "1",
-                    "-f", "wav", wav_path,
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    mp3_path,
+                    "-ar",
+                    str(config.TTS_SAMPLE_RATE),
+                    "-ac",
+                    "1",
+                    "-f",
+                    "wav",
+                    wav_path,
                 ],
                 capture_output=True,
                 check=True,
@@ -745,12 +750,8 @@ class SoundDeviceSpeaker:
             self._play_pcm(data, rate)
         except Exception as e:
             print("wav play failed:", e)
-            return PlaybackResult(
-                False, decode_ms, (time.perf_counter() - play_start) * 1000.0
-            )
-        return PlaybackResult(
-            True, decode_ms, (time.perf_counter() - play_start) * 1000.0
-        )
+            return PlaybackResult(False, decode_ms, (time.perf_counter() - play_start) * 1000.0)
+        return PlaybackResult(True, decode_ms, (time.perf_counter() - play_start) * 1000.0)
 
     def _play_afplay(self, mp3_bytes: bytes) -> PlaybackResult:
         start = time.perf_counter()
@@ -787,12 +788,8 @@ class SoundDeviceSpeaker:
             self._play_pcm(data, rate)
         except Exception as e:
             print("mp3 play failed:", e)
-            return PlaybackResult(
-                False, decode_ms, (time.perf_counter() - play_start) * 1000.0
-            )
-        return PlaybackResult(
-            True, decode_ms, (time.perf_counter() - play_start) * 1000.0
-        )
+            return PlaybackResult(False, decode_ms, (time.perf_counter() - play_start) * 1000.0)
+        return PlaybackResult(True, decode_ms, (time.perf_counter() - play_start) * 1000.0)
 
     def play_audio_timed(self, audio_bytes: bytes) -> PlaybackResult:
         if audio_bytes[:4] == b"RIFF":
@@ -816,12 +813,8 @@ class SoundDeviceSpeaker:
         rate = config.TTS_SAMPLE_RATE
         try:
             t = np.linspace(0, duration, int(rate * duration), endpoint=False)
-            tone = (
-                volume * 32767 * np.sin(2 * np.pi * frequency * t)
-            ).astype(np.int16)
-            self._sd.play(
-                tone, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX
-            )
+            tone = (volume * 32767 * np.sin(2 * np.pi * frequency * t)).astype(np.int16)
+            self._sd.play(tone, samplerate=rate, device=config.SPEAKER_DEVICE_INDEX)
             self._sd.wait()
             return True
         except Exception as e:

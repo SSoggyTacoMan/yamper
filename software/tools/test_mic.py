@@ -1,4 +1,5 @@
 """Records 3 seconds from the microphone, saves test_recording.wav, and plays it back."""
+
 import sys
 from pathlib import Path
 

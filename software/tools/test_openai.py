@@ -1,11 +1,11 @@
 """Sends a short chat prompt and plays the TTS reply using the configured provider."""
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from yamper import audio
-from yamper import config
+from yamper import audio, config
 
 
 def main():

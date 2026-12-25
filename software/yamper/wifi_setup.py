@@ -1,7 +1,7 @@
 import time
-from . import config
-from . import wifi
-from . import wifi_portal
+
+from . import config, wifi, wifi_portal
+
 
 def run_setup_mode(eyes, should_continue=lambda: True):
     """Serve the setup hotspot until connected; return False if asked to stop.
@@ -10,9 +10,9 @@ def run_setup_mode(eyes, should_continue=lambda: True):
     so Yamper recovers by itself when the router was only slow to come back.
     """
     print("entering wifi setup mode...")
-    
+
     error_msg = None
-    
+
     while should_continue():
         eyes.set_state("wifi_setup")
         wifi.set_setup_status("scanning...")
@@ -25,10 +25,10 @@ def run_setup_mode(eyes, should_continue=lambda: True):
             print("Failed to start hotspot! Retrying in 10s...")
             time.sleep(10)
             continue
-            
+
         wifi.set_setup_status("portal ready")
         print(f"Hotspot started. Connect to '{config.WIFI_SETUP_AP_SSID}'.")
-        
+
         # 3. Run Portal
         ssid = None
         password = None
@@ -44,15 +44,15 @@ def run_setup_mode(eyes, should_continue=lambda: True):
         except Exception:
             # Password safety: never print raw exceptions that could contain passwords
             print("Portal encountered an error.")
-            
+
         # 4. Stop Hotspot before trying to connect
         wifi.set_setup_status("connecting")
         print("stopping hotspot...")
         wifi.stop_hotspot()
-        
+
         # Give wireless interface a moment to settle
         time.sleep(2)
-        
+
         if not ssid:
             if not should_continue():
                 break

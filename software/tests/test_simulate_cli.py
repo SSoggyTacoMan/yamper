@@ -55,8 +55,16 @@ def test_tools_scripts_and_readme_exist():
     ):
         assert (tools / name).is_file()
         assert f"`{name}`" in readme
-    for old in ("test_eyes.py", "test_button.py", "test_mic.py", "test_speaker.py", "test_openai.py", "test_hardware.py"):
+    for old in (
+        "test_eyes.py",
+        "test_button.py",
+        "test_mic.py",
+        "test_speaker.py",
+        "test_openai.py",
+        "test_hardware.py",
+    ):
         assert not (SOFTWARE_DIR / "yamper" / old).exists()
+
 
 def test_simulate_cli_debug_flag_logs_transcripts():
     env = os.environ.copy()

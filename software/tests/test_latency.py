@@ -3,7 +3,13 @@ import time
 
 from yamper import audio, config, main
 from yamper.eyes import Eyes
-from yamper.hardware import FakeDisplay, FakeMicrophone, FakeSpeaker, make_silence_wav, PlaybackResult
+from yamper.hardware import (
+    FakeDisplay,
+    FakeMicrophone,
+    FakeSpeaker,
+    make_silence_wav,
+)
+
 from tests.fakes import RecordingButton, RecordingEyes
 
 
@@ -56,19 +62,31 @@ def test_stream_chat_yields_deltas_with_retry_timeout_and_history(monkeypatch):
         calls.append(kwargs)
         if len(calls) == 1:
             raise TimeoutError("retry me")
+
         def chunks():
             for piece in ("Hel", "lo. ", "Bye."):
                 yield type(
                     "Chunk",
                     (),
-                    {"choices": [type("Choice", (), {"delta": type("Delta", (), {"content": piece})()})()]},
+                    {
+                        "choices": [
+                            type("Choice", (), {"delta": type("Delta", (), {"content": piece})()})()
+                        ]
+                    },
                 )()
+
         return chunks()
 
     fake_client = type(
         "Client",
         (),
-        {"chat": type("Chat", (), {"completions": type("Completions", (), {"create": staticmethod(create)})()})()},
+        {
+            "chat": type(
+                "Chat",
+                (),
+                {"completions": type("Completions", (), {"create": staticmethod(create)})()},
+            )()
+        },
     )()
     monkeypatch.setattr(audio, "_get_client", lambda: fake_client)
     history = []
@@ -131,9 +149,7 @@ def test_first_sentence_tts_starts_before_reply_stream_finishes(monkeypatch, cap
             self.tts_during_stream = first_tts.wait(timeout=0.5)
             yield " Second sentence."
             history.append({"role": "user", "content": user_text})
-            history.append(
-                {"role": "assistant", "content": "First sentence. Second sentence."}
-            )
+            history.append({"role": "assistant", "content": "First sentence. Second sentence."})
 
     ai = SlowStreamAI(["First sentence.", " Second sentence."], tts_fn=tts)
     speaker = FakeSpeaker()
@@ -193,9 +209,7 @@ def test_openai_tts_requests_wav_and_wav_path_skips_pydub_and_subprocess(monkeyp
             captured.update(kwargs)
             return type("Response", (), {"content": make_silence_wav(0.01)})()
 
-    fake_client = type(
-        "Client", (), {"audio": type("Audio", (), {"speech": Speech()})()}
-    )()
+    fake_client = type("Client", (), {"audio": type("Audio", (), {"speech": Speech()})()})()
     monkeypatch.setattr(audio, "_get_audio_client", lambda timeout=None: fake_client)
     wav = audio.text_to_speech("hello")
     assert captured["response_format"] == "wav"

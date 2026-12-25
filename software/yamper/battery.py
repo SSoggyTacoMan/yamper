@@ -22,10 +22,10 @@ returns None silently.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
 import re
 import socket
+from dataclasses import dataclass
 
 from . import config
 
@@ -73,7 +73,7 @@ def _exchange(connection: socket.socket, command: str) -> str:
     while True:
         try:
             chunk = connection.recv(1024)
-        except socket.timeout:
+        except TimeoutError:
             break
         if not chunk:
             break
@@ -99,9 +99,7 @@ class PiSugarBattery:
         self.timeout = timeout
 
     def _ask_tcp(self, command: str) -> str:
-        with socket.create_connection(
-            (self.host, self.port), timeout=self.timeout
-        ) as connection:
+        with socket.create_connection((self.host, self.port), timeout=self.timeout) as connection:
             return _exchange(connection, command)
 
     def _ask_socket(self, command: str) -> str:
@@ -142,27 +140,18 @@ class BatteryWatcher:
         poll_seconds: float | None = None,
     ):
         self.battery = PiSugarBattery() if battery is None else battery
-        self.low_percent = (
-            config.BATTERY_LOW_PERCENT if low_percent is None else low_percent
-        )
+        self.low_percent = config.BATTERY_LOW_PERCENT if low_percent is None else low_percent
         self.critical_percent = (
-            config.BATTERY_CRITICAL_PERCENT
-            if critical_percent is None
-            else critical_percent
+            config.BATTERY_CRITICAL_PERCENT if critical_percent is None else critical_percent
         )
-        self.poll_seconds = (
-            config.BATTERY_POLL_SECONDS if poll_seconds is None else poll_seconds
-        )
+        self.poll_seconds = config.BATTERY_POLL_SECONDS if poll_seconds is None else poll_seconds
         self._last_check: float | None = None
         self.low_announced = False
         self.critical_handled = False
         self.critical_announced = False
 
     def check(self, now: float) -> str | None:
-        if (
-            self._last_check is not None
-            and now - self._last_check < self.poll_seconds
-        ):
+        if self._last_check is not None and now - self._last_check < self.poll_seconds:
             return None
         self._last_check = now
         reading = self.battery.read()

@@ -2,10 +2,11 @@ import math
 import random
 import threading
 import time
+
 from PIL import Image, ImageDraw
 
 from . import config
-from .hardware import Display, FakeDisplay, create_display
+from .hardware import create_display
 
 W = config.OLED_WIDTH
 H = config.OLED_HEIGHT
@@ -20,7 +21,9 @@ def draw_eye(draw, cx, cy, radius, pupil_radius, open_pct=1.0, look_x=0.0, look_
 
     px = cx + int(look_x * (radius - pupil_radius) * 0.5)
     py = cy + int(look_y * (ry - pupil_radius) * 0.4)
-    draw.ellipse([px - pupil_radius, py - pupil_radius, px + pupil_radius, py + pupil_radius], fill=0)
+    draw.ellipse(
+        [px - pupil_radius, py - pupil_radius, px + pupil_radius, py + pupil_radius], fill=0
+    )
 
 
 def frame_idle(t):

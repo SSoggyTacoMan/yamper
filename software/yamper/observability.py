@@ -50,9 +50,7 @@ def init_sentry() -> bool:
             "http_bodies": [],
             "stack_frame_variables": False,
         },
-        traces_sample_rate=_env_float(
-            "SENTRY_TRACES_SAMPLE_RATE", 1.0 if local else 0.1
-        ),
+        traces_sample_rate=_env_float("SENTRY_TRACES_SAMPLE_RATE", 1.0 if local else 0.1),
         integrations=[LoggingIntegration()],
         disabled_integrations=[StdlibIntegration],
     )

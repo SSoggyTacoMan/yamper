@@ -1,11 +1,10 @@
 import subprocess
 
 import pytest
-
 from yamper import audio, config, main, wifi, wifi_setup
 from yamper.hardware import PlaybackResult
-from tests.fakes import FailingClient, RecordingButton, RecordingEyes
 
+from tests.fakes import FailingClient, RecordingButton, RecordingEyes
 
 WAV = b"RIFF-fake-wav"
 
@@ -17,8 +16,16 @@ def recorded_sleeps(monkeypatch):
     return sleeps
 
 
-def _run_interaction(monkeypatch, recordings, *, record_result=WAV, transcript="hello",
-                     chat_result=("hi back", None), tts_result=b"mp3", play_result=True):
+def _run_interaction(
+    monkeypatch,
+    recordings,
+    *,
+    record_result=WAV,
+    transcript="hello",
+    chat_result=("hi back", None),
+    tts_result=b"mp3",
+    play_result=True,
+):
     calls = {"record": 0, "transcribe": 0, "chat": 0, "tts": 0, "play": 0}
 
     def record(_check):
@@ -168,7 +175,9 @@ def _run_robot(monkeypatch, *, results, online=True):
     """Drive the real main loop with one press per scripted interaction result."""
     eyes = RecordingEyes()
     eyes.start = lambda: None
-    monitor = type("Monitor", (), {"online": online, "start": lambda s: None, "stop": lambda s: None})
+    monitor = type(
+        "Monitor", (), {"online": online, "start": lambda s: None, "stop": lambda s: None}
+    )
     monkeypatch.setattr(main, "Eyes", lambda: eyes)
     monkeypatch.setattr(main, "Button", lambda: _LoopButton([True] * len(results)))
     monkeypatch.setattr(main, "_install_signal_handlers", lambda _stop: None)
@@ -229,13 +238,21 @@ def test_chat_retries_once_with_backoff_and_explicit_timeout(monkeypatch):
         result=type(
             "Res",
             (),
-            {"choices": [type("Choice", (), {"message": type("Msg", (), {"content": " hello "})()})()]},
+            {
+                "choices": [
+                    type("Choice", (), {"message": type("Msg", (), {"content": " hello "})()})()
+                ]
+            },
         )(),
     )
     fake_client = type(
         "Client",
         (),
-        {"chat": type("Chat", (), {"completions": type("Completions", (), {"create": create._call})()})()},
+        {
+            "chat": type(
+                "Chat", (), {"completions": type("Completions", (), {"create": create._call})()}
+            )()
+        },
     )()
     monkeypatch.setattr(audio, "_get_client", lambda: fake_client)
 
@@ -266,7 +283,11 @@ def test_transcribe_openai_retries_once_with_backoff_and_timeout(monkeypatch):
     fake_client = type(
         "Client",
         (),
-        {"audio": type("Audio", (), {"transcriptions": type("T", (), {"create": create._call})()})()},
+        {
+            "audio": type(
+                "Audio", (), {"transcriptions": type("T", (), {"create": create._call})()}
+            )()
+        },
     )()
     monkeypatch.setattr(audio, "_get_audio_client", lambda timeout=None: fake_client)
 
@@ -301,7 +322,9 @@ def test_internet_ok_succeeds_first_try(monkeypatch):
     sleeps = []
     monkeypatch.setattr(wifi, "is_mock", lambda: False)
     monkeypatch.setattr(wifi.time, "sleep", lambda seconds: sleeps.append(seconds))
-    monkeypatch.setattr(wifi.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0))
+    monkeypatch.setattr(
+        wifi.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0)
+    )
     assert wifi.internet_ok() is True
     assert sleeps == []
 

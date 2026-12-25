@@ -1,5 +1,4 @@
 import pytest
-
 from yamper import observability
 
 sentry_sdk = pytest.importorskip("sentry_sdk")

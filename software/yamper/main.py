@@ -5,13 +5,7 @@ import sys
 import threading
 import time
 
-from . import audio
-from . import battery
-from . import config
-from . import power
-from . import wifi
-from . import wifi_setup
-from .observability import init_sentry
+from . import audio, battery, config, power, wifi, wifi_setup
 from .button import Button
 from .eyes import Eyes
 from .hardware import (
@@ -24,6 +18,7 @@ from .hardware import (
     create_speaker,
     make_terminal_displays,
 )
+from .observability import init_sentry
 from .simulate import MockAI
 
 
@@ -121,9 +116,7 @@ def process_audio_interaction(
         led = _ButtonLedAdapter(button) if hasattr(button, "set_led") else button
 
     record_fn = (
-        microphone.record_while_pressed
-        if microphone is not None
-        else audio.record_while_pressed
+        microphone.record_while_pressed if microphone is not None else audio.record_while_pressed
     )
     transcribe_fn = ai.transcribe if ai is not None else audio.transcribe
     tts_fn = ai.text_to_speech if ai is not None else audio.text_to_speech
@@ -326,6 +319,7 @@ def process_audio_interaction(
     finally:
         timings["total_ms"] = (time.perf_counter() - total_start) * 1000.0
         _emit_timing(timings, outcome)
+
 
 def _speak_notice(text, speaker=None):
     audio_data = audio.text_to_speech(text)
@@ -538,9 +532,12 @@ def run_robot(simulate=False, fake_audio=False, real_ai=False):
 
     while running:
         show_resting_eyes(eyes, connectivity.online)
-        if handle_battery_check(
-            battery_watcher, eyes, time.monotonic(), shutdown_fn=power.shutdown_now
-        ) == "critical":
+        if (
+            handle_battery_check(
+                battery_watcher, eyes, time.monotonic(), shutdown_fn=power.shutdown_now
+            )
+            == "critical"
+        ):
             running = False
             break
         if not button.wait_for_press(timeout=1.0):

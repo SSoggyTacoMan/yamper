@@ -3,8 +3,8 @@ import threading
 import time
 
 import pytest
-
 from yamper import config, wifi, wifi_portal, wifi_setup
+
 from tests.fakes import RecordingEyes
 
 
@@ -50,9 +50,7 @@ def test_scan_keeps_order_and_connect_marks_unseen_networks_hidden(nmcli):
     assert wifi.scan_networks() == ["Strong", "My:Net"]
 
     assert wifi.connect_to_wifi("My:Net", "password123") is True
-    assert calls[-1] == [
-        "nmcli", "device", "wifi", "connect", "My:Net", "password", "password123"
-    ]
+    assert calls[-1] == ["nmcli", "device", "wifi", "connect", "My:Net", "password", "password123"]
     assert wifi.connect_to_wifi("Secret", "") is True
     assert calls[-1] == ["nmcli", "device", "wifi", "connect", "Secret", "hidden", "yes"]
 
@@ -95,9 +93,7 @@ def test_setup_mode_stops_on_request_and_frees_the_port(monkeypatch, setup_mode)
     monkeypatch.setattr(config, "WIFI_SETUP_PORT", 0)
     monkeypatch.setattr(wifi, "internet_ok", lambda: pytest.fail("must stop, not reconnect"))
     stop_at = time.monotonic() + 0.2
-    assert wifi_setup.run_setup_mode(
-        RecordingEyes(), lambda: time.monotonic() < stop_at
-    ) is False
+    assert wifi_setup.run_setup_mode(RecordingEyes(), lambda: time.monotonic() < stop_at) is False
 
 
 def test_idle_phone_connection_does_not_block_portal():

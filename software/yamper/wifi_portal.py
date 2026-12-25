@@ -3,8 +3,6 @@ import http.server
 import json
 import urllib.parse
 
-from . import wifi
-
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html>
 <head>
@@ -77,9 +75,7 @@ def validate_credentials(ssid, password):
     if _has_control_chars(password):
         raise ValidationError("Password contains invalid control characters.")
     if password and not (8 <= len(password) <= 63):
-        raise ValidationError(
-            "Password must be 8-63 characters (leave blank for open networks)."
-        )
+        raise ValidationError("Password must be 8-63 characters (leave blank for open networks).")
     return ssid, password
 
 
@@ -103,8 +99,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/":
             networks = cached_networks
             options = "".join(
-                f'<option value="{html.escape(n)}">{html.escape(n)}</option>'
-                for n in networks
+                f'<option value="{html.escape(n)}">{html.escape(n)}</option>' for n in networks
             )
             if not networks:
                 options = '<option value="" disabled>No networks found</option>'
@@ -150,9 +145,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-type", "text/html")
             self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(
-                _render_page("", "Invalid request size.", "error-msg").encode("utf-8")
-            )
+            self.wfile.write(_render_page("", "Invalid request size.", "error-msg").encode("utf-8"))
             return
 
         try:
@@ -161,9 +154,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(400)
             self.send_header("Content-type", "text/html")
             self.end_headers()
-            self.wfile.write(
-                _render_page("", "Invalid form data.", "error-msg").encode("utf-8")
-            )
+            self.wfile.write(_render_page("", "Invalid form data.", "error-msg").encode("utf-8"))
             return
 
         fields = urllib.parse.parse_qs(post_data, keep_blank_values=True)
@@ -183,9 +174,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(400)
             self.send_header("Content-type", "text/html")
             self.end_headers()
-            self.wfile.write(
-                _render_page(options, current_error_msg, "error-msg").encode("utf-8")
-            )
+            self.wfile.write(_render_page(options, current_error_msg, "error-msg").encode("utf-8"))
             return
 
         chosen_ssid = ssid
@@ -197,10 +186,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             f"Connecting to '{chosen_ssid}'... The setup hotspot will now close. "
             "Please wait to see if Yamper successfully connects."
         )
-        options = (
-            f'<option value="{html.escape(ssid)}" selected>'
-            f"{html.escape(ssid)}</option>"
-        )
+        options = f'<option value="{html.escape(ssid)}" selected>{html.escape(ssid)}</option>'
         html_content = _render_page(options, msg, "success-msg")
 
         self.send_response(200)
