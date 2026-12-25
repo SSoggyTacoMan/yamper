@@ -9,9 +9,9 @@ try:
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.stdlib import StdlibIntegration
 except ImportError:  # optional in test/CI environments without the dependency
-    sentry_sdk = None
-    LoggingIntegration = None
-    StdlibIntegration = None
+    sentry_sdk = None  # type: ignore[assignment]
+    LoggingIntegration = None  # type: ignore[assignment,misc]
+    StdlibIntegration = None  # type: ignore[assignment,misc]
 
 
 def _env_float(name: str, default: float) -> float:

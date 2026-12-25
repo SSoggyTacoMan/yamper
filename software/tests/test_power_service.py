@@ -1,71 +1,61 @@
 import configparser
+import socket
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
 from yamper import config, power, preflight
+from yamper.service import RESTART_EXIT_CODE, Watchdog
 
 SOFTWARE_DIR = Path(__file__).resolve().parents[1]
 
 
-def test_shutdown_command_is_exact_and_has_no_wildcard():
-    command = power.shutdown_command()
-    assert command == ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]
-    assert "*" not in " ".join(command)
-    assert "shutdown" in command[2]
-
-
-def test_shutdown_now_runs_exact_command_and_handles_failure(capsys):
+@pytest.mark.parametrize(
+    ("function", "flag"), [(power.shutdown_now, "-h"), (power.reboot_now, "-r")]
+)
+def test_power_commands_are_exact_and_survive_failure(function, flag, capsys):
     calls = []
 
     def fake_run(args, **kwargs):
         calls.append((args, kwargs))
         return subprocess.CompletedProcess(args, 0)
 
-    assert power.shutdown_now(runner=fake_run) is True
-    assert calls[0][0] == ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]
-    assert calls[0][1]["check"] is True
-    assert calls[0][1]["timeout"] == 10
+    assert function(runner=fake_run) is True
+    assert calls[0][0] == ["sudo", "-n", "/usr/sbin/shutdown", flag, "now"]
+    assert calls[0][1]["check"] is True and calls[0][1]["timeout"] == 10
 
     def failing_run(args, **kwargs):
         raise subprocess.CalledProcessError(1, args)
 
-    assert power.shutdown_now(runner=failing_run) is False
-    assert "shutdown failed" in capsys.readouterr().out
+    assert function(runner=failing_run) is False
+    assert "failed" in capsys.readouterr().out
 
 
-def test_shutdown_permission_self_test_does_not_power_off():
+def test_permission_check_does_not_power_off():
     calls = []
 
     def ok_run(args, **kwargs):
-        calls.append((args, kwargs))
+        calls.append(args)
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
-    assert power.shutdown_permission_ok(runner=ok_run) is True
-    assert calls[0][0] == ["sudo", "-n", "-l", "/usr/sbin/shutdown", "-h", "now"]
-    assert "shutdown_now" not in str(calls[0][0])
+    assert power.permission_ok(runner=ok_run) is True
+    assert calls == [["sudo", "-n", "-l", "/usr/sbin/shutdown", "-h", "now"]]
+    denied = lambda args, **kwargs: subprocess.CompletedProcess(args, 1)  # noqa: E731
+    assert power.permission_ok(runner=denied) is False
 
-    def denied_run(args, **kwargs):
-        return subprocess.CompletedProcess(args, 1)
-
-    assert power.shutdown_permission_ok(runner=denied_run) is False
-
-    def raise_error(*args, **kwargs):
+    def no_sudo(*args, **kwargs):
         raise OSError("no sudo")
 
-    assert power.shutdown_permission_ok(runner=raise_error) is False
+    assert power.permission_ok(runner=no_sudo) is False
 
 
-def test_sudoers_file_is_exact_and_no_wildcard():
+def test_sudoers_file_allows_exactly_the_commands_yamper_uses():
     path = SOFTWARE_DIR / "systemd" / "yamper-shutdown.sudoers"
-    lines = [
-        line.strip()
-        for line in path.read_text().splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    assert lines == ["pi ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now"]
-    assert "*" not in "\n".join(lines)
-    assert "NOPASSWD: ALL" not in "\n".join(lines)
+    lines = [line for line in path.read_text().splitlines() if line and line[0] != "#"]
+    commands = ", ".join(" ".join(command) for command in (power.SHUTDOWN, power.REBOOT))
+    assert lines == [f"pi ALL=(root) NOPASSWD: {commands}"]
+    assert "*" not in lines[0]
 
 
 def test_systemd_unit_service_hardening_and_preflight():
@@ -81,6 +71,9 @@ def test_systemd_unit_service_hardening_and_preflight():
     assert service["RestartSteps"] == "5"
     assert service["RestartMaxDelaySec"] == "120"
     assert service["RestartPreventExitStatus"] == "78"
+    assert service["RestartForceExitStatus"] == str(RESTART_EXIT_CODE)
+    assert int(service["WatchdogSec"]) >= 5 * Watchdog.INTERVAL
+    assert service["StateDirectory"] == "yamper"
     assert service["EnvironmentFile"].startswith("-")
     assert service["EnvironmentFile"].endswith("/home/pi/yamper/software/.env")
     assert "ExecStartPre" not in service
@@ -109,33 +102,35 @@ def test_preflight_passes_with_valid_configuration(tmp_path, monkeypatch):
     assert preflight.main(env_file=env_file) == 0
 
 
-def test_preflight_exits_78_on_placeholder_or_invalid_config(tmp_path, capsys):
+def test_preflight_starts_without_a_key_but_not_with_broken_settings(tmp_path, monkeypatch, capsys):
     env_file = tmp_path / ".env"
-    env_file.write_text("LLM_PROVIDER=openai\nOPENAI_API_KEY=sk-your-key-here\n")
-    real_load = config.load_config
-    monkeypatch = pytest.MonkeyPatch()
-    try:
-        monkeypatch.setattr(
-            config,
-            "load_config",
-            lambda: real_load(
-                {
-                    "LLM_PROVIDER": "openai",
-                    "AUDIO_PROVIDER": "free",
-                    "OPENAI_API_KEY": "sk-your-key-here",
-                }
-            ),
-        )
-        assert preflight.main(env_file=env_file) == 78
-        err = capsys.readouterr().err
-        assert "OPENAI_API_KEY" in err
-        assert "placeholder" in err
+    env_file.write_text("")
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-your-key-here")
+    assert preflight.main(env_file=env_file) == 0  # the settings page can take a key
+    assert "placeholder" in capsys.readouterr().err
 
-        def broken_load():
-            raise config.ConfigError("LLM_PROVIDER must be one of: openai")
+    monkeypatch.setenv("LLM_PROVIDER", "nonsense")
+    assert preflight.main(env_file=env_file) == power.EXIT_CONFIG
+    assert "invalid configuration" in capsys.readouterr().err
 
-        monkeypatch.setattr(config, "load_config", broken_load)
-        assert preflight.main(env_file=env_file) == 78
-        assert "invalid configuration" in capsys.readouterr().err
-    finally:
-        monkeypatch.undo()
+
+def test_watchdog_speaks_the_systemd_protocol(monkeypatch):
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:  # socket paths must be short
+        address = f"{folder}/notify"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+            receiver.bind(address)
+            receiver.settimeout(2)
+            monkeypatch.setenv("NOTIFY_SOCKET", address)
+            watchdog = Watchdog()
+            watchdog.ready()
+            watchdog.alive()
+            watchdog.alive()  # too soon, so nothing is sent
+            watchdog.stopping()
+            assert [receiver.recv(64) for _ in range(3)] == [
+                b"READY=1",
+                b"WATCHDOG=1",
+                b"STOPPING=1",
+            ]
+    monkeypatch.delenv("NOTIFY_SOCKET")
+    Watchdog().alive()  # outside systemd this does nothing

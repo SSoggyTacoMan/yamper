@@ -8,11 +8,15 @@ so startup fails fast with a clear message instead of failing mid-interaction.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
+
+from .state import JsonFile, state_dir
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
@@ -22,7 +26,24 @@ class ConfigError(ValueError):
 
 
 LLM_PROVIDERS = frozenset({"openrouter", "hackclub", "openai", "mock"})
-AUDIO_PROVIDERS = frozenset({"free", "openai", "mock"})
+AUDIO_PROVIDERS = frozenset({"free", "openai", "openrouter", "mock"})
+TALK_MODES = frozenset({"auto", "hold", "toggle"})
+
+DEFAULT_CHAT_MODELS = {
+    "openrouter": "openrouter/free",
+    "openai": "chat-latest",
+    "hackclub": "qwen/qwen-2.5-72b-instruct",
+    "mock": "mock",
+}
+DEFAULT_STT_MODELS = {
+    "openai": "gpt-transcribe",
+    "openrouter": "openai/whisper-large-v3-turbo",
+}
+# OpenAI shuts its speech endpoint down on 2027-01-06; see docs/SOFTWARE_SETUP.md.
+DEFAULT_TTS_MODELS = {"openai": "gpt-4o-mini-tts", "openrouter": "hexgrad/kokoro-82m"}
+DEFAULT_TTS_VOICES = {"openai": "nova", "openrouter": "af_heart"}
+
+_MODEL_NAME = re.compile(r"[\w.:~/-]+")
 
 _PLACEHOLDER_VALUES = frozenset(
     {
@@ -40,14 +61,6 @@ _PLACEHOLDER_VALUES = frozenset(
         "null",
     }
 )
-
-SYSTEM_PROMPT = """You are Yamper, a friendly, enthusiastic AI robot companion for children and families.
-You are an AI, not a human; say clearly that you are an AI whenever asked or when it is relevant.
-Keep answers short and simple: one to three short sentences, age-appropriate and cheerful.
-Be kind, curious, supportive, and direct, and use simple everyday language.
-Refuse unsafe topics calmly and briefly: self-harm, violence, weapons, sexual content, drugs or alcohol, illegal or dangerous activities, or anything else not age-appropriate for children. Suggest talking to a trusted adult or choosing a safe topic instead.
-Do not give medical, legal, or emergency advice; tell the user to ask a trusted adult or professional.
-Do not pretend to be a real person or encourage secrets from parents or guardians."""
 
 
 def is_placeholder_secret(value: str | None) -> bool:
@@ -74,11 +87,30 @@ class Config:
     stt_provider: str = "free"
     tts_provider: str = "free"
 
-    whisper_model: str = "whisper-1"
+    stt_model: str = ""
     chat_model: str = "openrouter/free"
-    tts_model: str = "tts-1"
-    tts_voice: str = "nova"
-    system_prompt: str = SYSTEM_PROMPT
+    tts_model: str = ""
+    tts_voice: str = ""
+    tts_pcm_rate: int = 24000
+
+    robot_name: str = "Yamper"
+    owner_name: str = ""
+    timezone: str = ""
+    talk_mode: str = "auto"
+    tap_seconds: float = 0.35
+    follow_up_seconds: float = 8.0
+    max_follow_ups: int = 6
+    conversation_timeout: float = 300.0
+    volume: int = 70
+    brightness: int = 80
+    speech_rate: float = 1.0
+    sounds: bool = True
+    led_effects: bool = True
+    learn_from_chat: bool = True
+
+    idle_dim_seconds: float = 60.0
+    idle_sleep_seconds: float = 300.0
+    idle_shutdown_minutes: float = 0.0
 
     max_history_turns: int = 10
     max_history_chars: int = 4000
@@ -103,21 +135,27 @@ class Config:
 
     max_record_seconds: float = 15.0
     silence_threshold: int = 400
-    silence_duration: float = 1.5
+    silence_duration: float = 1.2
+    speech_wait_seconds: float = 6.0
 
     shutdown_hold_seconds: float = 10.0
 
     wifi_check_host: str = "dns.google"
     wifi_check_timeout: float = 3.0
     wifi_retry_interval: float = 10.0
-    wifi_mock_mode: bool = False
     wifi_setup_ap_ssid: str = "Yamper Setup"
     wifi_setup_ap_password: str = ""
     wifi_setup_ip: str = "192.168.4.1"
-    wifi_setup_port: int = 8080
     wifi_setup_force_hold_seconds: float = 5.0
     wifi_connect_timeout: float = 30.0
     wifi_setup_timeout: float = 300.0
+    wifi_setup_after: float = 300.0
+
+    portal_enabled: bool = True
+    portal_port: int = 8080
+
+    update_remote: str = "origin"
+    update_check: bool = True
 
     stt_timeout: float = 15.0
     llm_timeout: float = 20.0
@@ -133,8 +171,59 @@ class Config:
     pisugar_socket: str = "/tmp/pisugar-server.sock"
     battery_low_percent: float = 20.0
     battery_critical_percent: float = 5.0
-    battery_poll_seconds: float = 60.0
+    battery_poll_seconds: float = 15.0
     debug_log_transcripts: bool = False
+
+
+# What the owner may choose on the settings page. Stored in the state directory, because
+# the .env file belongs to the person with SSH access and is never rewritten.
+SERVICE_NAMES = (
+    "LLM_PROVIDER",
+    "STT_PROVIDER",
+    "TTS_PROVIDER",
+    "CHAT_MODEL",
+    "OPENROUTER_API_KEY",
+    "HACKCLUB_API_KEY",
+    "OPENAI_API_KEY",
+    "GOOGLE_API_KEY",
+)
+
+
+def _services_file() -> JsonFile:
+    return JsonFile(state_dir() / "services.json")
+
+
+def service_choices() -> dict[str, str]:
+    stored = _services_file().load()
+    return {k: v for k, v in stored.items() if k in SERVICE_NAMES and isinstance(v, str) and v}
+
+
+def environment() -> dict[str, str]:
+    """The environment, with the choices from the settings page on top."""
+    return {**os.environ, **service_choices()}
+
+
+def save_services(changes: Mapping[str, str]) -> None:
+    """Store choices after checking that Yamper can still start with them.
+
+    An empty value goes back to what ``.env`` says.
+    """
+    unknown = set(changes) - set(SERVICE_NAMES)
+    if unknown:
+        raise ConfigError(f"Unknown service setting: {', '.join(sorted(unknown))}")
+    chosen = {**service_choices(), **{name: str(value).strip() for name, value in changes.items()}}
+    chosen = {name: value for name, value in chosen.items() if value}
+    if {"LLM_PROVIDER"} & set(changes) and "CHAT_MODEL" not in changes:
+        chosen.pop("CHAT_MODEL", None)  # a model name only fits the provider it was made for
+        if os.environ.get("CHAT_MODEL") and chosen.get("LLM_PROVIDER"):
+            chosen["CHAT_MODEL"] = DEFAULT_CHAT_MODELS.get(chosen["LLM_PROVIDER"], "")
+    load_config({**os.environ, **chosen})
+    if not _services_file().save(dict(chosen)):
+        raise ConfigError("Could not save. Is the memory card full?")
+
+
+def reset_services() -> None:
+    _services_file().delete()
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -216,9 +305,21 @@ def _provider(env: Mapping[str, str], name: str, default: str, allowed: frozense
     return value
 
 
+def _model(env: Mapping[str, str], name: str, default: str) -> str:
+    value = _get(env, name, "")
+    if value and not _MODEL_NAME.fullmatch(value):
+        raise ConfigError(f"{name} is not a valid model name: {value!r}")
+    return value or default
+
+
+def _key(env: Mapping[str, str], name: str) -> str:
+    """Keys are often pasted with quotes or line breaks around them."""
+    return "".join(_get(env, name, "").strip("\"'").split())
+
+
 def load_config(env: Mapping[str, str] | None = None) -> Config:
     """Parse and validate configuration from a mapping (defaults to os.environ)."""
-    values: Mapping[str, str] = os.environ if env is None else env
+    values: Mapping[str, str] = environment() if env is None else env
 
     llm_provider = _provider(values, "LLM_PROVIDER", "openrouter", LLM_PROVIDERS)
     audio_provider = _provider(values, "AUDIO_PROVIDER", "free", AUDIO_PROVIDERS)
@@ -235,13 +336,6 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             f"got {tts_provider!r}"
         )
 
-    default_chat_model = {
-        "openrouter": "openrouter/free",
-        "openai": "chat-latest",
-        "hackclub": "qwen/qwen-2.5-72b-instruct",
-        "mock": "mock",
-    }[llm_provider]
-
     oled_left = _parse_int(values, "OLED_LEFT_ADDR", 0x3C, minimum=0, maximum=0x7F, base=0)
     oled_right = _parse_int(values, "OLED_RIGHT_ADDR", 0x3D, minimum=0, maximum=0x7F, base=0)
     if oled_left == oled_right:
@@ -255,7 +349,13 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             "WIFI_SETUP_AP_PASSWORD must be 8-63 characters, or blank for an open hotspot"
         )
 
-    port = _parse_int(values, "WIFI_SETUP_PORT", 8080, minimum=1, maximum=65535)
+    portal_port = _parse_int(
+        values,
+        "PORTAL_PORT",
+        _parse_int(values, "WIFI_SETUP_PORT", 8080, minimum=1, maximum=65535),
+        minimum=1,
+        maximum=65535,
+    )
     retry_attempts = _parse_int(values, "RETRY_ATTEMPTS", 2, minimum=1, maximum=10)
     pisugar_port = _parse_int(values, "PISUGAR_PORT", 8423, minimum=1, maximum=65535)
     battery_low = _parse_float(values, "BATTERY_LOW_PERCENT", 20.0, minimum=0.0)
@@ -266,18 +366,41 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         raise ConfigError("BATTERY_CRITICAL_PERCENT must be <= BATTERY_LOW_PERCENT")
 
     return Config(
-        openai_api_key=_get(values, "OPENAI_API_KEY", ""),
-        hackclub_api_key=_get(values, "HACKCLUB_API_KEY", ""),
-        google_api_key=_get(values, "GOOGLE_API_KEY", ""),
-        openrouter_api_key=_get(values, "OPENROUTER_API_KEY", ""),
+        openai_api_key=_key(values, "OPENAI_API_KEY"),
+        hackclub_api_key=_key(values, "HACKCLUB_API_KEY"),
+        google_api_key=_key(values, "GOOGLE_API_KEY"),
+        openrouter_api_key=_key(values, "OPENROUTER_API_KEY"),
         llm_provider=llm_provider,
         stt_provider=stt_provider,
         tts_provider=tts_provider,
-        whisper_model=_get(values, "WHISPER_MODEL", "whisper-1"),
-        chat_model=_get(values, "CHAT_MODEL", default_chat_model),
-        tts_model=_get(values, "TTS_MODEL", "tts-1"),
-        tts_voice=_get(values, "TTS_VOICE", "nova"),
-        system_prompt=SYSTEM_PROMPT,
+        stt_model=_model(values, "STT_MODEL", _model(values, "WHISPER_MODEL", "")),
+        chat_model=_model(values, "CHAT_MODEL", DEFAULT_CHAT_MODELS[llm_provider]),
+        tts_model=_model(values, "TTS_MODEL", ""),
+        tts_voice=_get(values, "TTS_VOICE", ""),
+        tts_pcm_rate=_parse_int(values, "TTS_PCM_RATE", 24000, minimum=8000, maximum=48000),
+        robot_name=_get(values, "ROBOT_NAME", "") or "Yamper",
+        owner_name=_get(values, "OWNER_NAME", ""),
+        timezone=_get(values, "TIMEZONE", ""),
+        talk_mode=_provider(values, "TALK_MODE", "auto", TALK_MODES),
+        tap_seconds=_parse_float(values, "TAP_SECONDS", 0.35, minimum=0.1),
+        follow_up_seconds=_parse_float(values, "FOLLOW_UP_SECONDS", 8.0, minimum=0.0),
+        max_follow_ups=_parse_int(values, "MAX_FOLLOW_UPS", 6, minimum=0),
+        conversation_timeout=_parse_float(values, "CONVERSATION_TIMEOUT", 300.0, minimum=0.0),
+        volume=_parse_int(values, "VOLUME", 70, minimum=0, maximum=100),
+        brightness=_parse_int(values, "BRIGHTNESS", 80, minimum=1, maximum=100),
+        speech_rate=_parse_float(values, "SPEECH_RATE", 1.0, minimum=0.5),
+        sounds=_parse_bool(values, "SOUNDS", True),
+        led_effects=_parse_bool(values, "LED_EFFECTS", True),
+        learn_from_chat=_parse_bool(values, "LEARN_FROM_CHAT", True),
+        idle_dim_seconds=_parse_float(values, "IDLE_DIM_SECONDS", 60.0, minimum=0.0),
+        idle_sleep_seconds=_parse_float(values, "IDLE_SLEEP_SECONDS", 300.0, minimum=0.0),
+        idle_shutdown_minutes=_parse_float(values, "IDLE_SHUTDOWN_MINUTES", 0.0, minimum=0.0),
+        speech_wait_seconds=_parse_float(values, "SPEECH_WAIT_SECONDS", 6.0, minimum=1.0),
+        wifi_setup_after=_parse_float(values, "WIFI_SETUP_AFTER", 300.0, minimum=10.0),
+        portal_enabled=_parse_bool(values, "PORTAL_ENABLED", True),
+        portal_port=portal_port,
+        update_remote=_get(values, "UPDATE_REMOTE", "origin") or "origin",
+        update_check=_parse_bool(values, "UPDATE_CHECK", True),
         max_history_turns=_parse_int(values, "MAX_HISTORY", 10, minimum=0),
         max_history_chars=_parse_int(values, "MAX_HISTORY_CHARS", 4000, minimum=1),
         max_history_tokens=_parse_int(values, "MAX_HISTORY_TOKENS", 1000, minimum=1),
@@ -297,16 +420,14 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         speaker_device_index=_parse_optional_int(values, "SPEAKER_DEVICE_INDEX"),
         max_record_seconds=_parse_float(values, "MAX_RECORD_SECONDS", 15.0, minimum=0.1),
         silence_threshold=_parse_int(values, "SILENCE_THRESHOLD", 400, minimum=0),
-        silence_duration=_parse_float(values, "SILENCE_DURATION", 1.5, minimum=0.0),
+        silence_duration=_parse_float(values, "SILENCE_DURATION", 1.2, minimum=0.2),
         shutdown_hold_seconds=_parse_float(values, "SHUTDOWN_HOLD_SECONDS", 10.0, minimum=0.1),
         wifi_check_host=_get(values, "WIFI_CHECK_HOST", "dns.google"),
         wifi_check_timeout=_parse_float(values, "WIFI_CHECK_TIMEOUT", 3.0, minimum=0.1),
         wifi_retry_interval=_parse_float(values, "WIFI_RETRY_INTERVAL", 10.0, minimum=1.0),
-        wifi_mock_mode=_parse_bool(values, "WIFI_MOCK_MODE", False),
         wifi_setup_ap_ssid=_get(values, "WIFI_SETUP_AP_SSID", "Yamper Setup"),
         wifi_setup_ap_password=ap_password,
         wifi_setup_ip=_get(values, "WIFI_SETUP_IP", "192.168.4.1"),
-        wifi_setup_port=port,
         wifi_setup_force_hold_seconds=_parse_float(
             values, "WIFI_SETUP_FORCE_HOLD_SECONDS", 5.0, minimum=0.1
         ),
@@ -325,7 +446,7 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         pisugar_socket=_get(values, "PISUGAR_SOCKET", "/tmp/pisugar-server.sock"),
         battery_low_percent=battery_low,
         battery_critical_percent=battery_critical,
-        battery_poll_seconds=_parse_float(values, "BATTERY_POLL_SECONDS", 60.0, minimum=0.1),
+        battery_poll_seconds=_parse_float(values, "BATTERY_POLL_SECONDS", 15.0, minimum=0.1),
         debug_log_transcripts=_parse_bool(values, "DEBUG_LOG_TRANSCRIPTS", False),
     )
 
@@ -341,9 +462,11 @@ def validate_api_keys(cfg: Config) -> None:
     elif cfg.llm_provider == "openai":
         required.append(("OPENAI_API_KEY", cfg.openai_api_key))
 
-    uses_openai_audio = "openai" in {cfg.stt_provider, cfg.tts_provider}
-    if uses_openai_audio:
+    audio_providers = {cfg.stt_provider, cfg.tts_provider}
+    if "openai" in audio_providers:
         required.append(("OPENAI_API_KEY", cfg.openai_api_key))
+    if "openrouter" in audio_providers:
+        required.append(("OPENROUTER_API_KEY", cfg.openrouter_api_key))
 
     errors: list[str] = []
     seen: set[str] = set()
@@ -365,82 +488,16 @@ def validate_api_keys(cfg: Config) -> None:
 # Load the canonical software/.env once at import. Missing keys are validated
 # at startup by main so imports (tests, config inspection) stay side-effect free.
 load_dotenv(ENV_FILE, override=False)
-_CONFIG = load_config(os.environ)
+try:
+    _CONFIG = load_config()
+except ConfigError:
+    # A choice from the settings page must never keep Yamper from starting.
+    _CONFIG = load_config(os.environ)
 
-OPENAI_API_KEY = _CONFIG.openai_api_key
-HACKCLUB_API_KEY = _CONFIG.hackclub_api_key
-GOOGLE_API_KEY = _CONFIG.google_api_key
-OPENROUTER_API_KEY = _CONFIG.openrouter_api_key
-LLM_PROVIDER = _CONFIG.llm_provider
-STT_PROVIDER = _CONFIG.stt_provider
-TTS_PROVIDER = _CONFIG.tts_provider
-
-WHISPER_MODEL = _CONFIG.whisper_model
-CHAT_MODEL = _CONFIG.chat_model
-TTS_MODEL = _CONFIG.tts_model
-TTS_VOICE = _CONFIG.tts_voice
-SYSTEM_PROMPT = _CONFIG.system_prompt
+# Every field is also available as an upper-case constant, e.g. config.LLM_TIMEOUT.
+globals().update({field.name.upper(): getattr(_CONFIG, field.name) for field in fields(Config)})
 MAX_HISTORY = _CONFIG.max_history_turns
-MAX_HISTORY_TURNS = _CONFIG.max_history_turns
-MAX_HISTORY_CHARS = _CONFIG.max_history_chars
-MAX_HISTORY_TOKENS = _CONFIG.max_history_tokens
 
-# pins
-BUTTON_PIN = _CONFIG.button_pin
-BUTTON_LED_PIN = _CONFIG.button_led_pin
 
-# displays
-OLED_WIDTH = _CONFIG.oled_width
-OLED_HEIGHT = _CONFIG.oled_height
-OLED_LEFT_ADDR = _CONFIG.oled_left_addr
-OLED_RIGHT_ADDR = _CONFIG.oled_right_addr
-I2C_PORT = _CONFIG.i2c_port
-
-# audio settings
-MIC_SAMPLE_RATE = _CONFIG.mic_sample_rate
-MIC_CHANNELS = _CONFIG.mic_channels
-MIC_DTYPE = _CONFIG.mic_dtype
-TTS_SAMPLE_RATE = _CONFIG.tts_sample_rate
-SPEAKER_CHANNELS = _CONFIG.speaker_channels
-MIC_DEVICE_INDEX = _CONFIG.mic_device_index
-SPEAKER_DEVICE_INDEX = _CONFIG.speaker_device_index
-MAX_RECORD_SECONDS = _CONFIG.max_record_seconds
-SILENCE_THRESHOLD = _CONFIG.silence_threshold
-SILENCE_DURATION = _CONFIG.silence_duration
-
-# system
-SHUTDOWN_HOLD_SECONDS = _CONFIG.shutdown_hold_seconds
-
-# network
-WIFI_CHECK_HOST = _CONFIG.wifi_check_host
-WIFI_CHECK_TIMEOUT = _CONFIG.wifi_check_timeout
-WIFI_RETRY_INTERVAL = _CONFIG.wifi_retry_interval
-WIFI_SETUP_AP_SSID = _CONFIG.wifi_setup_ap_ssid
-WIFI_SETUP_AP_PASSWORD = _CONFIG.wifi_setup_ap_password
-WIFI_SETUP_IP = _CONFIG.wifi_setup_ip
-WIFI_SETUP_PORT = _CONFIG.wifi_setup_port
-WIFI_SETUP_FORCE_HOLD_SECONDS = _CONFIG.wifi_setup_force_hold_seconds
-WIFI_CONNECT_TIMEOUT = _CONFIG.wifi_connect_timeout
-WIFI_SETUP_TIMEOUT = _CONFIG.wifi_setup_timeout
-WIFI_MOCK_MODE = _CONFIG.wifi_mock_mode
-
-# timeouts, retries, simulation
-STT_TIMEOUT = _CONFIG.stt_timeout
-LLM_TIMEOUT = _CONFIG.llm_timeout
-TTS_TIMEOUT = _CONFIG.tts_timeout
-NETWORK_TIMEOUT = _CONFIG.network_timeout
-PLAYBACK_TIMEOUT = _CONFIG.playback_timeout
-RETRY_ATTEMPTS = _CONFIG.retry_attempts
-RETRY_BACKOFF = _CONFIG.retry_backoff
-SIMULATE_TAP_SECONDS = _CONFIG.simulate_tap_seconds
-
-# PiSugar 3 battery (optional; silent when pisugar-server is absent)
-PISUGAR_HOST = _CONFIG.pisugar_host
-PISUGAR_PORT = _CONFIG.pisugar_port
-PISUGAR_SOCKET = _CONFIG.pisugar_socket
-BATTERY_LOW_PERCENT = _CONFIG.battery_low_percent
-BATTERY_CRITICAL_PERCENT = _CONFIG.battery_critical_percent
-BATTERY_POLL_SECONDS = _CONFIG.battery_poll_seconds
-
-# privacy/debug
-DEBUG_LOG_TRANSCRIPTS = _CONFIG.debug_log_transcripts
+def __getattr__(name: str) -> Any:
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

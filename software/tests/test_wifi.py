@@ -1,100 +1,76 @@
 import subprocess
-import threading
-import time
 
 import pytest
-from yamper import config, wifi, wifi_portal, wifi_setup
-
-from tests.fakes import RecordingEyes
+from yamper import config, wifi
 
 
 @pytest.fixture
 def nmcli(monkeypatch):
-    """Record nmcli calls; ``outputs`` maps a word in the command to its stdout."""
-    calls = []
-    outputs = {}
+    """Record commands; ``outputs`` maps a word in the command to its output or an error."""
+    calls, outputs = [], {}
 
     def run(cmd, **_kwargs):
         calls.append(cmd)
-        stdout = next((text for word, text in outputs.items() if word in cmd), "")
-        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+        result = next((value for word, value in outputs.items() if word in cmd), "")
+        if isinstance(result, Exception):
+            raise result
+        return subprocess.CompletedProcess(cmd, 0, stdout=result, stderr="")
 
-    monkeypatch.setattr(wifi, "is_mock", lambda: False)
     monkeypatch.setattr(wifi.subprocess, "run", run)
     return calls, outputs
 
 
-def test_hotspot_is_open_at_documented_address_by_default(monkeypatch, nmcli):
+def test_hotspot_is_open_at_the_documented_address_by_default(monkeypatch, nmcli):
     calls, _ = nmcli
     monkeypatch.setattr(config, "WIFI_SETUP_AP_PASSWORD", "")
-    assert wifi.start_hotspot() is True
+    assert wifi.start_hotspot() == ""
     add = next(cmd for cmd in calls if "add" in cmd)
     assert add[add.index("ssid") + 1] == "Yamper Setup"
     assert add[add.index("ipv4.addresses") + 1] == "192.168.4.1/24"
     assert not any("security" in part for part in add)
-    assert not any("hotspot" in cmd for cmd in calls)
     assert calls[-1] == ["nmcli", "connection", "up", "yamper-hotspot"]
 
 
-def test_hotspot_uses_wpa_when_password_is_set(monkeypatch, nmcli):
-    calls, _ = nmcli
+def test_hotspot_uses_wpa_with_a_password_and_reports_problems(monkeypatch, nmcli):
+    calls, outputs = nmcli
     monkeypatch.setattr(config, "WIFI_SETUP_AP_PASSWORD", "setup-pass")
-    assert wifi.start_hotspot() is True
+    assert wifi.start_hotspot() == ""
     add = next(cmd for cmd in calls if "add" in cmd)
     assert add[add.index("802-11-wireless-security.psk") + 1] == "setup-pass"
+    outputs["up"] = subprocess.CalledProcessError(4, "nmcli", stderr="Not authorized\n")
+    assert wifi.start_hotspot() == "Not authorized"
 
 
-def test_scan_keeps_order_and_connect_marks_unseen_networks_hidden(nmcli):
+def test_scan_sorts_by_strength_and_understands_names_with_colons(nmcli):
+    _, outputs = nmcli
+    outputs["list"] = "40:WPA2:Weak\n90::My:Open:Net\n70:WPA2:Weak\n50:WPA2:\n"
+    assert wifi.scan() == [
+        wifi.AccessPoint("My:Open:Net", 90, False),
+        wifi.AccessPoint("Weak", 70, True),
+    ]
+
+
+def test_connect_marks_hidden_and_forgets_a_wrong_password(nmcli, capsys):
     calls, outputs = nmcli
-    outputs["list"] = "Strong\nMy:Net\n\nStrong\n"
-    assert wifi.scan_networks() == ["Strong", "My:Net"]
-
-    assert wifi.connect_to_wifi("My:Net", "password123") is True
-    assert calls[-1] == ["nmcli", "device", "wifi", "connect", "My:Net", "password", "password123"]
-    assert wifi.connect_to_wifi("Secret", "") is True
-    assert calls[-1] == ["nmcli", "device", "wifi", "connect", "Secret", "hidden", "yes"]
-
-
-def test_connectivity_monitor_reports_loss_and_recovery():
-    answers = [False, True]
-    seen = []
-    done = threading.Event()
-
-    def check():
-        seen.append(monitor.online)
-        if not answers:
-            done.set()
-            return True
-        return answers.pop(0)
-
-    monitor = wifi.ConnectivityMonitor(check=check, interval=0.001)
-    assert monitor.online is True
-    monitor.start()
-    assert done.wait(2)
-    monitor.stop()
-    assert seen[:3] == [True, False, True]
+    outputs["list"] = "80:WPA2:Home\n"
+    assert wifi.connect("Home", "password123") is True
+    assert calls[-1][-2:] == ["password", "password123"]
+    assert wifi.connect("Secret", "") is True
+    assert calls[-1][-2:] == ["hidden", "yes"]
+    outputs["connect"] = subprocess.CalledProcessError(4, "nmcli password123")
+    assert wifi.connect("Home", "password123") is False
+    assert calls[-1] == ["nmcli", "connection", "delete", "id", "Home"]
+    outputs["show"] = "802-11-wireless:Home\n"
+    assert wifi.connect("Home", "password123") is False
+    assert "delete" not in calls[-1]  # a network that worked before is kept
+    assert "password123" not in capsys.readouterr().out
 
 
-@pytest.fixture
-def setup_mode(monkeypatch):
-    monkeypatch.setattr(wifi_setup.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(wifi, "scan_networks", lambda: [])
-    monkeypatch.setattr(wifi, "start_hotspot", lambda: True)
-    monkeypatch.setattr(wifi, "stop_hotspot", lambda: True)
-
-
-def test_setup_mode_recovers_when_saved_network_returns(monkeypatch, setup_mode):
-    monkeypatch.setattr(wifi_portal, "run_portal", lambda *a, **k: (None, None))
-    monkeypatch.setattr(wifi, "internet_ok", lambda: True)
-    assert wifi_setup.run_setup_mode(RecordingEyes()) is True
-
-
-def test_setup_mode_stops_on_request_and_frees_the_port(monkeypatch, setup_mode):
-    monkeypatch.setattr(config, "WIFI_SETUP_PORT", 0)
-    monkeypatch.setattr(wifi, "internet_ok", lambda: pytest.fail("must stop, not reconnect"))
-    stop_at = time.monotonic() + 0.2
-    assert wifi_setup.run_setup_mode(RecordingEyes(), lambda: time.monotonic() < stop_at) is False
-
-
-def test_idle_phone_connection_does_not_block_portal():
-    assert 0 < wifi_portal.PortalHandler.timeout <= 10
+def test_current_network_ignores_the_own_hotspot(nmcli):
+    _, outputs = nmcli
+    outputs["show"] = "loopback:lo\n802-11-wireless:yamper-hotspot\n"
+    assert wifi.current_network() is None
+    outputs["show"] = "802-11-wireless:Home: 5G\n"
+    assert wifi.current_network() == "Home: 5G"
+    outputs["ping"] = subprocess.TimeoutExpired("ping", 5)
+    assert wifi.internet_ok() is False

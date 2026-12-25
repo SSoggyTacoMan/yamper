@@ -11,9 +11,11 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 ignore = [
     "SIM105", # try/except/pass is clearer than contextlib.suppress in hardware code
     "SIM108", # ternaries are not always shorter
+    "SIM905", # word lists are easier to edit as text
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"software/yamper/skills.py" = ["E501"] # sentence patterns read better on one line
 "software/tools/*.py" = ["E402"] # the tools extend sys.path before importing yamper
 
 [tool.mypy]

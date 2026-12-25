@@ -2,10 +2,7 @@ import socket
 import threading
 
 import pytest
-from yamper import battery, config, main
-from yamper.hardware import FakeSpeaker
-
-from tests.fakes import RecordingEyes
+from yamper import battery, config
 
 
 class FakeBattery:
@@ -96,103 +93,19 @@ def test_battery_watcher_throttles_polling():
 
 
 def test_battery_watcher_exact_sequence():
-    fake = FakeBattery([85, 15, 15, 15, 80, 15, 3, 3])
+    fake = FakeBattery([85, 15, 15, 15, 80, 15, 3, 3, 3])
     watcher = battery.BatteryWatcher(
         battery=fake, low_percent=20, critical_percent=5, poll_seconds=10
     )
-    results = [watcher.check(t) for t in (0, 1, 10, 20, 30, 40, 50, 60, 70)]
-    assert results == ["ok", None, "low", None, None, "ok", "low", "critical", None]
-    assert fake.calls == 8  # t=1 throttled
+    results = [watcher.check(t) for t in (0, 1, 10, 20, 30, 40, 50, 60, 70, 80)]
+    assert results == ["ok", None, "low", None, None, "ok", "low", None, "critical", None]
+    assert fake.calls == 9  # t=1 throttled
 
 
 def test_battery_watcher_silent_when_absent():
     watcher = battery.BatteryWatcher(battery=FakeBattery([None, None]), poll_seconds=0)
     assert watcher.check(0) is None
     assert watcher.check(1) is None
-
-
-def test_handle_battery_status_low_then_critical():
-    eyes = RecordingEyes()
-    spoken = []
-    shutdowns = []
-
-    battery.handle_battery_status(
-        "low", eyes, speak_fn=spoken.append, shutdown_fn=lambda: shutdowns.append(1)
-    )
-    assert eyes.states == ["low_battery", "idle"]
-    assert spoken == [battery.LOW_BATTERY_MESSAGE]
-    assert shutdowns == []
-
-    battery.handle_battery_status(
-        "critical", eyes, speak_fn=spoken.append, shutdown_fn=lambda: shutdowns.append(1)
-    )
-    assert eyes.states[-2:] == ["low_battery", "sleep"]
-    assert spoken[-1] == battery.CRITICAL_BATTERY_MESSAGE
-    assert shutdowns == [1]
-
-
-def test_main_battery_check_speaks_low_once_and_shuts_down_critical(monkeypatch):
-    eyes = RecordingEyes()
-    speaker = FakeSpeaker()
-    spoken = []
-    shutdowns = []
-
-    def fake_tts(text):
-        spoken.append(text)
-        return b"RIFF-audio"
-
-    monkeypatch.setattr(main.audio, "text_to_speech", fake_tts)
-    watcher = battery.BatteryWatcher(
-        battery=FakeBattery([15, 15, 3, 3]),
-        low_percent=20,
-        critical_percent=5,
-        poll_seconds=0,
-    )
-
-    assert (
-        main.handle_battery_check(
-            watcher, eyes, 1.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-        )
-        == "low"
-    )
-    assert eyes.states == ["low_battery", "idle"]
-    assert spoken == [battery.LOW_BATTERY_MESSAGE]
-    assert len(speaker.audio_calls) == 1
-
-    # Still low: no second spoken warning.
-    assert (
-        main.handle_battery_check(
-            watcher, eyes, 2.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-        )
-        is None
-    )
-    assert spoken == [battery.LOW_BATTERY_MESSAGE]
-
-    assert (
-        main.handle_battery_check(
-            watcher, eyes, 3.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-        )
-        == "critical"
-    )
-    assert spoken[-1] == battery.CRITICAL_BATTERY_MESSAGE
-    assert shutdowns == [1]
-    assert eyes.states[-2:] == ["low_battery", "sleep"]
-
-    assert (
-        main.handle_battery_check(
-            watcher, eyes, 4.0, speaker=speaker, shutdown_fn=lambda: shutdowns.append(1)
-        )
-        is None
-    )
-    assert shutdowns == [1]
-
-
-def test_low_battery_eyes_state_exists_and_is_distinct():
-    from yamper import eyes
-
-    assert "low_battery" in eyes.frames_map
-    assert eyes.frame_low_battery(0).tobytes() != eyes.frame_error(0).tobytes()
-    assert eyes.frame_low_battery(0).tobytes() != eyes.frame_idle(0).tobytes()
 
 
 def test_config_battery_thresholds_parse_and_validate():
@@ -225,27 +138,11 @@ class PluggableBattery:
 
 def test_charging_suppresses_warnings_and_shutdown_until_unplugged():
     watcher = battery.BatteryWatcher(
-        battery=PluggableBattery([(3, True), (15, True), (15, False), (15, True), (3, False)]),
+        battery=PluggableBattery(
+            [(3, True), (15, True), (15, False), (15, True), (3, False), (3, False)]
+        ),
         low_percent=20,
         critical_percent=5,
         poll_seconds=0,
     )
-    assert [watcher.check(t) for t in range(5)] == ["ok", "ok", "low", "ok", "critical"]
-
-
-def test_failed_critical_shutdown_is_retried_but_announced_once(monkeypatch):
-    spoken = []
-    monkeypatch.setattr(main.audio, "text_to_speech", lambda text: spoken.append(text))
-    watcher = battery.BatteryWatcher(
-        battery=FakeBattery([3, 3]), low_percent=20, critical_percent=5, poll_seconds=0
-    )
-    outcomes = [False, True]
-    results = [
-        main.handle_battery_check(
-            watcher, RecordingEyes(), now, shutdown_fn=lambda: outcomes.pop(0)
-        )
-        for now in (1.0, 2.0)
-    ]
-    # Only "critical" ends the main loop, so the robot stays up after a failure.
-    assert results == ["shutdown_failed", "critical"]
-    assert spoken == [battery.CRITICAL_BATTERY_MESSAGE]
+    assert [watcher.check(t) for t in range(6)] == ["ok", "ok", "low", "ok", None, "critical"]

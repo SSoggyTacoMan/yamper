@@ -23,7 +23,11 @@ def test_defaults_parse_without_optional_keys():
     assert cfg.speaker_device_index is None
     assert cfg.oled_left_addr == 0x3C
     assert cfg.oled_right_addr == 0x3D
-    assert cfg.wifi_setup_port == 8080
+    assert cfg.portal_port == 8080
+    assert cfg.portal_enabled is True
+    assert cfg.follow_up_seconds == 8.0
+    assert cfg.talk_mode == "auto"
+    assert cfg.idle_shutdown_minutes == 0.0
 
 
 def test_provider_models_and_stt_tts_overrides():
@@ -40,7 +44,11 @@ def test_provider_models_and_stt_tts_overrides():
             "SPEAKER_DEVICE_INDEX": " 5 ",
             "STT_TIMEOUT": "2.5",
             "RETRY_ATTEMPTS": "1",
-            "WIFI_MOCK_MODE": "true",
+            "TALK_MODE": "hold",
+            "FOLLOW_UP_SECONDS": "0",
+            "OWNER_NAME": " Sam ",
+            "ROBOT_NAME": "Pip",
+            "IDLE_SHUTDOWN_MINUTES": "15",
         }
     )
     assert cfg.llm_provider == "hackclub"
@@ -54,12 +62,40 @@ def test_provider_models_and_stt_tts_overrides():
     assert cfg.speaker_device_index == 5
     assert cfg.stt_timeout == 2.5
     assert cfg.retry_attempts == 1
-    assert cfg.wifi_mock_mode is True
+    assert cfg.talk_mode == "hold"
+    assert cfg.follow_up_seconds == 0.0
+    assert cfg.owner_name == "Sam"
+    assert cfg.robot_name == "Pip"
+    assert cfg.idle_shutdown_minutes == 15.0
 
 
-def test_openai_and_mock_chat_models():
+def test_openai_and_mock_chat_models_and_default_audio_models():
     assert config.load_config({"LLM_PROVIDER": "openai"}).chat_model == "chat-latest"
     assert config.load_config({"LLM_PROVIDER": "mock"}).chat_model == "mock"
+    cfg = config.load_config({"AUDIO_PROVIDER": "openrouter", "TTS_VOICE": "af_bella"})
+    assert cfg.tts_provider == "openrouter"
+    assert cfg.tts_voice == "af_bella"
+    assert config.DEFAULT_STT_MODELS["openrouter"] == "openai/whisper-large-v3-turbo"
+    assert config.DEFAULT_TTS_MODELS["openai"] == "gpt-4o-mini-tts"
+
+
+def test_keys_are_trimmed_and_unquoted():
+    cfg = config.load_config(
+        {
+            "OPENAI_API_KEY": ' "sk-live-abc\n def" ',
+            "HACKCLUB_API_KEY": "'sk-hc-real'",
+            "MODEL_UNUSED": "x",
+            "CHAT_MODEL": "gpt-4.1-mini",
+        }
+    )
+    assert cfg.openai_api_key == "sk-live-abcdef"
+    assert cfg.hackclub_api_key == "sk-hc-real"
+    assert cfg.chat_model == "gpt-4.1-mini"
+
+
+def test_model_name_validation():
+    with pytest.raises(config.ConfigError, match="CHAT_MODEL"):
+        config.load_config({"CHAT_MODEL": "bad model!"})
 
 
 @pytest.mark.parametrize(
@@ -72,9 +108,14 @@ def test_openai_and_mock_chat_models():
         ("STT_TIMEOUT", "0"),
         ("RETRY_ATTEMPTS", "0"),
         ("WIFI_CHECK_TIMEOUT", "nan-not-number"),
+        ("TALK_MODE", "shout"),
+        ("VOLUME", "101"),
+        ("BRIGHTNESS", "0"),
+        ("PORTAL_PORT", "70000"),
+        ("SPEECH_RATE", "0.1"),
     ],
 )
-def test_invalid_numeric_values_raise_clear_config_error(name, value):
+def test_invalid_values_raise_clear_config_error(name, value):
     with pytest.raises(config.ConfigError, match=name):
         config.load_config({name: value})
 
@@ -148,7 +189,7 @@ def test_free_audio_and_mock_provider_do_not_require_keys():
     config.validate_api_keys(config.load_config({"LLM_PROVIDER": "mock", "AUDIO_PROVIDER": "free"}))
 
 
-def test_canonical_env_file_and_template_exist():
+def test_canonical_env_file_and_template_exist_and_cover_options():
     assert config.ENV_FILE.name == ".env"
     assert config.ENV_FILE.parent.name == "software"
     template = config.ENV_FILE.with_name(".env.example")
@@ -157,6 +198,22 @@ def test_canonical_env_file_and_template_exist():
     text = template.read_text()
     assert "OPENAI_API_KEY=sk-your-key-here" in text
     assert "software/.env" in text
+    for name in (
+        "FOLLOW_UP_SECONDS",
+        "TALK_MODE",
+        "OWNER_NAME",
+        "TIMEZONE",
+        "VOLUME",
+        "BRIGHTNESS",
+        "IDLE_SLEEP_SECONDS",
+        "IDLE_SHUTDOWN_MINUTES",
+        "PORTAL_PORT",
+        "UPDATE_REMOTE",
+        "WIFI_SETUP_AP_PASSWORD",
+        "SOUNDS",
+        "LEARN_FROM_CHAT",
+    ):
+        assert name in text
 
 
 def test_oled_addresses_accept_hex_as_printed_by_i2cdetect():
@@ -168,3 +225,20 @@ def test_setup_hotspot_password_length_is_validated():
     assert config.load_config({"WIFI_SETUP_AP_PASSWORD": ""}).wifi_setup_ap_password == ""
     with pytest.raises(config.ConfigError, match="WIFI_SETUP_AP_PASSWORD"):
         config.load_config({"WIFI_SETUP_AP_PASSWORD": "short"})
+
+
+def test_battery_thresholds_validate():
+    cfg = config.load_config(
+        {
+            "BATTERY_LOW_PERCENT": "25",
+            "BATTERY_CRITICAL_PERCENT": "10",
+            "BATTERY_POLL_SECONDS": "30",
+        }
+    )
+    assert cfg.battery_low_percent == 25.0
+    assert cfg.battery_critical_percent == 10.0
+    assert cfg.battery_poll_seconds == 30.0
+    with pytest.raises(config.ConfigError, match="BATTERY_CRITICAL_PERCENT"):
+        config.load_config({"BATTERY_LOW_PERCENT": "10", "BATTERY_CRITICAL_PERCENT": "20"})
+    with pytest.raises(config.ConfigError, match="BATTERY_LOW_PERCENT"):
+        config.load_config({"BATTERY_LOW_PERCENT": "101"})

@@ -1,15 +1,22 @@
 """Runs the full guided hardware test: eyes, button, speaker, mic, and API."""
 
 import sys
+import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from yamper import audio, config
-from yamper.button import Button
-from yamper.eyes import Eyes
-from yamper.hardware import FakeButton, FakeDisplay
+from yamper import config, dsp, sounds  # noqa: E402
+from yamper.eyes import Eyes  # noqa: E402
+from yamper.hardware import (  # noqa: E402
+    FakeButton,
+    GpioButton,
+    GpioLed,
+    SoundDeviceMicrophone,
+    SoundDeviceSpeaker,
+)
+from yamper.providers import CloudAI  # noqa: E402
 
 problems = []
 
@@ -26,7 +33,7 @@ def test_eyes():
     eyes.set_state("boot")
     time.sleep(2)
     eyes.set_state("idle")
-    if isinstance(eyes.left, FakeDisplay) or isinstance(eyes.right, FakeDisplay):
+    if not (eyes.left.connected and eyes.right.connected):
         problem("an OLED was not found, see the message above")
     print("Eyes should be displaying idle animation.")
     return eyes
@@ -34,44 +41,61 @@ def test_eyes():
 
 def test_button():
     print("\n2. Testing Button & LED...")
-    button = Button()
-    if isinstance(button.input, FakeButton):
+    try:
+        button = GpioButton()
+        led = GpioLed()
+    except Exception as exc:
+        sys.exit(f"PROBLEM: GPIO is not available ({exc}), cannot continue without the button.")
+    if isinstance(button, FakeButton):
         sys.exit("PROBLEM: GPIO is not available, cannot continue without the button.")
-    button.set_led(True)
+    led.set(True)
     print("Press the button to continue...")
     button.wait_for_press(timeout=None)
-    button.set_led(False)
+    led.set(False)
     print("Button pressed!")
-    return button
+    return button, led
 
 
 def test_speaker(eyes):
     print("\n3. Testing Speaker...")
     eyes.set_state("speaking")
-    if not audio.play_tone(440, 1.0, 0.5):
-        problem("the tone could not be played")
+    speaker = SoundDeviceSpeaker()
+    try:
+        if not speaker.play(sounds.render("boot"), lambda: 0.8, threading.Event()):
+            problem("the tone could not be played")
+    finally:
+        speaker.release()
     eyes.set_state("idle")
 
 
-def test_microphone(eyes, button):
+def test_microphone(eyes, button, led):
     print("\n4. Testing Microphone...")
     print("Hold the button and speak into the microphone (up to 5 seconds)...")
-    button.set_led(True)
+    led.set(True)
     button.wait_for_press(timeout=None)
-    button.set_led(False)
-
+    led.set(False)
     eyes.set_state("listening")
-    wav_bytes = audio.record_while_pressed(button.is_pressed, max_seconds=5.0)
-    eyes.set_state("idle")
+    started = time.monotonic()
 
-    if wav_bytes:
-        print("Playing back recorded audio...")
-        eyes.set_state("speaking")
-        if not audio.play_wav_bytes(wav_bytes):
-            problem("the recording could not be played back")
-        eyes.set_state("idle")
-    else:
+    def keep_going(chunk):
+        if chunk is None:
+            return True
+        return button.is_pressed() and time.monotonic() - started < 5.0
+
+    wav_bytes = SoundDeviceMicrophone().record(keep_going, 5.0)
+    eyes.set_state("idle")
+    if not wav_bytes:
         problem("microphone recording failed or was too short")
+        return
+    print("Playing back recorded audio...")
+    eyes.set_state("speaking")
+    speaker = SoundDeviceSpeaker()
+    try:
+        if not speaker.play(dsp.decode(wav_bytes), lambda: 0.7, threading.Event()):
+            problem("the recording could not be played back")
+    finally:
+        speaker.release()
+    eyes.set_state("idle")
 
 
 def test_api(eyes):
@@ -81,36 +105,44 @@ def test_api(eyes):
     except config.ConfigError as exc:
         problem(f"API test skipped: {exc}")
         return
-
     eyes.set_state("thinking")
     print("Sending test message 'say hello in one short sentence' to LLM...")
-    reply, _ = audio.chat("say hello in one short sentence")
-    if reply:
-        print("Reply:", reply)
-        eyes.set_state("speaking")
-        mp3 = audio.text_to_speech(reply)
-        if mp3:
-            print("Playing TTS reply...")
-            if not audio.play_mp3_bytes(mp3):
-                problem("the spoken reply could not be played")
-        else:
-            problem("TTS failed")
-    else:
+    ai = CloudAI()
+    try:
+        reply = "".join(ai.stream([{"role": "user", "content": "say hello in one short sentence"}]))
+    except Exception as exc:
+        problem(f"chat API failed: {type(exc).__name__}")
+        return
+    if not reply:
         problem("chat API failed")
+        return
+    print("Reply:", reply)
+    eyes.set_state("speaking")
+    try:
+        clip = ai.speak(reply)
+    except Exception as exc:
+        problem(f"TTS failed: {type(exc).__name__}")
+        return
+    speaker = SoundDeviceSpeaker()
+    try:
+        if not speaker.play(clip, lambda: 0.7, threading.Event()):
+            problem("the spoken reply could not be played")
+    finally:
+        speaker.release()
 
 
 def main():
     print("=== Yamper Hardware Test ===")
     eyes = test_eyes()
-    button = test_button()
+    button, led = test_button()
     test_speaker(eyes)
-    test_microphone(eyes, button)
+    test_microphone(eyes, button, led)
     test_api(eyes)
-
     print(f"\nTest complete with {len(problems)} problem(s). Cleaning up...")
-    eyes.set_state("sleep")
+    eyes.set_state("goodbye")
     time.sleep(1)
     eyes.stop()
+    led.cleanup()
     button.cleanup()
     print("Done.")
     return 1 if problems else 0

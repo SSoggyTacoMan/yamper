@@ -10,12 +10,12 @@ Quoted from the official PiSugar Power Manager documentation / README
         http    0.0.0.0:8421
 
     | get battery | battery level % | battery: [number] |
-    | get battery_power_plugged | charging usb plugged (new model only) | battery_power_plugged: [true|false] |
+    | get battery_power_plugged | charging (new model) | battery_power_plugged: [true|false] |
 
     echo "get battery" | nc -q 0 127.0.0.1 8423
 
 Yamper only uses the documented ``get battery`` and ``get battery_power_plugged``
-commands over TCP 127.0.0.1:8423 (falling back to the documented UDS path if present) using the
+commands over TCP 127.0.0.1:8423, falling back to the documented UDS path if present, using the
 standard library socket module. When pisugar-server is absent, ``read()``
 returns None silently.
 """
@@ -33,8 +33,8 @@ BATTERY_COMMAND = "get battery"
 PLUGGED_COMMAND = "get battery_power_plugged"
 BATTERY_RESPONSE_RE = re.compile(r"battery:\s*([0-9]+(?:\.[0-9]+)?)")
 PLUGGED_RESPONSE_RE = re.compile(r"battery_power_plugged:\s*(true|false)")
-LOW_BATTERY_MESSAGE = "My battery is low. Please charge me."
-CRITICAL_BATTERY_MESSAGE = "Battery critical. Shutting down now."
+LOW_BATTERY_LINE = "My battery is low. Please charge me."
+CRITICAL_BATTERY_LINE = "My battery is empty. I have to turn off now."
 
 
 @dataclass(frozen=True)
@@ -149,22 +149,27 @@ class BatteryWatcher:
         self.low_announced = False
         self.critical_handled = False
         self.critical_announced = False
+        self._critical_readings = 0
+        self.reading: BatteryReading | None = None
 
     def check(self, now: float) -> str | None:
         if self._last_check is not None and now - self._last_check < self.poll_seconds:
             return None
         self._last_check = now
-        reading = self.battery.read()
+        reading = self.reading = self.battery.read()
         if reading is None:
             return None
         if reading.plugged:
             self._reset()
             return "ok"
         if reading.percent <= self.critical_percent:
-            if self.critical_handled:
+            self._critical_readings += 1
+            # One strange reading, for example right after boot, must not power off.
+            if self.critical_handled or self._critical_readings < 2:
                 return None
             self.critical_handled = True
             return "critical"
+        self._critical_readings = 0
         if reading.percent <= self.low_percent:
             if self.low_announced:
                 return None
@@ -177,22 +182,4 @@ class BatteryWatcher:
         self.low_announced = False
         self.critical_handled = False
         self.critical_announced = False
-
-
-def handle_battery_status(status, eyes, speak_fn=None, shutdown_fn=None):
-    """Apply low/critical battery UI and one-time speech/action."""
-    if status == "low":
-        eyes.set_state("low_battery")
-        if speak_fn is not None:
-            speak_fn(LOW_BATTERY_MESSAGE)
-        eyes.set_state("idle")
-        return "low"
-    if status == "critical":
-        eyes.set_state("low_battery")
-        if speak_fn is not None:
-            speak_fn(CRITICAL_BATTERY_MESSAGE)
-        eyes.set_state("sleep")
-        if shutdown_fn is not None and shutdown_fn() is False:
-            return "shutdown_failed"
-        return "critical"
-    return status
+        self._critical_readings = 0

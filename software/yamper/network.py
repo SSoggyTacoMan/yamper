@@ -1,0 +1,194 @@
+"""Keeps Yamper connected, and opens the setup hotspot when that does not work.
+
+Runs in its own thread, so slow WiFi commands never delay the button, the timers or
+the eyes. ``step`` does one small piece of work and returns how long to wait before
+the next one, which also makes the whole thing testable without a thread.
+"""
+
+from __future__ import annotations
+
+import threading
+from typing import Any, Protocol
+
+from . import config
+from .clock import Clock
+
+STARTING, ONLINE, OFFLINE = "starting", "online", "offline"
+SETUP, CONNECTING = "setup", "connecting"
+
+BOOT_SECONDS = 20.0  # joining a saved network after boot can take this long
+VISITOR_SECONDS = 120.0  # do not close the hotspot while someone is typing
+
+
+class WifiCommands(Protocol):
+    def internet_ok(self) -> bool: ...
+    def current_network(self) -> str | None: ...
+    def scan(self) -> list[Any]: ...
+    def start_hotspot(self) -> str: ...
+    def stop_hotspot(self) -> None: ...
+    def connect(self, name: str, password: str) -> bool: ...
+
+
+class CredentialError(ValueError):
+    """The WiFi name or password cannot be right; the message is shown to the owner."""
+
+
+def check_credentials(name: Any, password: Any) -> tuple[str, str]:
+    if not isinstance(name, str) or not name.strip():
+        raise CredentialError("Choose a network or type its name.")
+    if not isinstance(password, str):
+        raise CredentialError("The password must be text.")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name + password):
+        raise CredentialError("The name or password contains invalid characters.")
+    if name.startswith("-"):
+        raise CredentialError("Names that start with a dash are not supported.")
+    if len(name.encode("utf-8")) > 32:
+        raise CredentialError("A network name is at most 32 bytes long.")
+    if password and not 8 <= len(password) <= 63:
+        raise CredentialError("A WiFi password has 8 to 63 characters. Leave it empty for none.")
+    return name, password
+
+
+class Network:
+    def __init__(self, wifi: WifiCommands | None = None, clock: Clock | None = None):
+        if wifi is None:
+            from . import wifi as commands
+
+            wifi = commands
+        self._wifi = wifi
+        self._clock = clock or Clock()
+        self.state = STARTING
+        self.name: str | None = None
+        self.problem = ""  # shown in the portal after a failed attempt
+        self.networks: list[Any] = []
+        self._since = self._clock.monotonic()
+        self._misses = 0
+        self._request: tuple[str, str] | None = None
+        self._setup_wanted = False
+        self._scan_wanted = False
+        self._visited = -VISITOR_SECONDS
+        self._wake = threading.Event()
+        self._stopped = False
+        self._thread: threading.Thread | None = None
+
+    @property
+    def online(self) -> bool:
+        return self.state == ONLINE
+
+    # --- Requests from the portal and the button ---
+
+    def connect(self, name: str, password: str) -> None:
+        self._request = check_credentials(name, password)
+        self.problem = ""
+        self._wake.set()
+
+    def open_setup(self) -> None:
+        self._setup_wanted = True
+        self._wake.set()
+
+    def request_scan(self) -> None:
+        self._scan_wanted = True
+        self._wake.set()
+
+    def note_visitor(self) -> None:
+        self._visited = self._clock.monotonic()
+
+    # --- The thread ---
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="network", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopped = True
+        self._wake.set()
+        if self._thread:
+            self._thread.join(timeout=2.0)
+        if self.state == SETUP:
+            self._wifi.stop_hotspot()
+
+    def _run(self) -> None:
+        while not self._stopped:
+            try:
+                pause = self.step()
+            except Exception as exc:
+                print(f"network: {type(exc).__name__}")
+                pause = config.WIFI_RETRY_INTERVAL
+            self._wake.wait(pause)
+            self._wake.clear()
+
+    def _become(self, state: str) -> None:
+        if state != self.state:
+            print(f"network: {self.state} -> {state}")
+            self.state = state
+            self._since = self._clock.monotonic()
+        if state in (ONLINE, OFFLINE):
+            self.name = self._wifi.current_network()
+
+    def step(self) -> float:
+        if self._request:
+            return self._join(*self._request)
+        if self._setup_wanted:
+            self._setup_wanted = False
+            return self._open_hotspot()
+        if self._scan_wanted and self.state != SETUP:
+            # The small radio of the Pi cannot scan while it is a hotspot itself.
+            self._scan_wanted = False
+            self.networks = self._wifi.scan() or self.networks
+        waited = self._clock.monotonic() - self._since
+
+        if self.state == SETUP:
+            busy = self._clock.monotonic() - self._visited < VISITOR_SECONDS
+            if waited < config.WIFI_SETUP_TIMEOUT or busy:
+                return 2.0
+            # Close the hotspot for a moment: maybe the router was only slow.
+            self._wifi.stop_hotspot()
+            self._become(STARTING)
+            return 2.0
+
+        if self._wifi.internet_ok():
+            self._misses = 0
+            self._become(ONLINE)
+            return config.WIFI_RETRY_INTERVAL
+
+        self._misses += 1
+        if self.state == ONLINE:
+            if self._misses >= 2:
+                self._become(OFFLINE)
+            return 1.0
+        patience = BOOT_SECONDS if self.state == STARTING else config.WIFI_SETUP_AFTER
+        if waited < patience:
+            return 2.0
+        if self._wifi.current_network():
+            # The WiFi works but the internet does not; a hotspot would not help.
+            self._become(OFFLINE)
+            return config.WIFI_RETRY_INTERVAL
+        return self._open_hotspot()
+
+    def _open_hotspot(self) -> float:
+        self.networks = self._wifi.scan() or self.networks
+        problem = self._wifi.start_hotspot()
+        if problem:
+            print("setup hotspot could not start:", problem)
+            self._become(OFFLINE)
+            self._since = self._clock.monotonic()
+            return config.WIFI_RETRY_INTERVAL
+        self._become(SETUP)
+        return 2.0
+
+    def _join(self, name: str, password: str) -> float:
+        self._request = None
+        came_from_setup = self.state == SETUP
+        self._become(CONNECTING)
+        if came_from_setup:
+            self._clock.sleep(2)  # let the phone receive the last page first
+            self._wifi.stop_hotspot()
+            self._clock.sleep(2)
+        if self._wifi.connect(name, password):
+            self._become(ONLINE if self._wifi.internet_ok() else OFFLINE)
+            return 1.0
+        self.problem = f"Could not connect to {name}. Check the password and try again."
+        if came_from_setup:
+            return self._open_hotspot()
+        self._become(STARTING)  # NetworkManager goes back to the previous network
+        return 2.0

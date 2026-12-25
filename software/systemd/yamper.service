@@ -10,6 +10,8 @@ Type=simple
 User=pi
 Group=pi
 WorkingDirectory=/home/pi/yamper/software
+StateDirectory=yamper
+StateDirectoryMode=0700
 EnvironmentFile=-/home/pi/yamper/software/.env
 Environment=PYTHONUNBUFFERED=1
 # ExecCondition, not ExecStartPre: RestartPreventExitStatus ignores ExecStartPre,
@@ -20,7 +22,13 @@ Restart=on-failure
 RestartSec=10
 RestartSteps=5
 RestartMaxDelaySec=120
+RestartForceExitStatus=75
 RestartPreventExitStatus=78
+# Yamper pings the watchdog from its main loop (and from long ring/countdown waits).
+WatchdogSec=60
+# Port 80 is only used to bring visitors to the settings page on port 8080.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+TimeoutStopSec=15
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=yamper

@@ -1,213 +1,136 @@
-import math
-import random
+"""Shows the face on both displays from a thread of its own."""
+
+from __future__ import annotations
+
+import io
 import threading
 import time
+from typing import Any
 
 from PIL import Image, ImageDraw
 
 from . import config
-from .hardware import create_display
+from .face import CX, CY, Face, blank
+from .hardware import Display, open_display
 
-W = config.OLED_WIDTH
-H = config.OLED_HEIGHT
-CX = W // 2
-CY = H // 2
-
-
-def draw_eye(draw, cx, cy, radius, pupil_radius, open_pct=1.0, look_x=0.0, look_y=0.0):
-    rx = radius
-    ry = max(2, int(radius * open_pct))
-    draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=1, outline=1)
-
-    px = cx + int(look_x * (radius - pupil_radius) * 0.5)
-    py = cy + int(look_y * (ry - pupil_radius) * 0.4)
-    draw.ellipse(
-        [px - pupil_radius, py - pupil_radius, px + pupil_radius, py + pupil_radius], fill=0
-    )
-
-
-def frame_idle(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-
-    blink_phase = t % 4.0
-    if blink_phase < 0.08:
-        open_pct = 0.15
-    elif blink_phase < 0.16:
-        open_pct = 0.15 + (blink_phase - 0.08) / 0.08 * 0.85
-    else:
-        open_pct = 1.0
-
-    rng = random.Random(int(t / 5.0))
-    draw_eye(draw, CX, CY, 24, 8, open_pct, rng.uniform(-0.3, 0.3), rng.uniform(-0.2, 0.2))
-    return img
-
-
-def frame_listening(t):
-    img = Image.new("1", (W, H), 0)
-    pulse = 1.0 + 0.08 * math.sin(t * 4)
-    draw_eye(ImageDraw.Draw(img), CX, CY, int(26 * pulse), int(6 * pulse), 1.0)
-    return img
-
-
-def frame_thinking(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-    draw_eye(draw, CX, CY - 2, 22, 7, 0.85, 0.5, -0.6)
-    for i in range(int(t * 2) % 4):
-        dx, dy = CX - 12 + i * 10, CY + 26
-        draw.ellipse([dx - 2, dy - 2, dx + 2, dy + 2], fill=1)
-    return img
-
-
-def frame_speaking(t):
-    img = Image.new("1", (W, H), 0)
-    draw_eye(ImageDraw.Draw(img), CX, int(CY + math.sin(t * 6) * 3), 23, 8, 0.95)
-    return img
-
-
-def frame_error(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-    size = 18
-    draw.line([CX - size, CY - size, CX + size, CY + size], fill=1, width=3)
-    draw.line([CX - size, CY + size, CX + size, CY - size], fill=1, width=3)
-    return img
-
-
-def frame_wifi_error(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-    for r in (22, 15, 8):
-        draw.arc([CX - r, CY - 4 - r, CX + r, CY - 4 + r], start=225, end=315, fill=1, width=2)
-    draw.ellipse([CX - 2, CY - 4 + 8, CX + 2, CY - 4 + 12], fill=1)
-    draw.line([CX - 18, CY - 4 + 16, CX + 18, CY - 4 - 18], fill=1, width=2)
-    return img
-
-
-def frame_sleep(t):
-    img = Image.new("1", (W, H), 0)
-    ImageDraw.Draw(img).line([CX - 22, CY, CX + 22, CY], fill=1, width=2)
-    return img
-
-
-def frame_boot(t):
-    img = Image.new("1", (W, H), 0)
-    draw_eye(ImageDraw.Draw(img), CX, CY, 24, 8, min(t / 1.5, 1.0))
-    return img
-
-
-def frame_low_battery(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-    blink = (t % 1.5) < 1.0
-    # Battery outline + terminal, with a small low charge bar.
-    draw.rectangle([CX - 24, CY - 13, CX + 22, CY + 13], outline=1, width=2)
-    draw.rectangle([CX + 22, CY - 5, CX + 27, CY + 5], fill=1)
-    if blink:
-        draw.rectangle([CX - 18, CY - 7, CX - 6, CY + 7], fill=1)
-    return img
-
-
-def frame_wifi_setup(t):
-    img = Image.new("1", (W, H), 0)
-    draw = ImageDraw.Draw(img)
-
-    # Local import to prevent circular dependency
-    from . import wifi
-
-    draw.text((5, 5), "SETUP MODE", fill=1)
-    draw.text((5, 18), f"SSID: {config.WIFI_SETUP_AP_SSID}", fill=1)
-    draw.text((5, 31), f"Open: {wifi.get_setup_ip()}:{config.WIFI_SETUP_PORT}", fill=1)
-    draw.text((5, 44), f"Status: {wifi.get_setup_status()}", fill=1)
-
-    # blink dot indicator
-    if (t % 1.0) < 0.5:
-        draw.ellipse([W - 15, 5, W - 5, 15], fill=1)
-    return img
-
-
-frames_map = {
-    "idle": frame_idle,
-    "listening": frame_listening,
-    "thinking": frame_thinking,
-    "speaking": frame_speaking,
-    "error": frame_error,
-    "wifi_error": frame_wifi_error,
-    "low_battery": frame_low_battery,
-    "sleep": frame_sleep,
-    "boot": frame_boot,
-    "wifi_setup": frame_wifi_setup,
-}
-text_states = frozenset({"wifi_setup"})
+ACTIVE_FPS = 20
+RESTING_FPS = 10
+ON, DIM, OFF = "on", "dim", "off"
 
 
 class Eyes:
-    def __init__(self, left=None, right=None):
-        if left is None:
-            left = create_display(config.OLED_LEFT_ADDR)
-        if right is None:
-            if config.OLED_RIGHT_ADDR == config.OLED_LEFT_ADDR:
-                right = left
-            else:
-                right = create_display(config.OLED_RIGHT_ADDR)
-        self.left = left
-        self.right = right
-        self.state = "idle"
-        self.state_start = time.monotonic()
-        self.running = False
-        self.thread = None
-        self.lock = threading.Lock()
+    def __init__(
+        self, left: Display | None = None, right: Display | None = None, face: Face | None = None
+    ):
+        self.left = left if left is not None else open_display(config.OLED_LEFT_ADDR)
+        self.right = right if right is not None else open_display(config.OLED_RIGHT_ADDR)
+        self.face = face or Face()
+        self.power = ON
+        self.brightness = 80
+        self.fps = 0.0
+        self._lock = threading.Lock()
+        self._changed = threading.Event()
+        self._running = False
+        self._thread: threading.Thread | None = None
+        self._broken = False
+        self._shown: tuple[Any, Any] = (blank(), blank())
 
-    def start(self):
-        if self.running:
+    @property
+    def state(self) -> str:
+        return self.face.state
+
+    def start(self) -> None:
+        if self._running:
             return
-        self.running = True
-        self.thread = threading.Thread(target=self.loop, daemon=True)
-        self.thread.start()
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, name="eyes", daemon=True)
+        self._thread.start()
 
-    def stop(self):
-        self.running = False
-        if self.thread:
-            self.thread.join(timeout=2.0)
+    def stop(self) -> None:
+        self._running = False
+        self._changed.set()
+        if self._thread:
+            self._thread.join(timeout=2.0)
+        for display in (self.left, self.right):
+            display.display(blank())
+
+    def set_state(self, state: str, **data: Any) -> None:
+        with self._lock:
+            self.face.set_state(state, time.monotonic(), **data)
+        self._changed.set()
+
+    def set_emotion(self, emotion: str) -> None:
+        with self._lock:
+            self.face.set_emotion(emotion)
+
+    def set_resting(self, emotion: str) -> None:
+        self.face.resting = emotion
+
+    def set_level(self, loudness: float) -> None:
+        """How loud Yamper is speaking right now; the eyes move along."""
+        self.face.loudness = loudness
+
+    def set_brightness(self, percent: int) -> None:
+        self.brightness = percent
+        self._apply_power()
+
+    def set_power(self, power: str) -> None:
+        """``dim`` and ``off`` save the battery and stop the OLEDs from wearing out."""
+        if power != self.power:
+            self.power = power
+            self._apply_power()
+            self._changed.set()
+
+    def _apply_power(self) -> None:
+        percent = max(self.brightness // 4, 1) if self.power == DIM else self.brightness
+        for display in (self.left, self.right):
+            display.set_brightness(percent)
+            display.set_power(self.power != OFF)
+
+    def draw(self) -> None:
+        """Calculate and show one frame on both displays."""
         try:
-            blank = Image.new("1", (W, H), 0)
-            self.left.display(blank)
-            if self.right is not self.left:
-                self.right.display(blank)
-        except Exception:
-            pass
+            with self._lock:
+                left, right = self.face.frame(time.monotonic())
+        except Exception as exc:
+            # A drawing mistake must never take the eyes away: show plain open eyes.
+            if not self._broken:
+                print(f"eye animation failed ({type(exc).__name__}: {exc}), using still eyes")
+                self._broken = True
+            left = blank()
+            draw = ImageDraw.Draw(left)
+            draw.ellipse([CX - 26, CY - 26, CX + 26, CY + 26], fill=1)
+            draw.ellipse([CX - 12, CY - 12, CX + 12, CY + 12], fill=0)
+            right = left
+        self._shown = (left, right)
+        self.left.display(left)
+        self.right.display(right)
 
-    def set_state(self, state):
-        with self.lock:
-            if state in frames_map:
-                self.state = state
-                self.state_start = time.monotonic()
+    def snapshot(self) -> bytes:
+        """What the eyes show right now, side by side as a PNG, for the settings page."""
+        left, right = (blank(), blank()) if self.power == OFF else self._shown
+        gap = 24
+        image = Image.new("1", (left.width * 2 + gap, left.height), 0)
+        image.paste(left, (0, 0))
+        image.paste(right, (left.width + gap, 0))
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        return buffer.getvalue()
 
-    def loop(self):
-        frame_time = 1.0 / 15
-
-        while self.running:
-            start = time.monotonic()
-
-            with self.lock:
-                state, t = self.state, start - self.state_start
-
-            img = frames_map.get(state, frame_idle)(t)
-            try:
-                self.left.display(img)
-            except Exception:
-                pass
-
-            if self.right is not self.left:
-                try:
-                    mirrored = state not in text_states
-                    self.right.display(
-                        img.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if mirrored else img
-                    )
-                except Exception:
-                    pass
-
-            sleep_time = frame_time - (time.monotonic() - start)
-            if sleep_time > 0:
-                time.sleep(sleep_time)
+    def _loop(self) -> None:
+        while self._running:
+            if self.power == OFF:
+                self._changed.wait()
+                self._changed.clear()
+                continue
+            started = time.monotonic()
+            self.draw()
+            busy = time.monotonic() - started
+            resting = self.state in ("idle", "asleep") or self.power == DIM
+            pause = 1 / (RESTING_FPS if resting else ACTIVE_FPS) - busy
+            # On a slow I2C bus, lower the frame rate instead of filling the bus: the
+            # battery board is on the same wires.
+            pause = max(pause, busy * 0.5)
+            self.fps = 1 / (busy + pause)
+            self._changed.wait(pause)
+            self._changed.clear()

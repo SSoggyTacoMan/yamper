@@ -1,358 +1,61 @@
 import argparse
-import queue
+import json
 import signal
 import sys
 import threading
 import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any, cast
 
-from . import audio, battery, config, power, wifi, wifi_setup
-from .button import Button
+from . import __version__, config, diagnostics, network, power, resources, service, simulate
+from .battery import BatteryWatcher
+from .boot import BootTimer
+from .clock import Clock, VirtualClock
 from .eyes import Eyes
 from .hardware import (
+    ButtonInput,
+    FakeButton,
+    FakeDisplay,
+    FakeLed,
     FakeMicrophone,
     FakeSpeaker,
-    KeyboardButton,
-    PlaybackResult,
-    TerminalLed,
-    create_microphone,
-    create_speaker,
-    make_terminal_displays,
+    Led,
+    SoundDeviceMicrophone,
+    SoundDeviceSpeaker,
+    open_button,
 )
 from .observability import init_sentry
-from .simulate import MockAI
+from .portal import Portal
+from .providers import CloudAI
+from .robot import Robot
+from .settings import Settings
+
+SIMULATE_HELP = """Commands:
+  type a sentence      talk to Yamper (local skills answer without an LLM)
+  :audio [text]        press the button with a scripted audio clip
+  :state               show eyes, battery, mood and settings
+  :sleep / :wake       put Yamper to sleep or wake it
+  :render DIR          write eye frames as PNG files
+  :help                show this help
+  :quit                leave the simulator
+"""
 
 
-class _ButtonLedAdapter:
-    """Adapt the legacy button.set_led API to the small Led interface."""
+def _install_signal_handlers(stop_fn):
+    if threading.current_thread() is not threading.main_thread():
+        return
 
-    def __init__(self, button):
-        self.button = button
+    def on_exit(signum, frame):
+        print(f"\ngot signal {signum}, stopping...")
+        stop_fn()
 
-    def set(self, on):
-        self.button.set_led(on)
-
-    def cleanup(self):
-        pass
-
-
-def _set_led(led, on):
-    if hasattr(led, "set"):
-        led.set(on)
-    elif hasattr(led, "set_led"):
-        led.set_led(on)
+    signal.signal(signal.SIGTERM, on_exit)
+    signal.signal(signal.SIGINT, on_exit)
 
 
-def cleanup(eyes, *devices):
-    print("cleaning up hardware...")
-    eyes.set_state("sleep")
-    time.sleep(0.5)
-    eyes.stop()
-    for device in devices:
-        if device is not None and hasattr(device, "cleanup"):
-            try:
-                device.cleanup()
-            except Exception:
-                pass
-    print("bye!")
-
-
-def _fail(eyes, button, message, history):
-    """Shared failure path: show error briefly, reset eyes/idle and LED off."""
-    print(message)
-    eyes.set_state("error")
-    time.sleep(2.0)
-    eyes.set_state("idle")
-    _set_led(button, False)
-    return history
-
-
-def _log_transcript(prefix, text):
-    """Transcripts are private by default; opt in with DEBUG_LOG_TRANSCRIPTS=1."""
-    if config.DEBUG_LOG_TRANSCRIPTS:
-        print(prefix, text)
-
-
-_TTS_ERROR = object()
-
-
-def _timed_playback_fn(speaker):
-    if speaker is None:
-        return audio.play_audio_timed
-    if hasattr(speaker, "play_audio_timed"):
-        return speaker.play_audio_timed
-
-    def fallback(audio_bytes):
-        start = time.perf_counter()
-        ok = speaker.play_audio(audio_bytes)
-        return PlaybackResult(
-            ok=ok,
-            decode_ms=0.0,
-            play_ms=(time.perf_counter() - start) * 1000.0,
-        )
-
-    return fallback
-
-
-def _emit_timing(timings, outcome):
-    """Emit all per-stage timings as one journald-friendly line."""
-    fields = [
-        f"outcome={outcome}",
-        f"record_ms={timings.get('record_ms', 0.0):.1f}",
-        f"stt_ms={timings.get('stt_ms', 0.0):.1f}",
-        f"llm_ms={timings.get('llm_ms', 0.0):.1f}",
-        f"tts_ms={timings.get('tts_ms', 0.0):.1f}",
-        f"decode_ms={timings.get('decode_ms', 0.0):.1f}",
-        f"play_ms={timings.get('play_ms', 0.0):.1f}",
-        f"total_ms={timings.get('total_ms', 0.0):.1f}",
-        f"segments={timings.get('segments', 0)}",
-    ]
-    print("YAMPER_TIMING " + " ".join(fields), flush=True)
-
-
-def process_audio_interaction(
-    eyes, button, history, *, led=None, microphone=None, speaker=None, ai=None
-):
-    if led is None:
-        led = _ButtonLedAdapter(button) if hasattr(button, "set_led") else button
-
-    record_fn = (
-        microphone.record_while_pressed if microphone is not None else audio.record_while_pressed
-    )
-    transcribe_fn = ai.transcribe if ai is not None else audio.transcribe
-    tts_fn = ai.text_to_speech if ai is not None else audio.text_to_speech
-    play_timed_fn = _timed_playback_fn(speaker)
-
-    if ai is not None:
-        stream_fn = getattr(ai, "stream_chat", None)
-        if stream_fn is None:
-            chat_fn = ai.chat
-
-            def stream_fn(user_text, hist):
-                reply, new_history = chat_fn(user_text, hist)
-                if reply:
-                    if new_history is not hist:
-                        hist[:] = new_history
-                    yield reply
-    else:
-        stream_fn = audio.stream_chat
-
-    timings = {
-        "record_ms": 0.0,
-        "stt_ms": 0.0,
-        "llm_ms": 0.0,
-        "tts_ms": 0.0,
-        "decode_ms": 0.0,
-        "play_ms": 0.0,
-        "segments": 0,
-    }
-    outcome = "ok"
-    total_start = time.perf_counter()
-
-    try:
-        print("button pressed, listening...")
-        _set_led(led, False)
-        press_start = time.time()
-        shutdown_requested = [False]
-
-        if not button.is_pressed():
-            print("button not held, not recording")
-            eyes.set_state("idle")
-            outcome = "not_held"
-            return history
-
-        eyes.set_state("listening")
-        _set_led(led, True)  # recording indicator LED on only while listening/recording
-        wav_bytes = None
-        try:
-            time.sleep(0.15)
-            if not button.is_pressed():
-                print("button not held, not recording")
-                eyes.set_state("idle")
-                outcome = "not_held"
-                return history
-            press_start = time.time()
-
-            def check_button():
-                if not button.is_pressed():
-                    return False
-                if time.time() - press_start >= config.SHUTDOWN_HOLD_SECONDS:
-                    shutdown_requested[0] = True
-                    return False
-                return True
-
-            record_start = time.perf_counter()
-            wav_bytes = record_fn(check_button)
-            timings["record_ms"] = (time.perf_counter() - record_start) * 1000.0
-        finally:
-            _set_led(led, False)
-
-        if not wav_bytes:
-            # A broken microphone must not take the long-press shutdown with it.
-            while check_button():
-                time.sleep(0.05)
-
-        if shutdown_requested[0]:
-            outcome = "shutdown"
-            return "SHUTDOWN"
-
-        if not wav_bytes:
-            outcome = "mic_failed"
-            return _fail(eyes, led, "audio capture failed :(", history)
-
-        print("thinking...")
-        eyes.set_state("thinking")
-
-        stt_start = time.perf_counter()
-        text = transcribe_fn(wav_bytes)
-        timings["stt_ms"] = (time.perf_counter() - stt_start) * 1000.0
-        if not text:
-            outcome = "stt_failed"
-            return _fail(eyes, led, "couldn't understand that", history)
-
-        _log_transcript("user said:", text)
-
-        sentence_queue = queue.Queue()
-        audio_queue = queue.Queue()
-        worker_lock = threading.Lock()
-        worker_state = {
-            "tts_ms": 0.0,
-            "decode_ms": 0.0,
-            "play_ms": 0.0,
-            "segments": 0,
-            "tts_error": None,
-            "play_error": None,
-            "speaking_started": False,
-        }
-
-        def tts_worker():
-            while True:
-                sentence = sentence_queue.get()
-                if sentence is None:
-                    audio_queue.put(None)
-                    return
-                t0 = time.perf_counter()
-                audio_data = tts_fn(sentence)
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                if not audio_data:
-                    with worker_lock:
-                        worker_state["tts_error"] = "tts failed"
-                    audio_queue.put(_TTS_ERROR)
-                    return
-                with worker_lock:
-                    worker_state["tts_ms"] += elapsed_ms
-                    worker_state["segments"] += 1
-                audio_queue.put(audio_data)
-
-        def playback_worker():
-            while True:
-                audio_data = audio_queue.get()
-                if audio_data is None:
-                    return
-                if audio_data is _TTS_ERROR:
-                    return
-                if not worker_state["speaking_started"]:
-                    worker_state["speaking_started"] = True
-                    eyes.set_state("speaking")
-                result = play_timed_fn(audio_data)
-                with worker_lock:
-                    worker_state["decode_ms"] += result.decode_ms
-                    worker_state["play_ms"] += result.play_ms
-                if not result.ok:
-                    with worker_lock:
-                        worker_state["play_error"] = "playback failed"
-                    return
-
-        tts_thread = threading.Thread(target=tts_worker, daemon=True)
-        play_thread = threading.Thread(target=playback_worker, daemon=True)
-        tts_thread.start()
-        play_thread.start()
-
-        splitter = audio.SentenceSplitter()
-        reply_parts = []
-        llm_start = time.perf_counter()
-        stream_error = None
-        try:
-            for delta in stream_fn(text, history):
-                if not delta:
-                    continue
-                reply_parts.append(delta)
-                for sentence in splitter.feed(delta):
-                    sentence_queue.put(sentence)
-            for sentence in splitter.flush():
-                sentence_queue.put(sentence)
-        except Exception as exc:
-            stream_error = exc
-            print("llm failed:", exc)
-        finally:
-            timings["llm_ms"] = (time.perf_counter() - llm_start) * 1000.0
-            sentence_queue.put(None)
-
-        reply = "".join(reply_parts)
-        if reply:
-            _log_transcript("yamper says:", reply)
-
-        tts_thread.join()
-        play_thread.join()
-
-        timings["tts_ms"] = worker_state["tts_ms"]
-        timings["decode_ms"] = worker_state["decode_ms"]
-        timings["play_ms"] = worker_state["play_ms"]
-        timings["segments"] = worker_state["segments"]
-
-        if not reply:
-            outcome = "llm_failed"
-            return _fail(eyes, led, "llm failed", history)
-        if stream_error is not None and not reply_parts:
-            outcome = "llm_failed"
-            return _fail(eyes, led, "llm failed", history)
-        if worker_state["tts_error"]:
-            outcome = "tts_failed"
-            return _fail(eyes, led, "tts failed", history)
-        if worker_state["play_error"]:
-            outcome = "playback_failed"
-            return _fail(eyes, led, "playback failed", history)
-
-        eyes.set_state("idle")
-        _set_led(led, False)
-        print("done, back to idle")
-        return history
-    finally:
-        timings["total_ms"] = (time.perf_counter() - total_start) * 1000.0
-        _emit_timing(timings, outcome)
-
-
-def _speak_notice(text, speaker=None):
-    audio_data = audio.text_to_speech(text)
-    if not audio_data:
-        return False
-    if speaker is not None:
-        return _timed_playback_fn(speaker)(audio_data).ok
-    return audio.play_audio_timed(audio_data).ok
-
-
-def handle_battery_check(watcher, eyes, now, *, speaker=None, shutdown_fn=None):
-    """Poll battery and apply low/critical handling; returns check status."""
-    status = watcher.check(now)
-    if status == "low":
-        battery.handle_battery_status(
-            "low",
-            eyes,
-            speak_fn=lambda text: _speak_notice(text, speaker=speaker),
-        )
-    elif status == "critical":
-        announced, watcher.critical_announced = watcher.critical_announced, True
-        status = battery.handle_battery_status(
-            "critical",
-            eyes,
-            speak_fn=None if announced else lambda text: _speak_notice(text, speaker=speaker),
-            shutdown_fn=shutdown_fn or power.shutdown_now,
-        )
-        if status == "shutdown_failed":
-            watcher.critical_handled = False  # try again at the next poll
-    return status
-
-
-def check_force_setup(button):
+def check_force_setup(button, net) -> bool:
+    """Hold the button during startup to open the setup hotspot."""
     if not button.is_pressed():
         return False
     print(
@@ -363,227 +66,426 @@ def check_force_setup(button):
     while button.is_pressed():
         if time.time() - start_hold >= config.WIFI_SETUP_FORCE_HOLD_SECONDS:
             print("force setup triggered!")
+            net.open_setup()
             return True
         time.sleep(0.1)
     return False
 
 
-def handle_wifi_setup(eyes, force_setup, is_running_func):
-    if is_running_func():
-        print("checking internet...")
-    internet_working = wifi.internet_ok()
-    if not internet_working:
-        # Distinct offline eyes state while setup is needed; internet_ok has
-        # explicit timeout + retry so startup cannot hang on the check.
-        eyes.set_state("wifi_error")
-
-    while is_running_func() and (force_setup or not internet_working):
-        if force_setup:
-            print("force setup requested.")
-        else:
-            print("no internet, entering setup mode...")
-
-        success = wifi_setup.run_setup_mode(eyes, is_running_func)
-        if success:
-            force_setup = False
-            print("setup complete, checking internet again...")
-            internet_working = wifi.internet_ok()
-            if not internet_working:
-                eyes.set_state("wifi_error")
-        elif is_running_func():
-            print("setup mode failed or aborted, retrying in a moment...")
-            time.sleep(2)
+def run_doctor(*, hardware: bool = False, as_json: bool = False) -> int:
+    report = diagnostics.run_checks(hardware=hardware)
+    print(json.dumps(report, indent=1) if as_json else diagnostics.format_report(report))
+    return 0 if report["ok"] else 1
 
 
-def show_resting_eyes(eyes, online):
-    """Between interactions, show idle eyes or the no-WiFi eyes when offline."""
-    resting = "idle" if online else "wifi_error"
-    if eyes.state != resting:
-        eyes.set_state(resting)
+def run_render_face(directory: str) -> int:
+    written = simulate.render_frames(directory)
+    sheet = simulate.write_eye_sheet(directory)
+    print(f"wrote {len(written)} eye frames and {sheet.name} to {directory}")
+    return 0
 
 
-def check_api_keys(eyes):
+def _parse_fixed_time(value: str | None) -> float | None:
+    if not value:
+        return None
     try:
-        config.validate_api_keys(config.load_config())
-    except config.ConfigError as exc:
-        print(f"ERROR: {exc}")
-        eyes.set_state("error")
-        time.sleep(5)
-        eyes.stop()
-        sys.exit(power.EXIT_CONFIG)
+        return float(value)
+    except ValueError:
+        pass
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise SystemExit(f"--fixed-time expects ISO time, got {value!r}") from exc
+    return moment.timestamp()
 
 
-def _install_signal_handlers(set_running_false):
-    import threading
-
-    if threading.current_thread() is not threading.main_thread():
-        return
-
-    def on_exit(signum, frame):
-        print(f"\ngot signal {signum}, stopping...")
-        set_running_false()
-
-    signal.signal(signal.SIGTERM, on_exit)
-    signal.signal(signal.SIGINT, on_exit)
-
-
-def _run_simulate(fake_audio=False, real_ai=False):
-    print("starting yamper in simulate mode...")
-    print(
-        "simulate: press Enter/Space to talk (hold to simulate long press), "
-        f"q or Ctrl+C to quit; AI is {'real (uses your API keys)' if real_ai else 'mocked'}"
+def _build_robot(
+    *,
+    clock: Clock,
+    fake_audio: bool,
+    ai,
+    portal_enabled: bool,
+    fixed_battery: simulate.SimBattery | None = None,
+    sim: bool = False,
+    captive: bool = False,
+    eyes: Eyes | None = None,
+) -> tuple[Robot, Portal | None]:
+    if eyes is None:
+        left, right = (FakeDisplay(), FakeDisplay()) if sim else (None, None)
+        eyes = Eyes(left, right) if sim else Eyes()
+        eyes.start()
+        eyes.set_state("boot")
+    if sim:
+        button, led, real_button = cast(ButtonInput, FakeButton()), cast(Led, FakeLed()), False
+    else:
+        button, led, real_button = open_button()
+    settings = Settings()
+    microphone = FakeMicrophone() if fake_audio else SoundDeviceMicrophone()
+    speaker = FakeSpeaker() if fake_audio else SoundDeviceSpeaker()
+    if sim:
+        wifi = simulate.SimWifi()
+        net = network.Network(wifi=wifi, clock=clock)
+        net.step()  # come online immediately in the simulator
+        battery = BatteryWatcher(
+            battery=fixed_battery or simulate.SimBattery(),
+            poll_seconds=1.0,
+        )
+    else:
+        net = network.Network(clock=clock)
+        battery = BatteryWatcher()
+    robot = Robot(
+        eyes=eyes,
+        button=button,
+        led=led,
+        microphone=microphone,
+        speaker=speaker,
+        ai=ai,
+        net=net,
+        battery=battery,
+        settings=settings,
+        clock=clock,
+        shutdown=power.shutdown_now,
+        reboot=power.reboot_now,
+        real_button=real_button,
     )
-    left, right = make_terminal_displays()
-    eyes = Eyes(left, right)
-    eyes.start()
-    eyes.set_state("boot")
-    if real_ai:
-        check_api_keys(eyes)
-    time.sleep(0.5)
-    eyes.set_state("idle")
+    portal: Portal | None = None
+    if portal_enabled and config.PORTAL_ENABLED:
+        try:
+            portal = Portal(robot, net, captive=captive)
+            portal.start()
+            robot.portal = portal
+        except OSError as exc:
+            print(f"portal could not start: {exc}")
+            portal = None
+    return robot, portal
 
-    button = KeyboardButton()
-    led = TerminalLed()
-    microphone = FakeMicrophone() if fake_audio else create_microphone("simulate")
-    speaker = FakeSpeaker() if fake_audio else create_speaker("simulate")
-    ai = None if real_ai else MockAI()
-    history = []
 
-    running = True
+def _print_reply(robot: Robot) -> str:
+    reply = robot.conversation.last_reply
+    if reply:
+        print(f"yamper: {reply}")
+    return reply
 
-    def stop():
-        nonlocal running
-        running = False
 
-    _install_signal_handlers(stop)
-    print("simulate ready.")
+def _handle_action(robot: Robot, action: str) -> bool:
+    if not action:
+        return False
+    print(f"[action] {action}")
+    robot.act(action)
+    return action in ("shutdown", "reboot")
 
+
+def _audio_turn(robot: Robot) -> None:
+    """Play a scripted audio fixture through the real conversation pipeline."""
+    from . import simulate as sim
+
+    audio = sim.fixture_audio(seconds=1.0)
+    button = cast(FakeButton, robot.button)
+    microphone = FakeMicrophone(audio)
+    first = {"done": False}
+
+    def on_chunk(number: int) -> None:
+        if number == 0 and not first["done"]:
+            first["done"] = True
+            button.release()
+        robot.tick()
+
+    microphone.on_chunk = on_chunk
+    robot.conversation.microphone = microphone
+    button.press()
+    button.wait_for_press(0)  # the main loop has seen this press
+    robot.on_press()
+    robot.conversation.microphone = FakeMicrophone()
+    _print_reply(robot)
+
+
+def _run_script(robot: Robot, path: str, clock: Clock) -> int:
     try:
-        while running and not button.closed:
-            if not button.wait_for_press(timeout=0.5):
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"could not read script: {exc}")
+        return 1
+    entries = data.get("turns", data) if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        print("script must be a JSON list of turns")
+        return 1
+    robot.eyes.set_state("idle")
+    robot.tick()  # greeting
+    for entry in entries:
+        if isinstance(entry, str):
+            entry = {"user": entry}
+        if not isinstance(entry, dict):
+            continue
+        if hasattr(robot.ai, "scripts"):
+            robot.ai.scripts = [dict(entry)]
+        if entry.get("audio"):
+            _audio_turn(robot)
+        else:
+            text = str(entry.get("user") or entry.get("text") or entry.get("say") or "")
+            if not text:
                 continue
-            res = process_audio_interaction(
-                eyes,
-                button,
-                history,
-                led=led,
-                microphone=microphone,
-                speaker=speaker,
-                ai=ai,
-            )
-            if res == "SHUTDOWN":
-                print(
-                    "long press detected: simulated shutdown requested "
-                    "(not powering off this computer)"
-                )
-                eyes.set_state("sleep")
-                time.sleep(0.5)
+            print(f"you: {text}")
+            action = robot.conversation.run_text(text)
+            robot.tick()
+            _print_reply(robot)
+            if _handle_action(robot, action):
                 break
-            history = res
-    except KeyboardInterrupt:
-        print("\nstopping...")
+        if isinstance(clock, VirtualClock):
+            clock.advance(0.1)
+    return 0
+
+
+def _run_simulate(
+    *,
+    fake_audio: bool = False,
+    real_ai: bool = False,
+    script: str | None = None,
+    fixed_time: str | None = None,
+    portal_enabled: bool = False,
+) -> int:
+    print("starting yamper in simulate mode...")
+    fixed = _parse_fixed_time(fixed_time)
+    clock: Clock = VirtualClock(start=fixed) if fixed is not None else Clock()
+    if real_ai:
+        try:
+            config.validate_api_keys(config.load_config())
+        except config.ConfigError as exc:
+            print(f"ERROR: {exc}")
+            return power.EXIT_CONFIG
+        ai: Any = CloudAI()
+    else:
+        ai = simulate.MockAI()
+    robot, portal = _build_robot(
+        clock=clock,
+        fake_audio=fake_audio,
+        ai=ai,
+        portal_enabled=portal_enabled,
+        sim=True,
+    )
+    try:
+        robot.voice.effect("boot")
+        if script:
+            return _run_script(robot, script, clock)
+        print(
+            "simulate: type a sentence and press Enter. "
+            f"AI is {'real (uses your API keys)' if real_ai else 'mocked'}."
+        )
+        print("Type :help for simulator commands.")
+        _install_signal_handlers(robot.stop)
+        robot.eyes.set_state("idle")
+        robot.tick()
+        last_greeting = robot.conversation.last_reply
+        if last_greeting:
+            print(f"yamper: {last_greeting}")
+        interactive = sys.stdin.isatty()
+        while robot.running:
+            try:
+                line = input("you> " if interactive else "")
+            except EOFError:
+                break
+            except KeyboardInterrupt:
+                print()
+                break
+            text = line.strip()
+            if not text:
+                continue
+            if text in (":quit", ":exit", "q"):
+                break
+            if text == ":help":
+                print(SIMULATE_HELP)
+                continue
+            if text == ":state":
+                print(
+                    json.dumps(
+                        {
+                            "eyes": robot.eyes.state,
+                            "battery": robot.battery(),
+                            "online": robot.online(),
+                            "mood": robot.mood.label,
+                            "asleep": robot.asleep,
+                            "settings": robot.settings.as_dict(),
+                            "portal": portal.address() if portal else None,
+                        },
+                        indent=1,
+                    )
+                )
+                continue
+            if text.startswith(":render"):
+                directory = text.removeprefix(":render").strip() or "eyes"
+                run_render_face(directory)
+                continue
+            if text == ":sleep":
+                robot.sleep()
+                continue
+            if text == ":wake":
+                robot.wake()
+                continue
+            if text.startswith(":audio"):
+                _audio_turn(robot)
+                robot.tick()
+                continue
+            if text.startswith(":"):
+                print("unknown command, type :help")
+                continue
+            action = robot.conversation.run_text(text)
+            robot.tick()
+            _print_reply(robot)
+            if _handle_action(robot, action):
+                break
+        return 0
     finally:
-        cleanup(eyes, button, led)
+        if portal is not None:
+            portal.stop()
+        robot.close()
 
 
-def run_robot(simulate=False, fake_audio=False, real_ai=False):
-    if simulate:
-        _run_simulate(fake_audio=fake_audio, real_ai=real_ai)
-        return
+def run_robot(
+    simulate_mode: bool = False,
+    fake_audio: bool = False,
+    real_ai: bool = False,
+    *,
+    script: str | None = None,
+    fixed_time: str | None = None,
+    portal_enabled: bool | None = None,
+) -> int:
+    if simulate_mode:
+        return _run_simulate(
+            fake_audio=fake_audio,
+            real_ai=real_ai,
+            script=script,
+            fixed_time=fixed_time,
+            portal_enabled=bool(portal_enabled) if portal_enabled is not None else False,
+        )
 
-    print("starting yamper...")
+    boot = BootTimer()
+    cleaned = resources.clean_temporary_files()
+    if cleaned:
+        print(f"cleaned {cleaned} old temporary file(s)")
+    print(f"starting yamper {__version__}...")
 
     eyes = Eyes()
     eyes.start()
     eyes.set_state("boot")
-    time.sleep(1.5)
+    boot.mark("eyes")
 
-    if not audio.has_sd and sys.platform != "darwin":
-        print("WARNING: sounddevice not found! Audio will not work.")
+    try:
+        config.validate_api_keys(config.load_config())
+    except config.ConfigError as exc:
+        print(f"WARNING: {exc}")  # the eyes ask for a key, the settings page accepts one
 
-    button_facade = Button()
-    button = button_facade.input
-    led = button_facade.led
-    history = []
+    clock = Clock()
+    robot, portal = _build_robot(
+        clock=clock,
+        fake_audio=False,
+        ai=CloudAI(),
+        portal_enabled=True,
+        captive=True,
+        eyes=eyes,
+    )
+    boot.mark("robot")
+    robot.net.start()
+    boot.mark("network")
+    boot.mark("ready")
+    robot.light.set("off")
+    print(f"yamper {__version__} is ready.")
+    if portal is not None:
+        print(f"settings page: {portal.address()} (code {portal.pin})")
+    boot.report()
 
-    running = True
-
-    def stop():
-        nonlocal running
-        running = False
-
+    stop = lambda: robot.stop()  # noqa: E731
     _install_signal_handlers(stop)
-
-    force_setup = check_force_setup(button)
-    handle_wifi_setup(eyes, force_setup, lambda: running)
-
-    if not running:
-        cleanup(eyes, button, led)
-        return
-
-    check_api_keys(eyes)
-
-    print("wifi ok! yamper is ready.")
-    eyes.set_state("idle")
-    _set_led(led, False)
-    battery_watcher = battery.BatteryWatcher()
-    connectivity = wifi.ConnectivityMonitor()
-    connectivity.start()
-
-    while running:
-        show_resting_eyes(eyes, connectivity.online)
-        if (
-            handle_battery_check(
-                battery_watcher, eyes, time.monotonic(), shutdown_fn=power.shutdown_now
-            )
-            == "critical"
-        ):
-            running = False
-            break
-        if not button.wait_for_press(timeout=1.0):
-            continue
-
-        res = process_audio_interaction(eyes, button, history, led=led)
-        if res == "SHUTDOWN":
-            print("long press detected! initiating shutdown...")
-            eyes.set_state("sleep")
-            time.sleep(1.0)
-            if power.shutdown_now():
-                running = False
-                break
-            _fail(eyes, led, "shutdown not permitted, still running", history)
-            continue
-        history = res
-
-    connectivity.stop()
-    cleanup(eyes, button, led)
+    try:
+        robot.voice.effect("boot")
+        check_force_setup(robot.button, robot.net)
+        code = robot.run()
+    finally:
+        if portal is not None:
+            portal.stop()
+        robot.net.stop()
+        if robot.running:
+            robot.close()
+    return code
 
 
-def main(argv=None):
+def main(argv=None) -> int:
     init_sentry()
     parser = argparse.ArgumentParser(prog="python -m yamper")
+    parser.add_argument("--version", action="version", version=f"yamper {__version__}")
     parser.add_argument(
         "--simulate",
         action="store_true",
-        help="run on a laptop with keyboard button, laptop audio and terminal eyes",
+        help="run on a laptop with fake hardware and typed chat (no Pi needed)",
     )
     parser.add_argument(
         "--fake-audio",
         action="store_true",
-        help="with --simulate: use fake microphone/speaker instead of laptop audio",
+        help="with --simulate: use a fake microphone and speaker (silent)",
     )
     parser.add_argument(
         "--real-ai",
         action="store_true",
         help="with --simulate: call the configured AI providers (for latency measurements)",
     )
+    parser.add_argument(
+        "--script",
+        help="with --simulate: run a JSON file of scripted turns instead of reading stdin",
+    )
+    parser.add_argument(
+        "--fixed-time",
+        help="with --simulate: start the simulated clock at an ISO time or unix timestamp",
+    )
+    parser.add_argument(
+        "--portal",
+        action="store_true",
+        help="with --simulate: also start the settings page",
+    )
+    parser.add_argument(
+        "--render-face",
+        metavar="DIR",
+        help="render Yamper's eye states as PNG files and exit",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="run self-checks (dependencies, config, audio tools, resources) and exit",
+    )
+    parser.add_argument("--json", action="store_true", help="with --doctor: print JSON")
+    parser.add_argument(
+        "--hardware",
+        action="store_true",
+        help="with --doctor: also check OLEDs, button, audio devices, battery and shutdown",
+    )
     args = parser.parse_args(argv)
+
+    if args.render_face:
+        return run_render_face(args.render_face)
+    if args.doctor:
+        return run_doctor(hardware=args.hardware, as_json=args.json)
     if args.fake_audio and not args.simulate:
         parser.error("--fake-audio requires --simulate")
     if args.real_ai and not args.simulate:
         parser.error("--real-ai requires --simulate")
-    run_robot(simulate=args.simulate, fake_audio=args.fake_audio, real_ai=args.real_ai)
+    if args.script and not args.simulate:
+        parser.error("--script requires --simulate")
+    if args.fixed_time and not args.simulate:
+        parser.error("--fixed-time requires --simulate")
+    if args.portal and not args.simulate:
+        parser.error("--portal requires --simulate")
+    if (args.json or args.hardware) and not args.doctor:
+        parser.error("--json and --hardware require --doctor")
+
+    code = run_robot(
+        simulate_mode=args.simulate,
+        fake_audio=args.fake_audio,
+        real_ai=args.real_ai,
+        script=args.script,
+        fixed_time=args.fixed_time,
+        portal_enabled=args.portal if args.simulate else None,
+    )
+    if code == service.RESTART_EXIT_CODE and not service.under_systemd():
+        code = service.restart_self()
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
