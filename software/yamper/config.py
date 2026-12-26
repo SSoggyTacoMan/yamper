@@ -38,6 +38,12 @@ DEFAULT_CHAT_MODELS = {
     "hackclub": "qwen/qwen-2.5-72b-instruct",
     "mock": "mock",
 }
+# What the owner can choose on the website. The names and prices there are the same.
+BRAINS = {
+    "everyday": "anthropic/claude-haiku-5.5",
+    "smart": "anthropic/claude-sonnet-5.6",
+    "free": "openrouter/free",
+}
 DEFAULT_STT_MODELS = {
     "openai": "gpt-transcribe",
     "openrouter": "openai/whisper-large-v3-turbo",
@@ -91,7 +97,10 @@ class Config:
     tts_provider: str = "free"
 
     stt_model: str = ""
-    chat_model: str = "openrouter/free"
+    chat_model: str = ""  # empty: the chosen brain, or the default of the provider
+    brain: str = "free"  # logging in on the website chooses "everyday"
+    monthly_limit: float = 5.0
+    openrouter_url: str = "https://openrouter.ai"
     tts_model: str = ""
     tts_voice: str = ""
     tts_pcm_rate: int = 24000
@@ -152,8 +161,8 @@ class Config:
     wifi_setup_timeout: float = 300.0
     wifi_setup_after: float = 300.0
 
-    portal_enabled: bool = True
     portal_port: int = 8080
+    site_url: str = "https://yamper.ssoggy.com"
 
     update_remote: str = "origin"
 
@@ -174,7 +183,7 @@ class Config:
     debug_log_transcripts: bool = False
 
 
-# What the owner may choose on the settings page. Stored in the state directory, because
+# What the login on the website changes. Stored in the state directory, because
 # the .env file belongs to the person with SSH access and is never rewritten.
 SERVICE_NAMES = (
     "LLM_PROVIDER",
@@ -198,7 +207,7 @@ def service_choices() -> dict[str, str]:
 
 
 def environment() -> dict[str, str]:
-    """The environment, with the choices from the settings page on top."""
+    """The environment, with the login from the website on top."""
     return {**os.environ, **service_choices()}
 
 
@@ -215,14 +224,27 @@ def save_services(changes: Mapping[str, str]) -> None:
     if {"LLM_PROVIDER"} & set(changes) and "CHAT_MODEL" not in changes:
         chosen.pop("CHAT_MODEL", None)  # a model name only fits the provider it was made for
         if os.environ.get("CHAT_MODEL") and chosen.get("LLM_PROVIDER"):
-            chosen["CHAT_MODEL"] = DEFAULT_CHAT_MODELS.get(chosen["LLM_PROVIDER"], "")
+            chosen["CHAT_MODEL"] = (
+                BRAINS["everyday"]
+                if chosen["LLM_PROVIDER"] == "openrouter"
+                else DEFAULT_CHAT_MODELS.get(chosen["LLM_PROVIDER"], "")
+            )
     load_config({**os.environ, **chosen})
     if not _services_file().save(dict(chosen)):
         raise ConfigError("Could not save. Is the memory card full?")
+    reload()
 
 
 def reset_services() -> None:
     _services_file().delete()
+    reload()
+
+
+def reload() -> None:
+    """Use changed services at once, without a restart."""
+    global _CONFIG
+    _CONFIG = load_config()
+    globals().update({field.name.upper(): getattr(_CONFIG, field.name) for field in fields(Config)})
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -316,6 +338,13 @@ def _key(env: Mapping[str, str], name: str) -> str:
     return "".join(_get(env, name, "").strip("\"'").split())
 
 
+def site_on_eyes(site: str = "") -> tuple[str, str]:
+    """The address of the website in two parts, one for each eye."""
+    name = (site or SITE_URL).split("://", 1)[-1]  # type: ignore[name-defined]  # noqa: F821
+    first, dot, rest = name.partition(".")
+    return first + dot, rest
+
+
 def load_config(env: Mapping[str, str] | None = None) -> Config:
     """Parse and validate configuration from a mapping (defaults to os.environ)."""
     values: Mapping[str, str] = environment() if env is None else env
@@ -373,7 +402,14 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         stt_provider=stt_provider,
         tts_provider=tts_provider,
         stt_model=_model(values, "STT_MODEL", _model(values, "WHISPER_MODEL", "")),
-        chat_model=_model(values, "CHAT_MODEL", DEFAULT_CHAT_MODELS[llm_provider]),
+        chat_model=_model(
+            values,
+            "CHAT_MODEL",
+            "" if llm_provider == "openrouter" else DEFAULT_CHAT_MODELS[llm_provider],
+        ),
+        brain=_provider(values, "BRAIN", "free", frozenset(BRAINS)),
+        monthly_limit=_parse_float(values, "MONTHLY_LIMIT", 5.0, minimum=1.0),
+        openrouter_url=_get(values, "OPENROUTER_URL", "https://openrouter.ai").rstrip("/"),
         tts_model=_model(values, "TTS_MODEL", ""),
         tts_voice=_get(values, "TTS_VOICE", ""),
         tts_pcm_rate=_parse_int(values, "TTS_PCM_RATE", 24000, minimum=8000, maximum=48000),
@@ -397,8 +433,8 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         idle_shutdown_minutes=_parse_float(values, "IDLE_SHUTDOWN_MINUTES", 0.0, minimum=0.0),
         speech_wait_seconds=_parse_float(values, "SPEECH_WAIT_SECONDS", 6.0, minimum=1.0),
         wifi_setup_after=_parse_float(values, "WIFI_SETUP_AFTER", 300.0, minimum=10.0),
-        portal_enabled=_parse_bool(values, "PORTAL_ENABLED", True),
         portal_port=portal_port,
+        site_url=_get(values, "YAMPER_SITE", "https://yamper.ssoggy.com").rstrip("/"),
         update_remote=_get(values, "UPDATE_REMOTE", "origin") or "origin",
         max_history_turns=_parse_int(values, "MAX_HISTORY", 10, minimum=0),
         max_history_chars=_parse_int(values, "MAX_HISTORY_CHARS", 4000, minimum=1),
@@ -486,7 +522,7 @@ load_dotenv(ENV_FILE, override=False)
 try:
     _CONFIG = load_config()
 except ConfigError:
-    # A choice from the settings page must never keep Yamper from starting.
+    # A stored choice must never keep Yamper from starting.
     _CONFIG = load_config(os.environ)
 
 # Every field is also available as an upper-case constant, e.g. config.LLM_TIMEOUT.

@@ -26,8 +26,9 @@ from yamper.hardware import (
 from yamper.light import Light
 
 SAMPLE = {
-    "wifi_setup": {"ssid": "Yamper Setup", "address": "http://192.168.4.1:8080", "pin": "123456"},
-    "portal": {"address": "http://192.168.1.5:8080", "pin": "123456"},
+    "wifi_setup": {"ssid": "Yamper Setup"},
+    "words": {"left": "K7", "right": "M4"},
+    "menu": {"left": "Wake word", "right": "Hey Yamper"},
     "battery": {"percent": 64, "charging": False},
     "charging": {"percent": 64},
     "low_battery": {"percent": 12},

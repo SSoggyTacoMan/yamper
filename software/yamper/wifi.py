@@ -8,6 +8,7 @@ from __future__ import annotations
 import socket
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import config
 
@@ -62,6 +63,22 @@ def saved_networks() -> set[str]:
         return set()
     lines = (line.partition(":") for line in output.splitlines())
     return {name for kind, _, name in lines if kind == "802-11-wireless"}
+
+
+def forget() -> None:
+    """Delete every saved network, with its password."""
+    for name in saved_networks():
+        _delete(name)
+
+
+def bars(path: Path = Path("/proc/net/wireless")) -> int:
+    """Signal from 0 to 3. The kernel keeps this file; reading it starts no scan."""
+    try:
+        line = next(line for line in path.read_text().splitlines() if INTERFACE in line)
+        level = float(line.split()[3])  # dBm
+    except (OSError, StopIteration, IndexError, ValueError):
+        return 3
+    return 3 if level > -60 else 2 if level > -70 else 1
 
 
 def scan() -> list[AccessPoint]:

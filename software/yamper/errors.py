@@ -15,20 +15,22 @@ UNAVAILABLE = "unavailable"
 BAD_REQUEST = "bad_request"
 NO_SPEECH = "no_speech"
 EMPTY = "empty"
+LIMIT = "limit"
 
 SPOKEN = {
     OFFLINE: "I can't reach the internet right now.",
-    NO_KEY: "I need an API key before I can chat. You can add it on my settings page.",
-    AUTH: "My API key was refused. Please check it on my settings page.",
+    NO_KEY: "I need a brain before I can chat. You can connect one on my website.",
+    AUTH: "I can't log in to my brain any more. Please connect it again on my website.",
     RATE_LIMIT: "I've been talking too much. Let's try again in a minute.",
     TIMEOUT: "That took too long. Please try again.",
     UNAVAILABLE: "My brain is taking a break. Please try again soon.",
-    BAD_REQUEST: "Something in my settings is wrong. Please check my settings page.",
+    BAD_REQUEST: "Something in my settings is wrong. Please choose another brain on my website.",
     NO_SPEECH: "I didn't hear anything.",
     EMPTY: "I lost my words. Please ask me again.",
+    LIMIT: "I used up my chatting money for this month. Timers and alarms still work.",
 }
 
-EYES = {OFFLINE: "wifi_error", NO_KEY: "setup_needed", AUTH: "setup_needed", NO_SPEECH: "confused"}
+EYES = {OFFLINE: "wifi_error", NO_KEY: "setup_needed", AUTH: "setup_needed"}
 
 # A second try only helps when the cause is likely gone a moment later. Repeating a
 # timeout doubles a wait that was already too long, and repeating the rest cannot work.

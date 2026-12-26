@@ -1,4 +1,4 @@
-"""The robot itself: one loop that brings the button, battery, timers, sleep and eyes together.
+"""The robot itself: one loop for the button, dial, battery, timers, sleep and eyes.
 
 ``tick`` does everything that has to happen regularly and never waits long. ``run``
 calls it between looking at the button. All hardware comes in through the
@@ -14,12 +14,14 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
 
-from . import config, errors, network, persona, resources, update, wake
+from . import config, errors, menu, network, persona, resources, update, wake
+from .apps import Apps
 from .battery import CRITICAL_BATTERY_LINE, LOW_BATTERY_LINE, BatteryWatcher
 from .clock import Clock
 from .conversation import CALLED, MIC_LINE, PRESS, Conversation
+from .dial import VOLUME_STEP, Dial
 from .eyes import DIM, OFF, ON, Eyes
-from .hardware import ButtonInput, Led, Microphone, Speaker
+from .hardware import ButtonInput, DialInput, FakeDial, Led, Microphone, Speaker
 from .light import WAITING, Light
 from .memory import Memory
 from .mood import GRUMPY, SLEEPY, Mood
@@ -37,6 +39,19 @@ IDLE_WARNING_SECONDS = 30.0
 PREPARE_AFTER_SECONDS = 20.0
 GREETING_WAIT_SECONDS = 15.0
 RECENTLY_SEEN_SECONDS = 900.0
+# How Yamper feels about a change; turning something off leaves it neutral.
+REACTIONS = {
+    "robot_name": "proud",
+    "playful": "excited",
+    "moods": "love",
+    "learn_from_chat": "curious",
+    "brain": "happy",
+    "case_color": "proud",
+    "dial_color": "proud",
+}
+LEVEL_SECONDS = 1.3  # how long the eyes show a new volume
+UPDATE_HOURS = (3, 5)  # at night, when nobody needs Yamper
+UPDATE_IDLE_SECONDS = 1800.0
 IDLE_LINE = "I'm going to turn off soon. Press my button to keep me awake."
 SHUTDOWN_FAILED_LINE = "I'm not allowed to turn myself off. Please check my setup."
 OFFLINE_LINES = (
@@ -47,6 +62,7 @@ OFFLINE_LINES = (
     IDLE_LINE,
     MIC_LINE,
     "Time's up!",
+    *menu.LINES,
 )
 
 # What the eyes show between conversations: (every so many seconds, for so long).
@@ -54,7 +70,6 @@ OFFLINE_LINES = (
 REMINDERS = {
     "wifi_error": (16.0, 4.0),
     "setup_needed": (20.0, 4.0),
-    "portal": (20.0, 8.0),
     "low_battery": (30.0, 3.0),
     "charging": (60.0, 3.0),
     "timer": (30.0, 3.0),
@@ -80,6 +95,8 @@ class Robot:
         watchdog: Watchdog | None = None,
         rng: Any = None,
         ears: wake.Ears | None = None,
+        dial: DialInput | None = None,
+        updater: update.UpdateManager | None = None,
     ):
         self.clock = clock or Clock()
         self.settings = settings or Settings()
@@ -95,6 +112,9 @@ class Robot:
         self.mood = Mood(clock=self.clock)
         self.timers = Timers(clock=self.clock)
         self.stats = Stats(clock=self.clock)
+        self.apps = Apps()
+        self.dial = Dial(dial or FakeDial(), self.clock)
+        self.updater = updater
         self.watchdog = watchdog or Watchdog()
         self.skills = Skills(
             settings=self.settings,
@@ -118,10 +138,12 @@ class Robot:
             settings=self.settings,
             stats=self.stats,
             clock=self.clock,
-            on_tick=self.watchdog.alive,
+            on_tick=self._pulse,
+            apps=self.apps,
         )
         self.ears = ears or wake.Ears(microphone)
-        self.portal: Any = None  # set by main when the settings page runs
+        self.portal: Any = None  # the WiFi page, set by main; only open during WiFi setup
+        self.link: Any = None  # the connection with the website, set by main
         self.running = True
         self.asleep = False
         self.exit_code = 0
@@ -137,12 +159,21 @@ class Robot:
         self._greeted = False
         self._pressed = False
         self._confirmed = False
+        self._quiet = False
+        self._hush = threading.Event()
+        self.finding = False
+        self._undone = bool(update.undone_update())
         self._hot = False
+        self._busy = False  # in a conversation, an alarm or a menu: the eyes are taken
+        self._menu_wanted = False
+        self._updated_on = ""
         self._started = self.clock.monotonic()
         self.settings.on_change(self._setting_changed)
         eyes.set_brightness(self.settings.brightness)
+        ai.brain = lambda: self.settings.brain
+        ai.limit = lambda: self.settings.monthly_limit
 
-    # --- What the skills and the portal may ask (DeviceInfo) ---
+    # --- What the skills and the website may ask (DeviceInfo) ---
 
     def battery(self) -> tuple[float, bool] | None:
         reading = self.battery_watcher.reading
@@ -154,11 +185,20 @@ class Robot:
     def online(self) -> bool:
         return self.net.online
 
-    def portal_address(self) -> str | None:
-        return self.portal.address() if self.portal else None
+    def has_home(self) -> bool:
+        return bool(self.link and self.link.paired)
 
-    def portal_pin(self) -> str:
-        return self.portal.pin if self.portal else ""
+    def ask_for_pairing(self) -> None:
+        if self.link:
+            self.link.ask_for_code()
+
+    def status_line(self) -> str:
+        reading = self.battery()
+        parts = [f"My battery is at {reading[0]:.0f} percent."] if reading else []
+        parts.append("I'm online." if self.online() else "I have no internet.")
+        if not self.ai.has_chat_key():
+            parts.append("I have no brain yet.")
+        return " ".join(parts)
 
     @property
     def charging(self) -> bool:
@@ -196,8 +236,55 @@ class Robot:
             self.voice.drop_memory()
         elif name == "wake_word":
             self.ears.retry()
-        elif name == "volume" and not self.settings.muted:
-            self.voice.effect("volume")
+        elif name in REACTIONS:
+            self.react(REACTIONS[name] if value else "neutral", 1.6)
+        if name in ("volume", "muted"):
+            self._show_volume()
+            if not self.settings.muted:
+                self.voice.chirp("volume")
+
+    def _show_volume(self) -> None:
+        if self._busy:
+            return
+        if self.settings.muted:
+            self.show("muted", LEVEL_SECONDS)
+        else:
+            self.show("level", LEVEL_SECONDS, percent=self.settings.volume)
+
+    # --- The dial ---
+
+    def _read_dial(self) -> None:
+        """Turning is volume and pressing is mute, also in the middle of a conversation."""
+        moved = self.dial.read()
+        if not moved:
+            return
+        self.wake(quiet=True)
+        if moved.held:
+            self._menu_wanted = not self._busy
+        if moved.tapped:
+            self.settings.set("muted", not self.settings.muted)
+        if moved.clicks:
+            volume = min(max(self.settings.volume + moved.clicks * VOLUME_STEP, 0), 100)
+            self.settings.update({"volume": volume, "muted": False})
+
+    def open_menu(self) -> None:
+        self._menu_wanted = False
+        self._busy = True
+        self.ears.close()
+        self.touch()
+        try:
+            action = menu.Menu(self).run()
+        finally:
+            self._busy = False
+        self.touch()
+        self.voice.release()
+        self._screen_until = self.clock.monotonic()
+        self.act(action)
+
+    def _pulse(self) -> None:
+        """Everything that must go on while the main loop waits for something slow."""
+        self.watchdog.alive()
+        self._read_dial()
 
     # --- The loop ---
 
@@ -207,12 +294,23 @@ class Robot:
             self.tick()
             self._open_ears()
             pressed, self._pressed = self._pressed, False
-            if self.running and (pressed or self.button.wait_for_press(LOOP_SECONDS)):
+            if self.running and (pressed or self._wait_for_press()):
                 self.on_press()
+            elif self.running and self._menu_wanted:
+                self.open_menu()
             elif self.running and self.ears.called():
                 self.on_call()
         self.close()
         return self.exit_code
+
+    def _wait_for_press(self) -> bool:
+        """Wait a moment for the button, but answer the dial and the website at once."""
+        until = time.monotonic() + LOOP_SECONDS
+        while time.monotonic() < until and self._jobs.empty() and not self._menu_wanted:
+            if self.button.wait_for_press(0.02):
+                return True
+            self._read_dial()
+        return False
 
     def stop(self) -> None:
         self.running = False
@@ -228,6 +326,7 @@ class Robot:
         self.eyes.stop()
         self.light.close()
         self.button.cleanup()
+        self.dial.cleanup()
 
     def save(self) -> None:
         self.mood.save()
@@ -235,7 +334,7 @@ class Robot:
 
     def tick(self) -> None:
         now = self.clock.monotonic()
-        self.watchdog.alive()
+        self._pulse()
         self._run_jobs()
         self._check_battery(now)
         for timer in self.timers.tick():
@@ -244,6 +343,7 @@ class Robot:
         self._greet(now)
         self._feel(now)
         self._check_idle(now)
+        self._check_update(now)
         self._rest(now)
         self.stats.tick()
         if not self._confirmed and now - self._started >= update.HEALTHY_SECONDS:
@@ -288,7 +388,8 @@ class Robot:
         ``work`` gets an event that is set in that case.
         """
         self.ears.close()
-        cancel, done = threading.Event(), threading.Event()
+        self._hush = cancel = threading.Event()
+        done = threading.Event()
 
         def run() -> None:
             try:
@@ -300,21 +401,25 @@ class Robot:
 
         threading.Thread(target=run, daemon=True).start()
         while not done.wait(0.02):
-            self.watchdog.alive()
+            self._pulse()
             if self.button.wait_for_press(0):
                 cancel.set()
                 return True
         return False
 
-    def _speak(self, text: str, *, common: bool = True) -> bool:
+    def speak(self, text: str, *, common: bool = True, quick: bool = False) -> bool:
         """Say one of Yamper's own lines. A press stops it and starts a conversation."""
         result = [True]
 
         def work(cancel: threading.Event) -> None:
-            result[0] = self.voice.say(text, common=common, cancel=cancel)
+            result[0] = self.voice.say(text, common=common, quick=quick, cancel=cancel)
 
-        if self._patiently(work):
-            self._pressed = True
+        busy, self._busy = self._busy, True
+        try:
+            if self._patiently(work):
+                self._pressed = True
+        finally:
+            self._busy = busy
         return result[0]
 
     def say(self, text: str, emotion: str = "happy", *, common: bool = True) -> bool:
@@ -322,7 +427,7 @@ class Robot:
         self.eyes.set_state("speaking")
         self.skills.last_reply = text
         self.conversation.last_reply = text
-        return self._speak(text, common=common)
+        return self.speak(text, common=common)
 
     # --- The button ---
 
@@ -344,8 +449,13 @@ class Robot:
     def _talk(self, trigger: str) -> None:
         self.ears.close()  # there is only one microphone
         self.touch()
-        action = self.conversation.run(trigger)
+        self._busy = True
+        try:
+            action = self.conversation.run(trigger)
+        finally:
+            self._busy = False
         self.touch()
+        self.check_usage()
         self.voice.release()
         self._screen_until = self.clock.monotonic() + self.conversation.linger
         self.act(action)
@@ -381,7 +491,7 @@ class Robot:
         self.stats.note_error("shutdown", "refused")
         self.show("error", 3.0)
         self.voice.effect("error")
-        self._speak(SHUTDOWN_FAILED_LINE)
+        self.speak(SHUTDOWN_FAILED_LINE)
         return False
 
     def restart(self) -> None:
@@ -403,7 +513,85 @@ class Robot:
         self.timers.cancel(everything=True)
         self.stats.reset()
         self.settings.reset()
-        config.reset_services()
+        self.ai.account.forget()
+
+    def give_away(self) -> None:
+        """Become a new Yamper: nothing of this home stays, not even its WiFi."""
+        self.eyes.set_emotion("sad")
+        self.eyes.set_state("speaking")
+        self.factory_reset()
+        self.apps.connect(())
+        self.net.forget()
+
+    # --- Money and updates ---
+
+    def check_usage(self) -> None:
+        """Ask OpenRouter in the background what this month has cost."""
+        threading.Thread(target=self.ai.account.refresh, name="usage", daemon=True).start()
+
+    @property
+    def updating(self) -> bool:
+        return bool(self.updater and self.updater.updating)
+
+    def _check_update(self, now: float) -> None:
+        """Once a night, while charging and when nobody has talked for a while."""
+        moment = self.skills.now()
+        today = f"{moment:%Y-%m-%d}"
+        if (
+            self.updater is None
+            or self._updated_on == today
+            or not UPDATE_HOURS[0] <= moment.hour < UPDATE_HOURS[1]
+            or not self.charging
+            or not self.net.online
+            or now - self._active_at < UPDATE_IDLE_SECONDS
+        ):
+            return
+        self._updated_on = today
+        self.updater.install_and_restart(lambda: self.submit(self.restart))
+
+    def update_state(self) -> str:
+        if self.updater is None:
+            return "ok"
+        state = self.updater.state
+        return "undone" if state == "ok" and self._undone else state
+
+    # --- What people do with it on the website ---
+
+    def announce(self, text: str) -> None:
+        """Say something for someone else. Not kept, because it is not Yamper's own line."""
+        self.wake(quiet=True)
+        self.say(text, common=False)
+        self.voice.release()
+
+    def welcome(self) -> None:
+        """Yamper has a home."""
+        self.show("speaking", 2.5)
+        self.eyes.set_emotion("excited")
+        self.voice.effect("success")
+
+    def pet(self) -> None:
+        if self.asleep:
+            self.wake()
+            return
+        self.react("surprised", 0.7)
+        self.voice.chirp("bark" if self.settings.playful else "listen")
+        self.clock.sleep(0.7)
+        self.react("love", 1.6)
+
+    def react(self, emotion: str, seconds: float) -> None:
+        """Show a feeling for a moment, unless the eyes have something better to do."""
+        if self._busy or self.asleep:
+            return
+        self.eyes.set_emotion(emotion)
+        self.show("speaking", seconds)
+
+    def find(self) -> None:
+        """Make noise until someone presses the button."""
+        self.finding = True
+        try:
+            self._make_noise("alarm", "timer", lambda: self.eyes.set_state("speaking"))
+        finally:
+            self.finding = False
 
     # --- Battery ---
 
@@ -428,14 +616,14 @@ class Robot:
             self.wake(quiet=True)
             self.show("low_battery", 4.0, percent=reading.percent)
             self.voice.effect("low_battery")
-            self._speak(LOW_BATTERY_LINE)
+            self.speak(LOW_BATTERY_LINE)
         elif status == "critical":
             announced = self.battery_watcher.critical_announced
             self.battery_watcher.critical_announced = True
             self.eyes.set_power(ON)
             self.eyes.set_state("low_battery", percent=reading.percent)
             if not announced:
-                self._speak(CRITICAL_BATTERY_LINE)
+                self.speak(CRITICAL_BATTERY_LINE)
             if not self.power_off():
                 self.battery_watcher.critical_handled = False  # try again at the next poll
 
@@ -443,34 +631,57 @@ class Robot:
 
     def _ring(self, timer: Timer) -> None:
         """Ring until someone presses the button, for at most a minute."""
-        self.wake(quiet=True)
         line = f"Reminder: {timer.label}." if timer.label else "Time's up!"
         if timer.label and timer.kind != REMINDER:
             line = f"Time's up for {timer.label}!"
-        self.ears.close()
-        self.light.set("alarm")
-        self.eyes.set_state("alarm", label=timer.label)
-        until = self.clock.monotonic() + RING_SECONDS
+
+        def show() -> None:
+            self.eyes.set_state("alarm", label=timer.label)
 
         def announce(cancel: threading.Event) -> None:
             self.voice.effect("timer", cancel)
             self.voice.say(line, common=not timer.label, cancel=cancel)
 
+        if not self._make_noise("alarm", "timer", show, announce):
+            self.stats.count("missed_timers")
+
+    def _make_noise(
+        self,
+        light: str,
+        sound: str,
+        show: Callable[[], None],
+        first: Callable[[threading.Event], None] | None = None,
+    ) -> bool:
+        """Go on until the button, the website or a minute ends it. True when answered."""
+        self.wake(quiet=True)
+        self.ears.close()
+        self.light.set(light)
+        self.eyes.set_emotion("excited")
+        show()
+        self._busy, self._quiet = True, False
+        until = self.clock.monotonic() + RING_SECONDS
+
         def ring(cancel: threading.Event) -> None:
-            self.voice.effect("timer", cancel)
+            self.voice.effect(sound, cancel)
             cancel.wait(0.6)
 
-        answered = self._patiently(announce)
+        answered = self._patiently(first) if first else False
         while self.running and not answered and self.clock.monotonic() < until:
-            answered = self._patiently(ring)
+            answered = self._patiently(ring) or self._quiet
             self.clock.sleep(0.05)
+        self._busy = False
         self.light.set("off")
         self.touch()
         self.show("idle", 0.0)
         if answered:
             self.voice.effect("success")
-        else:
-            self.stats.count("missed_timers")
+        return answered
+
+    def hush(self) -> None:
+        """Stop the noise or the sentence of this moment. May be called from any thread."""
+        self._quiet = True
+        self._hush.set()
+        self.conversation.hush()
 
     # --- Network ---
 
@@ -484,9 +695,14 @@ class Robot:
             prepare = threading.Timer(PREPARE_AFTER_SECONDS, self.voice.prepare, [OFFLINE_LINES])
             prepare.daemon = True
             prepare.start()
+            self.check_usage()
         self._was_online = online
         if self.net.state == network.SETUP:
             self.touch()
+            if self.portal:
+                self.portal.start()
+        elif self.portal:
+            self.portal.stop()
 
     def _greet(self, now: float) -> None:
         """Say hello once after starting, as soon as there is a voice to do it with."""
@@ -598,13 +814,15 @@ class Robot:
             self.light.set("charging" if self.charging else "off")
 
     def _resting_state(self, now: float) -> tuple[str, dict[str, Any]]:
+        if self.updating:
+            return "updating", {}
         if self.net.state == network.SETUP:
             return "wifi_setup", {
                 "ssid": config.WIFI_SETUP_AP_SSID,
                 "password": config.WIFI_SETUP_AP_PASSWORD,
-                "address": self.portal_address() or "",
-                "pin": self.portal_pin(),
             }
+        if self.link and (code := self.link.code):
+            return "words", {"left": code[:2], "right": code[2:]}
         if self.net.state == network.STARTING and not self._greeted:
             return "boot", {}
         timer = self.timers.next()
@@ -620,8 +838,6 @@ class Robot:
             wanted["wifi_error"] = {}
         elif not self.ai.has_chat_key():
             wanted["setup_needed"] = {}
-            if self.portal:  # where to type the key
-                wanted["portal"] = {"address": self.portal_address(), "pin": self.portal_pin()}
         if reading and reading[1]:
             wanted["charging"] = {"percent": round(reading[0])}
         elif reading and reading[0] <= self.battery_watcher.low_percent:
@@ -636,37 +852,6 @@ class Robot:
                     return state, self.eyes.face.data
                 return state, data
         return "idle", {}
-
-    # --- Checks the portal can start ---
-
-    def test_eyes(self) -> None:
-        for emotion in ("happy", "love", "surprised", "sad", "grumpy", "excited"):
-            self.eyes.set_emotion(emotion)
-            self.eyes.set_state("speaking")
-            self.watchdog.alive()
-            self.clock.sleep(0.9)
-
-    def test_speaker(self) -> bool:
-        self.voice.effect("boot")
-        ok = self.say("This is how I sound.", "happy")
-        self.voice.release()
-        return ok
-
-    def test_button(self, seconds: float = 10.0) -> bool:
-        """Wait for a press, with a blinking light so it is clear what to do."""
-        self.ears.close()
-        self.light.set("alarm")
-        self.eyes.set_state("listening")
-        until = time.monotonic() + seconds
-        try:
-            while time.monotonic() < until:
-                self.watchdog.alive()
-                if self.button.wait_for_press(0.05):
-                    self.voice.effect("success")
-                    return True
-            return False
-        finally:
-            self.light.set("off")
 
 
 __all__ = ["Reply", "Robot"]

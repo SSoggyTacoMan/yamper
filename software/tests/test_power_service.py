@@ -107,7 +107,7 @@ def test_preflight_starts_without_a_key_but_not_with_broken_settings(tmp_path, m
     env_file.write_text("")
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-your-key-here")
-    assert preflight.main(env_file=env_file) == 0  # the settings page can take a key
+    assert preflight.main(env_file=env_file) == 0  # the website can connect a brain
     assert "placeholder" in capsys.readouterr().err
 
     monkeypatch.setenv("LLM_PROVIDER", "nonsense")

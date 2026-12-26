@@ -29,7 +29,7 @@ NETWORK_PERMISSIONS = (
     "org.freedesktop.NetworkManager.wifi.share.open",
     "org.freedesktop.NetworkManager.wifi.share.protected",
 )
-REQUIRED_MODULES = ("dotenv", "PIL", "numpy", "openai")
+REQUIRED_MODULES = ("dotenv", "PIL", "numpy", "openai", "websockets", "cryptography")
 OPTIONAL_MODULES = ("sounddevice", "sentry_sdk", "speech_recognition", "gtts")
 _SECRET_KEY = re.compile(r"(password|api_?key|token|secret|dsn)$", re.I)
 
@@ -245,6 +245,16 @@ def check_button() -> Check:
         button.cleanup()
 
 
+def check_dial() -> Check:
+    try:
+        from .hardware import KernelDial
+
+        KernelDial().cleanup()
+    except OSError as exc:
+        return _check("dial", "fail", f"{exc}; run software/install.sh and restart")
+    return _check("dial", "ok", "both drivers of the dial are loaded")
+
+
 def check_audio_devices() -> Check:
     try:
         import sounddevice as sd
@@ -261,6 +271,7 @@ SOUND_CARD = "sndrpigooglevoi"  # googlevoicehat-soundcard, the name in software
 SYSTEM_FILES = {
     "systemd/yamper.service": Path("/etc/systemd/system/yamper.service"),
     "alsa/asound.conf": Path("/etc/asound.conf"),
+    "dnsmasq/yamper-setup.conf": Path("/etc/NetworkManager/dnsmasq-shared.d/yamper-setup.conf"),
 }
 
 
@@ -327,7 +338,7 @@ def run_checks(
 ) -> dict[str, Any]:
     """Run every applicable check. ``hardware=False`` skips Pi-only checks.
 
-    ``include_network=False`` also skips everything slow, for the settings page.
+    ``include_network=False`` also skips everything slow.
     """
     checks: list[Check] = [check_python(), check_dependencies(load=include_network)]
     if cfg is None:
@@ -357,6 +368,7 @@ def run_checks(
             [
                 check_oled(),
                 check_button(),
+                check_dial(),
                 check_sound_card(),
                 check_audio_devices(),
                 check_system_files(),
@@ -453,7 +465,6 @@ def collect_bundle(
                 "openrouter": not config.is_placeholder_secret(cfg.openrouter_api_key),
                 "google": not config.is_placeholder_secret(cfg.google_api_key),
             },
-            "portal_enabled": cfg.portal_enabled,
             "wifi_setup_password_set": bool(cfg.wifi_setup_ap_password),
         }
     if net is not None:

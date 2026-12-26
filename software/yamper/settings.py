@@ -1,4 +1,4 @@
-"""Settings the owner can change while Yamper runs, by voice or in the portal.
+"""Settings the owner can change while Yamper runs, by voice, with the dial or on the website.
 
 Defaults come from ``software/.env`` (see ``config.py``). Changes are stored in
 ``settings.json`` in the state directory, so the ``.env`` file is never edited
@@ -7,6 +7,7 @@ for them and an update cannot overwrite them.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from . import config
 from .clock import load_timezone
 from .state import JsonFile, state_dir
 from .wake import CHOICES
+
+_COLOR = re.compile(r"#[0-9a-f]{6}")
 
 
 class SettingError(ValueError):
@@ -33,6 +36,7 @@ class Setting:
     maximum: float | None = None
     choices: tuple[str, ...] | None = None
     help: str = ""
+    kind_of: str = ""  # "color" for a text that must be a colour
 
 
 def _definitions(cfg: config.Config) -> list[Setting]:
@@ -75,6 +79,27 @@ def _definitions(cfg: config.Config) -> list[Setting]:
             "Sound",
             help="Voice name of the speech provider. Empty uses its default.",
         ),
+        Setting(
+            "brain",
+            "Brain",
+            str,
+            cfg.brain,
+            "AI",
+            choices=tuple(config.BRAINS),
+            help="Which model answers through OpenRouter.",
+        ),
+        Setting(
+            "monthly_limit",
+            "Monthly limit in dollars",
+            float,
+            cfg.monthly_limit,
+            "AI",
+            1,
+            500,
+            help="Chatting through OpenRouter stops when this month has cost this much.",
+        ),
+        Setting("case_color", "Colour of the case", str, "#ec5a22", "Looks", kind_of="color"),
+        Setting("dial_color", "Colour of the dial", str, "#f6ead2", "Looks", kind_of="color"),
         Setting("speech_rate", "Speaking speed", float, cfg.speech_rate, "Sound", 0.5, 2.0),
         Setting(
             "talk_mode",
@@ -177,6 +202,10 @@ class Settings:
                 raise SettingError(
                     f"{definition.label} must be one of: {', '.join(definition.choices)}."
                 )
+            if definition.kind_of == "color":
+                text = text.lower()
+                if not _COLOR.fullmatch(text):
+                    raise SettingError(f"{definition.label} must look like #ec5a22.")
             if name == "timezone" and text and load_timezone(text) is None:
                 raise SettingError(f"Unknown timezone: {text}")
             if name == "robot_name" and not text:

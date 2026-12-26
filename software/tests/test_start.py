@@ -1,6 +1,5 @@
 """The start on a real Pi, with every real part replaced by a fake one."""
 
-import http.client
 import re
 import signal
 import threading
@@ -44,8 +43,7 @@ def pi(monkeypatch):
         main.network, "Network", lambda clock: real_network(wifi=parts["wifi"], clock=clock)
     )
     monkeypatch.setattr(main.power, "shutdown_now", lambda: True)
-    monkeypatch.setattr(config, "PORTAL_ENABLED", True)
-    monkeypatch.setattr(config, "PORTAL_PORT", 0)
+    monkeypatch.setattr(config, "SITE_URL", "http://127.0.0.1:1")  # never the real website
     monkeypatch.setattr(config, "PISUGAR_PORT", 1)
     monkeypatch.setattr(config, "PISUGAR_SOCKET", "/nonexistent")
     before = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
@@ -70,19 +68,17 @@ def _when_running(parts, action):
     return thread
 
 
-def test_start_greets_serves_the_page_and_stops_on_sigterm(pi, capsys):
-    pages = []
+def test_start_greets_without_the_website_and_stops_on_sigterm(pi, capsys):
+    doors = []
 
-    def visit(robot):
-        connection = http.client.HTTPConnection("127.0.0.1", robot.portal.port, timeout=5)
-        connection.request("GET", "/healthz")
-        pages.append(connection.getresponse().status)
+    def look(robot):
+        doors.append(robot.portal.running)
         signal.raise_signal(signal.SIGTERM)
 
-    thread = _when_running(pi, visit)
+    thread = _when_running(pi, look)
     assert main.main([]) == 0
     thread.join(5)
-    assert pages == [200]
+    assert doors == [False]  # on a normal network there is no page to visit
     out = capsys.readouterr().out
     boot = re.search(r"YAMPER_BOOT eyes_s=([\d.]+) robot_s=([\d.]+) .*ready_s=([\d.]+)", out)
     assert boot and float(boot.group(1)) <= float(boot.group(2)) <= float(boot.group(3))

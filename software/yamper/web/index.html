@@ -2,106 +2,35 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Yamper</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header>
-  <div class="face"><img id="eyes" alt="What Yamper's eyes show right now" width="280" height="64"></div>
-  <h1 id="name">Yamper</h1>
-  <p id="summary" role="status">Connecting…</p>
-</header>
-<nav aria-label="Sections">
-  <a href="#home">Home</a>
-  <a href="#wifi">WiFi</a>
-  <a href="#brain">AI</a>
-  <a href="#settings">Settings</a>
-  <a href="#memory">Memory</a>
-  <a href="#care">Care</a>
-</nav>
+<header aria-hidden="true"><div class="bot"><i></i><i></i></div></header>
 <main>
-  <section id="home">
-    <div id="notices"></div>
-    <dl id="facts"></dl>
-    <h2>Timers</h2>
-    <ul id="timers" class="rows"></ul>
-    <h2>Try it out</h2>
-    <div class="actions" id="tests">
-      <button data-test="eyes">Eyes</button>
-      <button data-test="speaker">Speaker</button>
-      <button data-test="button">Button</button>
-    </div>
-    <form id="say">
-      <label for="say-text">Let Yamper say something</label>
-      <div class="inline"><input id="say-text" maxlength="200" value="Hello, I am Yamper!"><button>Say it</button></div>
-    </form>
-  </section>
-
-  <section id="wifi">
-    <h2>WiFi</h2>
-    <p id="wifi-state"></p>
-    <ul id="networks" class="rows"></ul>
-    <button id="scan" class="quiet">Look for networks</button>
+  <section id="choose">
+    <h1>Let’s get Yamper online</h1>
+    <p class="soft">Which WiFi do you use at home?</p>
+    <p id="problem" class="bad" role="alert" hidden></p>
     <form id="join">
-      <label for="ssid">Network name</label>
-      <input id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" required>
-      <label for="wifi-password">Password</label>
-      <input id="wifi-password" type="password" autocomplete="off" maxlength="63">
-      <button>Connect</button>
+      <div id="networks" class="card" role="radiogroup" aria-label="WiFi networks"><p class="empty">Looking around…</p></div>
+      <input id="name" class="field" placeholder="Name of the network" aria-label="Name of the network" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
+      <label id="secret" hidden><span>Password</span><input id="password" class="field" type="password" autocomplete="off" maxlength="63"></label>
+      <button class="btn" disabled>Connect</button>
     </form>
-    <p class="hint" id="hotspot-hint"></p>
   </section>
-
-  <section id="brain">
-    <h2>AI services</h2>
-    <p class="hint">Yamper sends what you say to these services to understand and answer you. Keys stay on Yamper and are never shown again.</p>
-    <form id="services"></form>
-    <button id="test-ai" class="quiet">Ask the language model a test question</button>
-  </section>
-
-  <section id="settings">
-    <form id="setting-fields"></form>
-  </section>
-
-  <section id="memory">
-    <h2>What Yamper remembers</h2>
-    <p class="hint">Only short facts, stored on Yamper. While you chat they are sent along to the language model.</p>
-    <ul id="memories" class="rows"></ul>
-    <form id="remember">
-      <label for="remember-text">Add something</label>
-      <div class="inline"><input id="remember-text" maxlength="160" placeholder="My cat is called Tom"><button>Remember</button></div>
-    </form>
-    <div class="actions">
-      <a class="button quiet" href="/api/memory/export" download>Download</a>
-      <button id="forget-all" class="danger">Forget everything</button>
-    </div>
-  </section>
-
-  <section id="care">
-    <h2>Updates</h2>
-    <p id="version"></p>
-    <ul id="changes" class="plain"></ul>
-    <div class="actions">
-      <button id="check-update" class="quiet">Check for updates</button>
-      <button id="install-update" hidden>Update now</button>
-    </div>
-    <h2>Health</h2>
-    <ul id="checks" class="plain"></ul>
-    <div class="actions">
-      <a class="button quiet" href="/api/diagnostics/bundle" download>Download support file</a>
-      <button id="clear-errors" class="quiet">Clear last error</button>
-    </div>
-    <p class="hint">The support file has no keys, passwords, names, network names or conversations in it.</p>
-    <h2>Start over</h2>
-    <p class="hint">Erases memory, timers, settings, and the keys you typed on this page. WiFi stays connected.</p>
-    <div class="actions">
-      <button id="reset" class="danger">Factory reset</button>
-      <button id="lock" class="quiet">Lock this page</button>
-    </div>
+  <section id="trying" hidden>
+    <h1>Yamper is trying it now</h1>
+    <p class="soft">This network goes away. That’s normal.</p>
+    <ol class="card">
+      <li>Put your phone back on your own WiFi.</li>
+      <li>Open <b id="site"></b>.</li>
+      <li>Type the code from Yamper’s eyes.</li>
+    </ol>
+    <p class="soft">No code after a minute? Then the password was wrong. Join “Yamper Setup” again.</p>
   </section>
 </main>
-<div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

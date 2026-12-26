@@ -143,6 +143,13 @@ class Timers:
                 self._save()
             return found
 
+    def restore(self, timer: Timer) -> None:
+        """Put a cancelled timer back, unless its time has passed."""
+        with self._lock:
+            if timer.due > self._clock.time() and all(t.id != timer.id for t in self._timers):
+                self._timers.append(timer)
+                self._save()
+
     def snooze(self, timer: Timer, seconds: float = 300.0) -> Timer:
         return self.add_countdown(seconds, timer.kind, timer.label)
 

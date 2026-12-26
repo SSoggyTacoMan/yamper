@@ -84,8 +84,13 @@ STATES: dict[str, Look] = {
 # Screens with a picture or text instead of eyes.
 SCREENS = frozenset(
     """wifi_error wifi_setup setup_needed error low_battery battery charging clock timer alarm level
-    muted portal power_off updating""".split()
+    muted words menu power_off updating""".split()
 )
+
+# One pixel of the picture is 0.17 mm. A capital of this size is 15 pixels, or 2.5 mm high,
+# which can be read from across a table. No text on the eyes is ever smaller.
+MIN_TEXT = 22
+WIDEST = W - 2
 
 
 def _font(size: int) -> Any:
@@ -97,11 +102,49 @@ def _font(size: int) -> Any:
 _fonts: dict[int, Any] = {}
 
 
+def _wide(text: str, size: int = MIN_TEXT) -> float:
+    return _font(size).getlength(text)
+
+
+def _shorten(text: str) -> str:
+    """Cut off what does not fit on one line of the smallest text."""
+    if _wide(text) <= WIDEST:
+        return text
+    while text and _wide(text + "…") > WIDEST:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def short_lines(text: str) -> list[str]:
+    """Break a text in at most two lines that can be read."""
+    lines = [""]
+    for word in text.split():
+        longer = f"{lines[-1]} {word}".strip()
+        if not lines[-1] or _wide(longer) <= WIDEST or len(lines) == 2:
+            lines[-1] = longer
+        else:
+            lines.append(word)
+    return [_shorten(line) for line in lines]
+
+
 def _text(draw: ImageDraw.ImageDraw, text: str, y: float, size: int) -> None:
-    """Centered text that shrinks until it fits."""
-    while size > 8 and draw.textlength(text, font=_font(size)) > W - 2:
+    """Centered text that shrinks until it fits, but never below ``MIN_TEXT``."""
+    while size > MIN_TEXT and _wide(text, size) > WIDEST:
         size -= 1
-    draw.text((CX, y * S), text, font=_font(size), fill=1, anchor="mm")
+    draw.text((CX, y * S), _shorten(text), font=_font(size), fill=1, anchor="mm")
+
+
+def _lines(draw: ImageDraw.ImageDraw, text: str, size: int = 34) -> None:
+    """One or two centered lines, as big as they fit."""
+    lines = short_lines(text)
+    if len(lines) == 1:
+        _text(draw, lines[0], 32, size)
+        return
+    size = min(size, 26)
+    while size > MIN_TEXT and max(_wide(line, size) for line in lines) > WIDEST:
+        size -= 1
+    for y, line in zip((18, 46), lines, strict=True):
+        _text(draw, line, y, size)
 
 
 def blank() -> Image.Image:
@@ -336,8 +379,7 @@ class Face:
 
     def _draw_wifi_error(self, left: Any, right: Any, age: float) -> None:
         self._wifi(left, crossed=True)
-        _text(right, "no", 20, 20)
-        _text(right, "internet", 42, 20)
+        _lines(right, "no internet")
 
     @staticmethod
     def _wifi(draw: Any, crossed: bool = False) -> None:
@@ -350,27 +392,37 @@ class Face:
             draw.line([CX - 26 * S, 54 * S, CX + 26 * S, 8 * S], fill=1, width=int(4 * S))
 
     def _draw_wifi_setup(self, left: Any, right: Any, age: float) -> None:
-        _text(left, "Join WiFi:", 10, 14)
-        _text(left, str(self.data.get("ssid", "")), 31, 18)
-        password = self.data.get("password")
-        _text(left, f"key: {password}" if password else "no password", 53, 13)
-        self._address(right)
+        """The phone finds the network by itself and opens the page by itself."""
+        password = str(self.data.get("password") or "")
+        if password and age % 8 >= 4:
+            _lines(left, "Password")
+            half = (len(password) + 1) // 2
+            _lines(right, password if half < 5 else f"{password[:half]} {password[half:]}")
+            return
+        _lines(left, "Join WiFi")
+        _lines(right, str(self.data.get("ssid", "")))
 
-    def _draw_portal(self, left: Any, right: Any, age: float) -> None:
-        _text(left, "Settings", 14, 18)
-        _text(left, "on your phone:", 38, 14)
-        self._address(right)
+    def _draw_words(self, left: Any, right: Any, age: float) -> None:
+        """A code or a short address, half on each eye."""
+        _text(left, str(self.data.get("left", "")), 32, 46)
+        _text(right, str(self.data.get("right", "")), 32, 46)
 
-    def _address(self, draw: Any) -> None:
-        address = str(self.data.get("address", "")).removeprefix("http://")
-        _text(draw, "Then open:" if self.state == "wifi_setup" else "Open:", 9, 13)
-        _text(draw, address, 27, 16)
-        _text(draw, f"code {self.data.get('pin', '')}", 50, 18)
+    def _draw_menu(self, left: Any, right: Any, age: float) -> None:
+        """What is chosen, and next to it its value or the place in the menu."""
+        _lines(left, str(self.data.get("left", "")))
+        if self.data.get("right"):
+            _lines(right, str(self.data["right"]))
+            return
+        count, at = int(self.data.get("count", 1)), int(self.data.get("at", 0))
+        for number in range(count):
+            x, radius = CX + (number - (count - 1) / 2) * 17, 6 if number == at else 2
+            right.ellipse(
+                [(x - radius) * S, (32 - radius) * S, (x + radius) * S, (32 + radius) * S], fill=1
+            )
 
     def _draw_setup_needed(self, left: Any, right: Any, age: float) -> None:
         self._key(left)
-        _text(right, "I need an", 18, 18)
-        _text(right, "API key", 42, 22)
+        _lines(right, "No AI yet")
 
     @staticmethod
     def _key(draw: Any) -> None:
@@ -451,7 +503,7 @@ class Face:
         left.rectangle([x - 26 * S, 44 * S, x + 26 * S, 49 * S], fill=1)
         left.ellipse([x - 5 * S - swing, 50 * S, x + 5 * S - swing, 60 * S], fill=1)
         if age % 0.8 < 0.55:
-            _text(right, str(self.data.get("label") or "Time's up!"), 32, 26)
+            _lines(right, str(self.data.get("label") or "Time's up!"))
 
     def _draw_level(self, left: Any, right: Any, age: float) -> None:
         percent = int(self.data.get("percent", 0))

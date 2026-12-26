@@ -27,6 +27,8 @@ class WifiCommands(Protocol):
     def start_hotspot(self) -> str: ...
     def stop_hotspot(self) -> None: ...
     def connect(self, name: str, password: str) -> bool: ...
+    def forget(self) -> None: ...
+    def bars(self) -> int: ...
 
 
 class CredentialError(ValueError):
@@ -59,13 +61,14 @@ class Network:
         self._clock = clock or Clock()
         self.state = STARTING
         self.name: str | None = None
-        self.problem = ""  # shown in the portal after a failed attempt
+        self.problem = ""  # shown on the WiFi page after a failed attempt
         self.networks: list[Any] = []
         self._since = self._clock.monotonic()
         self._misses = 0
         self._request: tuple[str, str] | None = None
         self._setup_wanted = False
         self._scan_wanted = False
+        self._forget_wanted = False
         self._visited = -VISITOR_SECONDS
         self._wake = threading.Event()
         self._stopped = False
@@ -75,7 +78,7 @@ class Network:
     def online(self) -> bool:
         return self.state == ONLINE
 
-    # --- Requests from the portal and the button ---
+    # --- Requests from the WiFi page, the website and the dial ---
 
     def connect(self, name: str, password: str) -> None:
         self._request = check_credentials(name, password)
@@ -89,6 +92,15 @@ class Network:
     def request_scan(self) -> None:
         self._scan_wanted = True
         self._wake.set()
+
+    def forget(self) -> None:
+        """Forget every WiFi network, and wait for a new one."""
+        self._forget_wanted = True
+        self._wake.set()
+
+    def bars(self) -> int:
+        """How strong the WiFi is, from 0 to 3."""
+        return self._wifi.bars() if self.state == ONLINE else 0
 
     def note_visitor(self) -> None:
         self._visited = self._clock.monotonic()
@@ -128,6 +140,11 @@ class Network:
     def step(self) -> float:
         if self._request:
             return self._join(*self._request)
+        if self._forget_wanted:
+            self._forget_wanted = False
+            self._wifi.forget()
+            self.name = None
+            return self._open_hotspot()
         if self._setup_wanted:
             self._setup_wanted = False
             return self._open_hotspot()

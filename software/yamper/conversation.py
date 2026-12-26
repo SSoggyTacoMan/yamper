@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import config, errors, persona
+from .apps import MAX_ROUNDS, Apps, ToolCall, assistant_message, tool_message
 from .clock import Clock
 from .dsp import DONE, SILENT, Clip, VoiceDetector, decode, encode_wav, level, trim_silence
 from .errors import ServiceError, classify
@@ -54,6 +55,10 @@ SPEAKER_ERROR = "speaker"
 
 class Interrupted(Exception):
     """The button was pressed while Yamper was busy."""
+
+
+class Hushed(Exception):
+    """Someone pressed Stop on the website."""
 
 
 class ShutdownHeld(Exception):
@@ -91,7 +96,9 @@ class Conversation:
         stats: Stats,
         clock: Clock | None = None,
         on_tick: Callable[[], None] = lambda: None,
+        apps: Apps | None = None,
     ):
+        self.apps = apps or Apps()
         self.button = button
         self.light = light
         self.microphone = microphone
@@ -111,6 +118,7 @@ class Conversation:
         self._last_used = self.clock.monotonic()
         self._down_since: float | None = None
         self._cancel = threading.Event()
+        self._hushed = threading.Event()
         self._timings: dict[str, float] = {}
 
     # --- The whole conversation ---
@@ -122,6 +130,7 @@ class Conversation:
         """
         follow_ups = 0
         self.linger = 0.0
+        self._hushed.clear()
         self._down_since = self.clock.monotonic() if trigger == PRESS else None
         try:
             while True:
@@ -144,11 +153,17 @@ class Conversation:
                 trigger = FOLLOW_UP
         except ShutdownHeld:
             return "shutdown"
+        except Hushed:
+            return ""
         finally:
             self._cancel.set()
             self.light.set("off")
             self._down_since = None
             self._last_used = self.clock.monotonic()
+
+    def hush(self) -> None:
+        """Stop this conversation. May be called from another thread."""
+        self._hushed.set()
 
     def forget(self) -> None:
         self.history.clear()
@@ -200,7 +215,7 @@ class Conversation:
             turn.outcome = f"{error.service.split('/')[0]}_{error.kind}"
             self._explain(error)
             return turn
-        except Interrupted:
+        except (Interrupted, Hushed):
             turn.outcome = "interrupted"
             raise
         except ShutdownHeld:
@@ -296,6 +311,8 @@ class Conversation:
 
         def keep_going(chunk: Any | None) -> bool:
             self.on_tick()
+            if self._hushed.is_set():
+                return False
             if state["held"]:
                 duration = self.clock.monotonic() - started
                 if self.button.is_pressed():
@@ -340,6 +357,8 @@ class Conversation:
                 self.on_tick()
                 self.clock.sleep(0.05)
             raise
+        if self._hushed.is_set():
+            raise Hushed
         if wav is None and state["result"] == "ok":
             state["result"] = "too_short"
         if wav is not None and state["result"] == "ok":
@@ -368,6 +387,9 @@ class Conversation:
         cancel = self._cancel
         while not done.wait(POLL_SECONDS):
             self.on_tick()
+            if self._hushed.is_set():
+                cancel.set()
+                raise Hushed
             if self.button.wait_for_press(0):
                 cancel.set()
                 raise Interrupted
@@ -445,7 +467,7 @@ class Conversation:
         self.linger = reply.linger
         return Turn("local", reply.action, listen=not reply.ends, must_listen=reply.listen)
 
-    def _messages(self, text: str) -> list[dict[str, str]]:
+    def _messages(self, text: str) -> list[dict[str, Any]]:
         idle = self.clock.monotonic() - self._last_used
         if self.history and idle > config.CONVERSATION_TIMEOUT:
             self.history.clear()
@@ -457,6 +479,7 @@ class Conversation:
             mood_hint=self.mood.prompt_hint if settings.moods else "",
             memory_notes=self.memory.prompt_notes(),
             playful=settings.playful,
+            apps=self.apps.prompt(),
         )
         self.history = trim_history(self.history)
         return [
@@ -471,7 +494,7 @@ class Conversation:
         messages = self._messages(text)
         reader = ReplyReader()
         sentences: queue.Queue[tuple[str, str | None] | None] = queue.Queue()
-        clips: queue.Queue[tuple[Clip, str | None] | None] = queue.Queue(maxsize=2)
+        clips: queue.Queue[tuple[Clip, str, str | None] | None] = queue.Queue(maxsize=2)
         finished = threading.Event()
         problems: list[Exception] = []
         started = self.clock.monotonic()
@@ -480,11 +503,20 @@ class Conversation:
         def write() -> None:
             begin = self.clock.monotonic()
             try:
-                for piece in self.ai.stream(messages):
-                    if cancel.is_set() or reader.full:
+                for number in range(MAX_ROUNDS + 1):
+                    calls: list[ToolCall] = []
+                    for piece in self.ai.stream(messages, self.apps.schemas() or None):
+                        if cancel.is_set() or reader.full:
+                            break
+                        if isinstance(piece, ToolCall):
+                            calls.append(piece)
+                            continue
+                        for sentence in reader.feed(piece):
+                            sentences.put(sentence)
+                    if not calls or number == MAX_ROUNDS or cancel.is_set() or reader.full:
                         break
-                    for sentence in reader.feed(piece):
-                        sentences.put(sentence)
+                    messages.append(assistant_message(calls))
+                    messages.extend(tool_message(call, self.apps.use(call)) for call in calls)
                 for sentence in reader.finish():
                     sentences.put(sentence)
             except Exception as exc:
@@ -504,7 +536,7 @@ class Conversation:
                     self._timings["segments"] = self._timings.get("segments", 0) + 1
                     while not cancel.is_set():
                         try:
-                            clips.put((clip, item[1]), timeout=0.1)
+                            clips.put((clip, *item), timeout=0.1)
                             break
                         except queue.Full:
                             continue
@@ -523,7 +555,7 @@ class Conversation:
         def speak() -> None:
             try:
                 while (item := clips.get()) is not None and not cancel.is_set():
-                    clip, emotion = item
+                    clip, words, emotion = item
                     if emotion:
                         self.eyes.set_emotion(emotion)
                     if not first_sound.is_set():
@@ -532,7 +564,7 @@ class Conversation:
                         self.light.set("off")
                         self.eyes.set_state("speaking")
                     begin = self.clock.monotonic()
-                    ok = self.voice.play(clip, cancel)
+                    ok = self.voice.play(clip, cancel, words)
                     self._add_time("play_ms", begin)
                     if not ok:
                         self.stats.note_error(SPEAKER_ERROR, "unavailable")

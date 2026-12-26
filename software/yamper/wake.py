@@ -115,7 +115,7 @@ class Ears:
         self._stop = threading.Event()
         self._called = threading.Event()
         self._retry_at = 0.0
-        self.problem = ""  # why it does not listen, for the settings page
+        self.problem = ""  # why it does not listen
 
     @property
     def listening(self) -> bool:

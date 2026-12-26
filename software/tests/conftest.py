@@ -20,7 +20,7 @@ os.environ["STT_PROVIDER"] = "free"
 os.environ["TTS_PROVIDER"] = "free"
 os.environ["DEBUG_LOG_TRANSCRIPTS"] = "0"
 os.environ["SENTRY_DSN"] = ""
-os.environ["PORTAL_ENABLED"] = "false"
+os.environ["YAMPER_SITE"] = "http://127.0.0.1:1"
 os.environ["YAMPER_STATE_DIR"] = tempfile.mkdtemp(prefix="yamper-test-")
 
 

@@ -17,14 +17,14 @@ def test_defaults_parse_without_optional_keys():
     assert cfg.llm_provider == "openrouter"
     assert cfg.stt_provider == "free"
     assert cfg.tts_provider == "free"
-    assert cfg.chat_model == "openrouter/free"
+    assert cfg.chat_model == "" and cfg.brain == "free"  # nothing costs money by itself
     assert cfg.max_history_turns == 10
     assert cfg.mic_device_index is None
     assert cfg.speaker_device_index is None
     assert cfg.oled_left_addr == 0x3C
     assert cfg.oled_right_addr == 0x3D
     assert cfg.portal_port == 8080
-    assert cfg.portal_enabled is True
+    assert cfg.site_url == "https://yamper.ssoggy.com"
     assert cfg.follow_up_seconds == 8.0
     assert cfg.talk_mode == "auto"
     assert cfg.idle_shutdown_minutes == 0.0

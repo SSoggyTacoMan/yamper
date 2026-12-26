@@ -33,7 +33,7 @@ def pi(tmp_path):
     software.mkdir()
     for name in ("install.sh", ".env.example", "requirements.txt", "requirements-hw.txt"):
         shutil.copy2(SOFTWARE / name, software / name)
-    for name in ("systemd", "alsa", "polkit"):
+    for name in ("systemd", "alsa", "polkit", "dnsmasq"):
         shutil.copytree(SOFTWARE / name, software / name)
     root = tmp_path / "root"
     (root / "boot/firmware").mkdir(parents=True)
@@ -76,10 +76,11 @@ def test_install_sets_up_everything_and_can_run_again(pi):
     result, log = pi()
     assert result.returncode == 0, result.stderr
     config = (pi.root / "boot/firmware/config.txt").read_text()
-    assert config.endswith(
-        "[all]\n# Yamper: INMP441 microphone and MAX98357A amplifier\n"
-        "dtoverlay=googlevoicehat-soundcard\n"
-    )
+    assert "\n[all]\n# Yamper: INMP441 microphone and MAX98357A amplifier\n" in config
+    assert config.count("dtoverlay=") == 4  # one was there already, for another model
+    assert "\ndtoverlay=rotary-encoder,pin_a=5,pin_b=6,relative_axis=1\n" in config
+    shared = pi.root / "etc/NetworkManager/dnsmasq-shared.d/yamper-setup.conf"
+    assert "address=/#/192.168.4.1" in shared.read_text()
     assert (pi.root / "etc/asound.conf").read_text() == (SOFTWARE / "alsa/asound.conf").read_text()
     assert (pi.root / "etc/systemd/system/yamper.service").is_file()
     assert (pi.root / "etc/systemd/journald.conf.d/yamper.conf").is_file()

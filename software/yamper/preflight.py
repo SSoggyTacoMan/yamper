@@ -1,7 +1,7 @@
 """ExecCondition preflight: skip the start with exit 78 when the configuration is unusable.
 
 A missing API key is not a reason to stay off: Yamper starts, shows that it needs a key,
-and the owner can add one on the settings page.
+and the owner can connect one on the website.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ def main(env_file: str | Path | None = None) -> int:
     if not target.is_file():
         print(
             f"ERROR: {target} is missing. Copy software/.env.example to "
-            f"{target}. Keys can also be added later on Yamper's settings page.",
+            f"{target}. A login can also be added later on the website.",
             file=sys.stderr,
         )
         return EXIT_CONFIG

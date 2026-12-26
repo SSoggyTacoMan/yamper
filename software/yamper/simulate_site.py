@@ -1,0 +1,205 @@
+"""A simulated Yamper that is connected to the website. For tests and for trying the site.
+
+It runs the real robot, link, menu, timers and updates. Only the hardware, the WiFi and the
+AI are pretend. Lines on standard input are what happens around it:
+
+  :dial N            turn the dial N clicks (negative is to the left)
+  :tap / :hold       press the dial, or hold it for the menu
+  :button            press the big button once
+  :hear TEXT         someone says TEXT with the button held; Yamper answers
+  :tool NAME JSON    the next answer uses this tool first
+  :battery N [plug]  set the battery
+  :wifi on|off       lose the internet, or get it back
+  :timer N [LABEL]   a timer of N seconds
+  :learn TEXT        remember a fact
+  :update            install the newest version now instead of at night
+  :state             print one line of JSON
+  :quit              stop
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import sys
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+from . import __version__, config, diagnostics, simulate
+from .battery import BatteryWatcher
+from .dsp import Clip
+from .eyes import Eyes
+from .hardware import FakeButton, FakeDial, FakeDisplay, FakeLed, FakeMicrophone, FakeSpeaker
+from .link import Link
+from .network import SETUP, Network
+from .robot import Robot
+from .update import UpdateManager
+
+
+class SimAI(simulate.MockAI):
+    """Needs a login like the real one, and takes about as long to speak."""
+
+    def has_chat_key(self) -> bool:
+        return self.account.connected
+
+    def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip:
+        self.spoken.append(text)
+        return Clip(np.ones(int(8000 * (0.5 + len(text) * 0.05)), dtype=np.int16), 8000)
+
+
+class SimSpeaker(FakeSpeaker):
+    def play(self, clip: Clip, *args: Any, **options: Any) -> bool:
+        self.seconds = min(clip.seconds, 6.0)
+        del self.played[:]
+        del self.gains[:]
+        return super().play(clip, *args, **options)
+
+
+class SimMicrophone(FakeMicrophone):
+    def record(self, keep_going: Any, max_seconds: float) -> bytes | None:
+        def slowly(chunk: Any | None) -> bool:
+            if chunk is not None:
+                time.sleep(0.08)
+            return keep_going(chunk)
+
+        return super().record(slowly, max_seconds)
+
+
+def build(site: str) -> Robot:
+    eyes = Eyes(FakeDisplay(), FakeDisplay())
+    eyes.start()
+    net = Network(wifi=simulate.SimWifi(name="Home WiFi"))
+    net.step()
+    robot = Robot(
+        eyes=eyes,
+        button=FakeButton(),
+        led=FakeLed(),
+        dial=FakeDial(),
+        microphone=SimMicrophone(),
+        speaker=SimSpeaker(),
+        ai=SimAI(delay=0.05),
+        net=net,
+        battery=BatteryWatcher(battery=simulate.SimBattery(82), poll_seconds=0.5),
+        # Only a test that made its own copy of the code may update it.
+        updater=UpdateManager() if os.environ.get("YAMPER_SIM_UPDATES") else None,
+        shutdown=lambda: True,
+        reboot=lambda: True,
+    )
+    robot.voice.prepare = lambda *_args, **_options: None  # type: ignore[method-assign]
+    commit = diagnostics.git_commit()
+    robot.link = Link(robot, site=site, version=f"{__version__} {commit}".strip())
+    return robot
+
+
+def hear(robot: Robot, text: str) -> None:
+    """Hold the button, say something, and let go."""
+    button: Any = robot.button
+
+    def on_chunk(number: int) -> None:
+        if number == 12:
+            button.release()
+
+    robot.ai.transcript = text  # type: ignore[attr-defined]
+    robot.conversation.microphone = SimMicrophone(
+        simulate.fixture_audio(seconds=1.5), on_chunk=on_chunk
+    )
+    button.press()
+    button.wait_for_press(0)
+    robot.on_press()
+    robot.conversation.microphone = SimMicrophone()
+
+
+def state(robot: Robot) -> dict[str, Any]:
+    face = robot.eyes.face
+    return {
+        "id": robot.link._identity["id"],
+        "paired": robot.link.paired,
+        "connected": robot.link.connected,
+        "watched": robot.link.watched,
+        "code": robot.link.code,
+        "eyes": face.state,
+        "asleep": robot.asleep,
+        "net": robot.net.state,
+        "settings": robot.settings.as_dict(),
+        "facts": robot.memory.facts,
+        "timers": len(robot.timers.pending),
+        "ai": robot.ai.account.connected,
+        "apps": list(robot.apps.connected),
+        "version": __version__,
+        "update": robot.update_state(),
+        "traffic": vars(robot.link.traffic),
+    }
+
+
+def command(robot: Robot, line: str) -> None:
+    name, _, value = line.strip().partition(" ")
+    dial: Any = robot.dial._source
+    battery: Any = robot.battery_watcher.battery
+    wifi: Any = robot.net._wifi
+    if name == ":dial":
+        dial.turn(int(value))
+    elif name in (":tap", ":hold"):
+        dial.press()
+        time.sleep(0.15 if name == ":tap" else 1.0)
+        dial.release()
+        time.sleep(0.05)
+    elif name == ":button":
+        robot.button.tap()  # type: ignore[attr-defined]
+    elif name == ":hear":
+        robot.submit(lambda: hear(robot, value))
+    elif name == ":tool":
+        tool, _, arguments = value.partition(" ")
+        call = {"name": tool, "arguments": json.loads(arguments or "{}")}
+        robot.ai.scripts.append(  # type: ignore[attr-defined]
+            {"tool": call, "reply": "[happy] You are free until three."}
+        )
+    elif name == ":battery":
+        percent, _, plug = value.partition(" ")
+        battery.percent, battery.plugged = float(percent), plug == "plug"
+    elif name == ":wifi":
+        wifi.is_online = value == "on"
+        wifi.name = "Home WiFi" if wifi.is_online else None
+        if robot.net.state == SETUP and wifi.is_online:
+            robot.net.connect("Home WiFi", "")
+    elif name == ":timer":
+        seconds, _, label = value.partition(" ")
+        robot.timers.add_countdown(float(seconds), label=label)
+    elif name == ":learn":
+        robot.memory.remember(value)
+    elif name == ":update":
+        if robot.updater:
+            robot.updater.install_and_restart(lambda: robot.submit(robot.restart))
+    elif name == ":state":
+        print("STATE " + json.dumps(state(robot)), flush=True)
+    elif name == ":quit":
+        robot.stop()
+    elif name:
+        print(__doc__, flush=True)
+
+
+def run(site: str) -> int:
+    """Run until ``:quit``, a signal, or the end of the input when it is not a terminal."""
+    robot = build(site)
+
+    def read() -> None:
+        for line in sys.stdin:
+            try:
+                command(robot, line)
+            except Exception as exc:
+                print(f"that did not work: {type(exc).__name__}: {exc}", flush=True)
+
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: robot.stop())
+    config.reload()
+    robot.net.start()
+    robot.link.start()
+    threading.Thread(target=read, name="input", daemon=True).start()
+    print(f"simulated yamper {__version__} on {site}", flush=True)
+    code = robot.run()
+    robot.link.stop()
+    robot.net.stop()
+    return code

@@ -26,7 +26,7 @@ RestartForceExitStatus=75
 RestartPreventExitStatus=78
 # Yamper pings the watchdog from its main loop (and from long ring/countdown waits).
 WatchdogSec=60
-# Port 80 is only used to bring visitors to the settings page on port 8080.
+# Port 80 is only used by the WiFi page, while the setup hotspot is open.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 TimeoutStopSec=15
 StandardOutput=journal

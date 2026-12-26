@@ -9,14 +9,27 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from . import __version__, config, diagnostics, errors, network, power, resources, service, simulate
+from . import (
+    __version__,
+    config,
+    diagnostics,
+    errors,
+    network,
+    power,
+    resources,
+    service,
+    simulate,
+    simulate_site,
+)
 from .battery import BatteryWatcher
 from .boot import BootTimer
 from .clock import Clock, VirtualClock
 from .eyes import Eyes
 from .hardware import (
     ButtonInput,
+    DialInput,
     FakeButton,
+    FakeDial,
     FakeDisplay,
     FakeLed,
     FakeMicrophone,
@@ -25,12 +38,15 @@ from .hardware import (
     SoundDeviceMicrophone,
     SoundDeviceSpeaker,
     open_button,
+    open_dial,
 )
+from .link import Link
 from .observability import init_sentry
 from .portal import Portal
 from .providers import CloudAI
 from .robot import Robot
 from .settings import Settings
+from .update import UpdateManager
 
 SIMULATE_HELP = """Commands:
   type a sentence      talk to Yamper (local skills answer without an LLM)
@@ -118,12 +134,10 @@ def _build_robot(
     clock: Clock,
     fake_audio: bool,
     ai,
-    portal_enabled: bool,
     fixed_battery: simulate.SimBattery | None = None,
     sim: bool = False,
-    captive: bool = False,
     eyes: Eyes | None = None,
-) -> tuple[Robot, Portal | None]:
+) -> Robot:
     if eyes is None:
         left, right = (FakeDisplay(), FakeDisplay()) if sim else (None, None)
         eyes = Eyes(left, right) if sim else Eyes()
@@ -131,8 +145,10 @@ def _build_robot(
         eyes.set_state("boot")
     if sim:
         button, led = cast(ButtonInput, FakeButton()), cast(Led, FakeLed())
+        dial: DialInput = FakeDial()
     else:
         button, led, _ = open_button()
+        dial = open_dial()
     settings = Settings()
     microphone = FakeMicrophone() if fake_audio else SoundDeviceMicrophone()
     speaker = FakeSpeaker() if fake_audio else SoundDeviceSpeaker()
@@ -147,7 +163,7 @@ def _build_robot(
     else:
         net = network.Network(clock=clock)
         battery = BatteryWatcher()
-    robot = Robot(
+    return Robot(
         eyes=eyes,
         button=button,
         led=led,
@@ -158,20 +174,12 @@ def _build_robot(
         battery=battery,
         settings=settings,
         clock=clock,
+        dial=dial,
+        updater=None if sim else UpdateManager(),
         # Never the real commands in the simulator: that would turn off your own computer.
         shutdown=_pretend("the Pi turns off") if sim else power.shutdown_now,
         reboot=_pretend("the Pi restarts") if sim else power.reboot_now,
     )
-    portal: Portal | None = None
-    if portal_enabled and config.PORTAL_ENABLED:
-        try:
-            portal = Portal(robot, net, captive=captive)
-            portal.start()
-            robot.portal = portal
-        except OSError as exc:
-            print(f"portal could not start: {exc}")
-            portal = None
-    return robot, portal
 
 
 def _print_reply(robot: Robot) -> str:
@@ -301,7 +309,6 @@ def _run_simulate(
     real_ai: bool = False,
     script: str | None = None,
     fixed_time: str | None = None,
-    portal_enabled: bool = False,
 ) -> int:
     print("starting yamper in simulate mode...")
     fixed = _parse_fixed_time(fixed_time)
@@ -315,11 +322,10 @@ def _run_simulate(
         ai: Any = CloudAI()
     else:
         ai = simulate.MockAI()
-    robot, portal = _build_robot(
+    robot = _build_robot(
         clock=clock,
         fake_audio=fake_audio,
         ai=ai,
-        portal_enabled=portal_enabled,
         sim=True,
     )
     try:
@@ -364,7 +370,6 @@ def _run_simulate(
                             "mood": robot.mood.label,
                             "asleep": robot.asleep,
                             "settings": robot.settings.as_dict(),
-                            "portal": portal.address() if portal else None,
                         },
                         indent=1,
                     )
@@ -403,8 +408,6 @@ def _run_simulate(
                 break
         return 0
     finally:
-        if portal is not None:
-            portal.stop()
         robot.close()
 
 
@@ -415,15 +418,16 @@ def run_robot(
     *,
     script: str | None = None,
     fixed_time: str | None = None,
-    portal_enabled: bool | None = None,
+    site: str = "",
 ) -> int:
+    if simulate_mode and site:
+        return simulate_site.run(site)
     if simulate_mode:
         return _run_simulate(
             fake_audio=fake_audio,
             real_ai=real_ai,
             script=script,
             fixed_time=fixed_time,
-            portal_enabled=bool(portal_enabled) if portal_enabled is not None else False,
         )
 
     boot = BootTimer()
@@ -440,25 +444,20 @@ def run_robot(
     try:
         config.validate_api_keys(config.load_config())
     except config.ConfigError as exc:
-        print(f"WARNING: {exc}")  # the eyes ask for a key, the settings page accepts one
+        print(f"WARNING: {exc}")  # the eyes ask for a brain, the website connects one
 
     clock = Clock()
-    robot, portal = _build_robot(
-        clock=clock,
-        fake_audio=False,
-        ai=CloudAI(),
-        portal_enabled=True,
-        captive=True,
-        eyes=eyes,
-    )
+    robot = _build_robot(clock=clock, fake_audio=False, ai=CloudAI(), eyes=eyes)
+    robot.portal = Portal(robot.net)
+    commit = diagnostics.git_commit()
+    robot.link = Link(robot, version=f"{__version__} {commit}".strip())
     boot.mark("robot")
     robot.net.start()
+    robot.link.start()
     boot.mark("network")
     boot.mark("ready")
     robot.light.set("off")
     print(f"yamper {__version__} is ready.")
-    if portal is not None:
-        print(f"settings page: {portal.address()} (code {portal.pin})")
     boot.report()
 
     stop = lambda: robot.stop()  # noqa: E731
@@ -468,8 +467,8 @@ def run_robot(
         check_force_setup(robot.button, robot.net)
         code = robot.run()
     finally:
-        if portal is not None:
-            portal.stop()
+        robot.link.stop()
+        robot.portal.stop()
         robot.net.stop()
         if robot.running:
             robot.close()
@@ -504,9 +503,9 @@ def main(argv=None) -> int:
         help="with --simulate: start the simulated clock at an ISO time or unix timestamp",
     )
     parser.add_argument(
-        "--portal",
-        action="store_true",
-        help="with --simulate: also start the settings page",
+        "--site",
+        metavar="URL",
+        help="with --simulate: connect to the website at this address, as a real Yamper does",
     )
     parser.add_argument(
         "--render-face",
@@ -538,8 +537,8 @@ def main(argv=None) -> int:
         parser.error("--script requires --simulate")
     if args.fixed_time and not args.simulate:
         parser.error("--fixed-time requires --simulate")
-    if args.portal and not args.simulate:
-        parser.error("--portal requires --simulate")
+    if args.site and not args.simulate:
+        parser.error("--site requires --simulate")
     if (args.json or args.hardware) and not args.doctor:
         parser.error("--json and --hardware require --doctor")
 
@@ -549,7 +548,7 @@ def main(argv=None) -> int:
         real_ai=args.real_ai,
         script=args.script,
         fixed_time=args.fixed_time,
-        portal_enabled=args.portal if args.simulate else None,
+        site=args.site or "",
     )
     if code == service.RESTART_EXIT_CODE and not service.under_systemd():
         code = service.restart_self()

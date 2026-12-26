@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
-from . import persona
+from . import config, persona
 from .clock import Clock
 from .memory import Memory, from_speaker, learnable_fact, spoken_list, tidy
 from .mood import Mood
@@ -56,8 +56,6 @@ class DeviceInfo(Protocol):
     def battery(self) -> tuple[float, bool] | None: ...
     def wifi_name(self) -> str | None: ...
     def online(self) -> bool: ...
-    def portal_address(self) -> str | None: ...
-    def portal_pin(self) -> str: ...
 
 
 # --- Understanding numbers, durations and clock times --------------------------------
@@ -424,18 +422,15 @@ def _wifi(skills: Skills, match: re.Match[str]) -> Reply:
     r"how (?:do|can) i (?:change|open) (?:your |the )?settings",
 )
 def _settings_page(skills: Skills, match: re.Match[str]) -> Reply:
-    address = skills.device.portal_address()
-    if not address:
-        return Reply("My settings page is not available right now.", "confused")
-    pin = skills.device.portal_pin()
+    left, right = config.site_on_eyes()
     return Reply(
-        "Look at my eyes. Open that address on your phone and type the code.",
+        "Open my website on your phone. The address is on my eyes.",
         "happy",
         ends=True,
         common=True,
-        show="portal",
-        linger=45.0,
-        data={"address": address, "pin": pin},
+        show="words",
+        linger=20.0,
+        data={"left": left, "right": right},
     )
 
 
@@ -714,7 +709,7 @@ def _recall(skills: Skills, match: re.Match[str]) -> Reply:
     if facts:
         parts.append(f"I remember that {spoken_list(from_speaker(f) for f in facts[-4:])}.")
         if len(facts) > 4:
-            parts.append(f"And {len(facts) - 4} more things. They are on my settings page.")
+            parts.append(f"And {len(facts) - 4} more things. They are on my website.")
     if not parts:
         return Reply("Nothing yet! Say: remember that, and then a fact.", "curious", common=True)
     return Reply(" ".join(parts), "proud")

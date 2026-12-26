@@ -7,9 +7,12 @@ pytest without touching GPIO, I2C, sound devices or the network.
 
 from __future__ import annotations
 
+import os
+import struct
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 from . import config
@@ -34,6 +37,15 @@ class Display(Protocol):
 class ButtonInput(Protocol):
     def is_pressed(self) -> bool: ...
     def wait_for_press(self, timeout: float | None = None) -> bool: ...
+    def cleanup(self) -> None: ...
+
+
+class DialInput(Protocol):
+    def turned(self) -> int:
+        """Clicks since the last question; to the right is positive."""
+        ...
+
+    def is_pressed(self) -> bool: ...
     def cleanup(self) -> None: ...
 
 
@@ -116,6 +128,33 @@ class FakeButton:
 
     def cleanup(self) -> None:
         self.cleaned = True
+
+
+class FakeDial:
+    """A dial that is moved by calling ``turn``, ``press`` and ``release``."""
+
+    def __init__(self) -> None:
+        self.clicks = 0
+        self.pressed = False
+
+    def turn(self, clicks: int) -> None:
+        self.clicks += clicks
+
+    def press(self) -> None:
+        self.pressed = True
+
+    def release(self) -> None:
+        self.pressed = False
+
+    def turned(self) -> int:
+        clicks, self.clicks = self.clicks, 0
+        return clicks
+
+    def is_pressed(self) -> bool:
+        return self.pressed
+
+    def cleanup(self) -> None:
+        self.release()
 
 
 class FakeLed:
@@ -402,6 +441,63 @@ class GpioButton:
             pass
 
 
+class KernelDial:
+    """The dial, read from the two drivers that install.sh turns on in config.txt.
+
+    The kernel counts the clicks with interrupts. That costs almost nothing and never misses
+    a click, while watching the pins from Python would keep the processor busy.
+    """
+
+    _EVENT = struct.Struct("llHHi")  # time (two numbers), type, code, value
+    _KEY, _TURN = 1, 2
+
+    def __init__(self, inputs: Path = Path("/sys/class/input"), devices: Path = Path("/dev/input")):
+        self._files: list[int] = []
+        self._clicks = 0
+        self._pressed = False
+        for driver in ("rotary@", "button@"):
+            for name in sorted(inputs.glob("event*/device/name")):
+                if name.read_text().startswith(driver):
+                    path = devices / name.parent.parent.name
+                    self._files.append(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+                    break
+            else:
+                self.cleanup()
+                raise FileNotFoundError(f"no driver for the dial ({driver[:-1]})")
+
+    def _read(self) -> None:
+        for file in self._files:
+            while True:
+                try:
+                    data = os.read(file, self._EVENT.size * 32)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    return
+                whole = len(data) - len(data) % self._EVENT.size
+                for *_, kind, _code, value in self._EVENT.iter_unpack(data[:whole]):
+                    if kind == self._TURN:
+                        self._clicks += value
+                    elif kind == self._KEY:
+                        self._pressed = value != 0
+                if not data:
+                    break
+
+    def turned(self) -> int:
+        self._read()
+        clicks, self._clicks = self._clicks, 0
+        return clicks
+
+    def is_pressed(self) -> bool:
+        self._read()
+        return self._pressed
+
+    def cleanup(self) -> None:
+        for file in self._files:
+            os.close(file)
+        self._files.clear()
+
+
 class GpioLed:
     def __init__(self, pin: int | None = None, gpio: Any = None):
         if gpio is None:
@@ -551,6 +647,15 @@ class SoundDeviceSpeaker:
 
 def open_display(address: int) -> Display:
     return OledDisplay(address)
+
+
+def open_dial() -> DialInput:
+    """The dial, or one that never moves: Yamper works without it too."""
+    try:
+        return KernelDial()
+    except OSError as exc:
+        print(f"WARNING: the dial does not work ({exc}); run software/install.sh and restart")
+        return FakeDial()
 
 
 def open_button() -> tuple[ButtonInput, Led, bool]:

@@ -178,15 +178,10 @@ def test_offline_and_missing_key_show_between_normal_eyes(robot):
         shown.add(robot.eyes.state)
     assert shown == {"idle", "setup_needed"}
 
-    robot.portal = SimpleNamespace(address=lambda: "http://192.168.1.5:8080", pin="123456")
-    for _ in range(40):
-        robot.test.clock.advance(1)
-        robot.touch()
-        robot.tick()
-        shown.add(robot.eyes.state)
-        if robot.eyes.state == "portal":
-            assert robot.eyes.face.data["pin"] == "123456"
-    assert shown == {"idle", "setup_needed", "portal"}
+    robot.link = SimpleNamespace(code="K7M4", paired=False)
+    robot.tick()
+    assert robot.eyes.state == "words"
+    assert robot.eyes.face.data == {"left": "K7", "right": "M4"}
 
 
 def test_setup_hotspot_shows_how_to_connect(robot):
@@ -253,4 +248,8 @@ def test_volume_and_brightness_take_effect_at_once(robot):
     assert robot.eyes.left.brightness == 30
     robot.settings.set("sounds", True)
     robot.settings.set("volume", 20)
+    assert robot.eyes.state == "level" and robot.eyes.face.data == {"percent": 20}
+    deadline = time.monotonic() + 5
+    while not robot.voice.speaker.gains and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert robot.voice.speaker.gains[-1] == pytest.approx(0.04)

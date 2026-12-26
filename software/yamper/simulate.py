@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from . import errors
+from .apps import ToolCall
 from .battery import BatteryReading
 from .clock import Clock
 from .dsp import Clip
 from .errors import ServiceError
 from .face import Face, H, W
+from .openrouter import Account
 
 
 def _error_kind(value: Any) -> str:
@@ -31,7 +33,8 @@ class MockAI:
 
     ``scripts`` is a list of turns. A turn can be a plain reply string, or a dict:
     ``{"transcript": ..., "reply": ..., "error": "timeout", "transcribe_error": ...,
-    "tts_error": ...}``. Scripts are consumed in order; after the last one, MockAI
+    "tts_error": ..., "tool": {"name": ..., "arguments": {...}}}``.
+    Scripts are consumed in order; after the last one, MockAI
     replies with ``[happy] You said: <text>``.
     """
 
@@ -44,6 +47,10 @@ class MockAI:
         chunk_size: int = 12,
         clock: Clock | None = None,
     ):
+        self.account = Account()
+        self.brain: Any = lambda: "free"
+        self.limit: Any = lambda: 5.0
+        self.seconds = 0.0  # how long a spoken line takes; 0 is one short sound
         self.scripts = [
             ({"reply": item} if isinstance(item, str) else dict(item)) for item in (scripts or [])
         ]
@@ -76,8 +83,10 @@ class MockAI:
         self._pending = script
         return str(script.get("transcript", self.transcript))
 
-    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
-        self.messages.append(messages)
+    def stream(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+    ) -> Iterator[str | ToolCall]:
+        self.messages.append(list(messages))
         if self.llm_error:
             raise ServiceError(_error_kind(self.llm_error), "llm")
         if self._pending is not None:
@@ -89,6 +98,11 @@ class MockAI:
             raise ServiceError(_error_kind(kind), "llm")
         if script.get("tts_error"):
             self._pending_tts_error = str(script["tts_error"])
+        call = script.get("tool")
+        if call and tools and messages[-1].get("role") != "tool":
+            self.scripts.insert(0, {key: script[key] for key in script if key != "tool"})
+            yield ToolCall("call-1", call["name"], call.get("arguments", {}))
+            return
         user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
         reply = str(script.get("reply") or f"[happy] You said: {user}")
         self.last_reply = reply
@@ -151,6 +165,12 @@ class SimWifi:
         self.name = name
         self.is_online = True
         return True
+
+    def forget(self) -> None:
+        self.name, self.is_online = None, False
+
+    def bars(self) -> int:
+        return 3
 
 
 class SimBattery:
@@ -232,7 +252,8 @@ def render_frames(
         "alarm",
         "level",
         "muted",
-        "portal",
+        "words",
+        "menu",
         "power_off",
         "updating",
     ]
@@ -257,13 +278,9 @@ def render_frames(
 
 def _sample_data(state: str) -> dict[str, Any]:
     samples: dict[str, dict[str, Any]] = {
-        "wifi_setup": {
-            "ssid": "Yamper Setup",
-            "password": "",
-            "address": "http://192.168.4.1:8080",
-            "pin": "123456",
-        },
-        "portal": {"address": "http://192.168.1.5:8080", "pin": "123456"},
+        "wifi_setup": {"ssid": "Yamper Setup", "password": ""},
+        "words": {"left": "K7", "right": "M4"},
+        "menu": {"left": "Wake word", "right": "Hey Yamper"},
         "battery": {"percent": 64, "charging": False},
         "charging": {"percent": 64},
         "low_battery": {"percent": 12},

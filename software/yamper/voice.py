@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 import threading
 import time
 from collections import OrderedDict
@@ -32,6 +33,7 @@ class Voice:
         self.settings = settings
         self.cache_dir = cache_dir or state_dir() / "cache" / "speech"
         self.on_level: Callable[[float], None] | None = None
+        self.saying = ""  # the words that sound right now, for the website
         self._memory: OrderedDict[str, Clip] = OrderedDict()
         self._lock = threading.Lock()  # one sound at a time
         self._memory_lock = threading.Lock()
@@ -115,24 +117,53 @@ class Voice:
     def _gain(self) -> float:
         return 0.0 if self.settings.muted else volume_gain(self.settings.volume)
 
-    def play(self, clip: Clip, cancel: threading.Event | None = None) -> bool:
+    def play(self, clip: Clip, cancel: threading.Event | None = None, text: str = "") -> bool:
         """Play a clip. Returns False when the speaker failed; cancelling is not a failure."""
         if self._gain() == 0.0:
             return True
+        cancel = cancel or threading.Event()
         with self._lock:
-            return self.speaker.play(clip, self._gain, cancel or threading.Event(), self.on_level)
+            if cancel.is_set():
+                return True
+            self.saying = text
+            try:
+                return self.speaker.play(clip, self._gain, cancel, self.on_level)
+            finally:
+                self.saying = ""
 
     def say(
-        self, text: str, *, common: bool = False, cancel: threading.Event | None = None
+        self,
+        text: str,
+        *,
+        common: bool = False,
+        quick: bool = False,
+        cancel: threading.Event | None = None,
     ) -> bool:
-        """Say one of Yamper's own lines. Failing to speak never raises."""
+        """Say one of Yamper's own lines. Failing to speak never raises.
+
+        ``quick`` is for the dial: use the cache, or else the voice on the robot itself. It
+        does not wait for the internet, so it also works without it.
+        """
         if self._gain() == 0.0:
             return True
         try:
-            clip = self.synthesize(text, common=common)
+            clip = None
+            offline = getattr(self.ai, "speak_offline", None)
+            if quick and offline and not self.is_cached(text):
+                try:
+                    clip = normalise(offline(text, self.settings.speech_rate))
+                except (ServiceError, OSError, subprocess.SubprocessError):
+                    pass  # no such voice here; the normal way may still work
+            if clip is None:
+                clip = self.synthesize(text, common=common)
         except ServiceError:
             return False
-        return self.play(clip, cancel)
+        return self.play(clip, cancel, text)
+
+    def chirp(self, name: str) -> None:
+        """A small sound for something someone does right now. Skipped while Yamper talks."""
+        if not self._lock.locked():
+            threading.Thread(target=self.effect, args=(name,), daemon=True).start()
 
     def effect(self, name: str, cancel: threading.Event | None = None) -> bool:
         if not self.settings.sounds or self._gain() == 0.0:

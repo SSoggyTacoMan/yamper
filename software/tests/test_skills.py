@@ -18,8 +18,6 @@ class FakeDevice:
         self.battery_value = (86.0, False)
         self.wifi = "Home"
         self.is_online = True
-        self.address = "http://192.168.1.5:8080"
-        self.pin = "123456"
 
     def battery(self):
         return self.battery_value
@@ -29,12 +27,6 @@ class FakeDevice:
 
     def online(self):
         return self.is_online
-
-    def portal_address(self):
-        return self.address
-
-    def portal_pin(self):
-        return self.pin
 
 
 @pytest.fixture
@@ -115,12 +107,11 @@ def test_time_date_battery_wifi_and_help(world):
     assert say(world, "play chess") is None
 
 
-def test_portal_and_volume_and_brightness(world):
+def test_website_and_volume_and_brightness(world):
     reply = say(world, "open your settings page")
-    assert reply.show == "portal" and reply.data["pin"] == "123456"
-    assert reply.ends is True and reply.linger == 45.0
-    world.device.address = None
-    assert "not available" in say(world, "settings").speech
+    assert reply.show == "words" and "".join(reply.data.values()) == "127.0.0.1:1"
+    assert reply.ends is True and reply.linger == 20.0
+    assert config.site_on_eyes("https://yamper.ssoggy.com") == ("yamper.", "ssoggy.com")
     assert say(world, "volume to 50").speech == "Volume 50 percent."
     assert world.settings.volume == 50
     assert "65" in say(world, "turn it up").speech

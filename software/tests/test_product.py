@@ -40,6 +40,14 @@ def test_wires_go_to_the_pins_the_software_uses():
     assert (_bcm("Microphone", "SD"), _bcm("Amplifier", "DIN")) == (20, 21)
 
 
+def test_dial_drivers_use_the_pins_of_the_dial():
+    install = (REPO / "software/install.sh").read_text()
+    turn = re.search(r"rotary-encoder,pin_a=(\d+),pin_b=(\d+)", install)
+    press = re.search(r"gpio-key,gpio=(\d+)", install)
+    assert [int(n) for n in turn.groups()] == [_bcm("Dial", "A"), _bcm("Dial", "B")]
+    assert int(press.group(1)) == _bcm("Dial", "1")
+
+
 def test_every_part_has_power_and_nothing_gets_5_volt_by_mistake():
     grounded = {part for part, _, pin in wires.WIRES if wires.HEADER[pin] == "GND"}
     assert grounded == {part for part, *_ in wires.WIRES}
@@ -115,6 +123,6 @@ def test_links_and_repository_paths_in_documents_exist(document):
 def test_settings_in_the_documents_are_real():
     names = {name.upper() for name in config.Config.__dataclass_fields__} | {"MAX_HISTORY"}
     example = (REPO / "software/.env.example").read_text()
-    extra = {"AUDIO_PROVIDER", "SENTRY_DSN", "YAMPER_STATE_DIR"}
+    extra = {"AUDIO_PROVIDER", "SENTRY_DSN", "YAMPER_STATE_DIR", "YAMPER_SITE"}
     for name in re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=", example, re.M):
         assert name in names | extra or name.startswith("SENTRY_"), name

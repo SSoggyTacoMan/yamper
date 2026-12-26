@@ -57,6 +57,7 @@ class UpdateManager:
         self._lock = threading.Lock()
         self._updating = False
         self._message = ""
+        self._failed = False
         self._last_check: dict[str, Any] | None = None
         self._updated_at = 0.0
 
@@ -94,7 +95,7 @@ class UpdateManager:
         return out if code == 0 else ""
 
     def summary(self) -> dict[str, Any]:
-        """Cheap information for the portal and --version, no network."""
+        """Cheap information for the support file, no network."""
         if not self._is_repo():
             return {
                 "version": __version__,
@@ -121,7 +122,7 @@ class UpdateManager:
     # --- check and install ---
 
     def check(self) -> dict[str, Any]:
-        """Ask the remote for new commits. Returns a dictionary for the portal."""
+        """Ask the remote for new commits. Returns what was found."""
         result: dict[str, Any] = {
             "checked": False,
             "available": False,
@@ -170,11 +171,19 @@ class UpdateManager:
     def updating(self) -> bool:
         return self._updating
 
+    @property
+    def state(self) -> str:
+        """For the website: "installing", "undone", "failed" or "ok"."""
+        if self._updating:
+            return "installing"
+        return "failed" if self._failed else "ok"
+
     def install(self) -> tuple[bool, str]:
         """Fetch and fast-forward. Returns (ok, message safe to show the owner)."""
         if not self._lock.acquire(blocking=False):
             return False, "An update is already running."
         self._updating = True
+        self._failed = False
         self._message = "Updating..."
         old = ""
         try:
@@ -202,6 +211,10 @@ class UpdateManager:
                 return self._fail("Could not compare versions.")
             if count == "0":
                 self._message = "Yamper is already up to date."
+                return True, self._message
+            if undone_update() and undone_update() == self._commit(target):
+                self._failed = True
+                self._message = "The newest version did not work here, so I wait for the next one."
                 return True, self._message
             code, _, _ = self._git("merge", "--ff-only", target)
             if code != 0:
@@ -251,6 +264,7 @@ class UpdateManager:
 
     def _fail(self, message: str) -> tuple[bool, str]:
         self._message = message
+        self._failed = True
         print("update:", message)
         return False, message
 
@@ -317,5 +331,5 @@ def confirm_start() -> None:
 
 
 def undone_update() -> str:
-    """The version that was undone after crashing, for the settings page."""
+    """The version that was undone after crashing, for the website."""
     return str(_pending_file().load().get("undone") or "")

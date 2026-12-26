@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import io
 import threading
 import time
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 from . import config
 from .face import CX, CY, Face, blank
@@ -33,7 +32,6 @@ class Eyes:
         self._running = False
         self._thread: threading.Thread | None = None
         self._broken = False
-        self._shown: tuple[Any, Any] = (blank(), blank())
 
     @property
     def state(self) -> str:
@@ -102,20 +100,8 @@ class Eyes:
             draw.ellipse([CX - 26, CY - 26, CX + 26, CY + 26], fill=1)
             draw.ellipse([CX - 12, CY - 12, CX + 12, CY + 12], fill=0)
             right = left
-        self._shown = (left, right)
         self.left.display(left)
         self.right.display(right)
-
-    def snapshot(self) -> bytes:
-        """What the eyes show right now, side by side as a PNG, for the settings page."""
-        left, right = (blank(), blank()) if self.power == OFF else self._shown
-        gap = 24
-        image = Image.new("1", (left.width * 2 + gap, left.height), 0)
-        image.paste(left, (0, 0))
-        image.paste(right, (left.width + gap, 0))
-        buffer = io.BytesIO()
-        image.save(buffer, "PNG")
-        return buffer.getvalue()
 
     def _loop(self) -> None:
         while self._running:

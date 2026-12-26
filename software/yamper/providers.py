@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -18,13 +19,15 @@ from collections.abc import Callable, Iterator
 from typing import Any, Protocol, TypeVar
 
 from . import config, errors
+from .apps import ToolCall
 from .dsp import Clip, decode
 from .errors import ServiceError, classify
+from .openrouter import Account
 
 T = TypeVar("T")
 
 ENDPOINTS: dict[str, tuple[str, str | None]] = {
-    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
+    "openrouter": ("OPENROUTER_API_KEY", None),  # the address is in config.OPENROUTER_URL
     "hackclub": ("HACKCLUB_API_KEY", "https://ai.hackclub.com/proxy/v1"),
     "openai": ("OPENAI_API_KEY", None),
 }
@@ -40,10 +43,17 @@ class AI(Protocol):
     """What a conversation needs; tests and the simulator have their own versions."""
 
     def transcribe(self, wav: bytes) -> str: ...
-    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]: ...
+    def stream(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+    ) -> Iterator[str | ToolCall]: ...
     def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip: ...
     def prewarm(self) -> None: ...
     def has_chat_key(self) -> bool: ...
+    def unblock(self) -> None: ...
+
+    account: Account
+    brain: Callable[[], str]
+    limit: Callable[[], float]
 
 
 def has_key(provider: str) -> bool:
@@ -59,11 +69,15 @@ class CloudAI:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         on_error: Callable[[ServiceError], None] | None = None,
+        account: Account | None = None,
     ):
+        self.account = account or Account()
+        self.brain: Callable[[], str] = lambda: config.BRAIN
+        self.limit: Callable[[], float] = lambda: config.MONTHLY_LIMIT
         self._monotonic = monotonic
         self._sleep = sleep
         self._on_error = on_error
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[tuple[str, str], Any] = {}
         self._lock = threading.Lock()
         self._blocked: dict[tuple[str, str], tuple[float, ServiceError]] = {}
 
@@ -84,6 +98,20 @@ class CloudAI:
     def has_chat_key(self) -> bool:
         return bool(self.order("llm"))
 
+    def _costs_money(self, service: str) -> bool:
+        return service != "llm" or bool(config.CHAT_MODEL) or self.brain() != "free"
+
+    def _within_limit(self, service: str, names: list[str]) -> list[str]:
+        """Without OpenRouter, when this month's money is used up."""
+        if "openrouter" not in names or not self._costs_money(service):
+            return names
+        if not self.account.over(self.limit()):
+            return names
+        rest = [name for name in names if name != "openrouter"]
+        if not rest or (service == "llm" and config.LLM_PROVIDER == "openrouter"):
+            raise ServiceError(errors.LIMIT, service)
+        return rest
+
     def _block(self, service: str, provider: str, error: ServiceError) -> None:
         seconds = max(errors.COOLDOWN.get(error.kind, 0.0), error.retry_after)
         if seconds:
@@ -98,6 +126,7 @@ class CloudAI:
         names = self.order(service)
         if not names:
             raise ServiceError(errors.NO_KEY, service)
+        names = self._within_limit(service, names)
         now = self._monotonic()
         blocked = {
             name: self._blocked[(service, name)][1]
@@ -138,17 +167,20 @@ class CloudAI:
     # --- OpenAI-compatible clients ---
 
     def _client(self, provider: str, timeout: float) -> Any:
+        key_name, base_url = ENDPOINTS[provider]
+        if provider == "openrouter" and base_url is None:
+            base_url = f"{config.OPENROUTER_URL}/api/v1"
+        key = getattr(config, key_name)
         with self._lock:
-            if provider not in self._clients:
+            if (provider, key) not in self._clients:
                 from openai import OpenAI
 
-                key_name, base_url = ENDPOINTS[provider]
                 # max_retries=0: _call retries. Stacking the SDK's own retries on top
                 # would triple the wait when a provider is down.
-                self._clients[provider] = OpenAI(
-                    api_key=getattr(config, key_name), base_url=base_url, max_retries=0
+                self._clients[(provider, key)] = OpenAI(
+                    api_key=key, base_url=base_url, max_retries=0
                 )
-            return self._clients[provider].with_options(timeout=timeout)
+            return self._clients[(provider, key)].with_options(timeout=timeout)
 
     def prewarm(self) -> None:
         """Open the connection to the language model while the owner is still talking."""
@@ -210,14 +242,19 @@ class CloudAI:
 
     # --- Language model ---
 
-    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
-        """Yield the reply in pieces. Falls back only while nothing was said yet."""
+    def stream(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+    ) -> Iterator[str | ToolCall]:
+        """Yield the reply in pieces. Falls back only while nothing was said yet.
+
+        A ``ToolCall`` comes last, when the model wants to look something up first.
+        """
         first: ServiceError | None = None
         for provider in self._available("llm"):
             for number in range(config.RETRY_ATTEMPTS):
                 started = False
                 try:
-                    for piece in self._stream(provider, messages):
+                    for piece in self._stream(provider, messages, tools):
                         started = True
                         yield piece
                     if started:
@@ -234,28 +271,49 @@ class CloudAI:
         assert first is not None
         raise first
 
-    def _stream(self, provider: str, messages: list[dict[str, str]]) -> Iterator[str]:
+    def _model(self, provider: str) -> str:
+        if provider == config.LLM_PROVIDER and config.CHAT_MODEL:
+            return config.CHAT_MODEL
+        if provider == "openrouter":
+            return config.BRAINS.get(self.brain(), config.BRAINS["free"])
+        return config.DEFAULT_CHAT_MODELS[provider]
+
+    def _stream(
+        self, provider: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+    ) -> Iterator[str | ToolCall]:
         if provider == "mock":
             yield f"[happy] You said: {messages[-1]['content']}"
             return
-        model = (
-            config.CHAT_MODEL
-            if provider == config.LLM_PROVIDER
-            else config.DEFAULT_CHAT_MODELS[provider]
-        )
         # Current OpenAI models reject max_tokens; the other providers document it.
         limit = "max_completion_tokens" if provider == "openai" else "max_tokens"
+        options: dict[str, Any] = {limit: MAX_REPLY_TOKENS}
+        if tools:
+            options["tools"] = tools
         stream = self._client(provider, config.LLM_TIMEOUT).chat.completions.create(
-            model=model, messages=messages, stream=True, **{limit: MAX_REPLY_TOKENS}
+            model=self._model(provider), messages=messages, stream=True, **options
         )
+        calls: dict[int, list[str]] = {}
         try:
             for chunk in stream:
                 choices = getattr(chunk, "choices", None)
-                piece = getattr(choices[0].delta, "content", None) if choices else None
+                delta = choices[0].delta if choices else None
+                piece = getattr(delta, "content", None)
                 if piece:
                     yield piece
+                for part in getattr(delta, "tool_calls", None) or []:
+                    call = calls.setdefault(part.index, ["", "", ""])
+                    call[0] = part.id or call[0]
+                    if part.function:
+                        call[1] += part.function.name or ""
+                        call[2] += part.function.arguments or ""
         finally:
             stream.close()
+        for number, name, arguments in calls.values():
+            try:
+                values = json.loads(arguments or "{}")
+            except ValueError:
+                values = {}
+            yield ToolCall(number, name, values if isinstance(values, dict) else {})
 
     # --- Text to speech ---
 
@@ -275,7 +333,7 @@ class CloudAI:
 
             return render("listen")
         if provider == "espeak":
-            return self._speak_offline(text, rate)
+            return self.speak_offline(text, rate)
         if provider == "free":
             from gtts import gTTS
 
@@ -310,7 +368,7 @@ class CloudAI:
         return decode(audio, timeout=config.PLAYBACK_TIMEOUT, **options)
 
     @staticmethod
-    def _speak_offline(text: str, rate: float) -> Clip:
+    def speak_offline(text: str, rate: float = 1.0) -> Clip:
         """A robotic but always available voice, so Yamper can explain what is wrong."""
         if shutil.which(ESPEAK) is None:
             raise ServiceError(errors.OFFLINE, "espeak", "not installed")

@@ -47,6 +47,13 @@ class FakeWifi:
         self.calls.append("stop_hotspot")
         self.hotspot = False
 
+    def forget(self):
+        self.calls.append("forget")
+        self.name, self.is_online = None, False
+
+    def bars(self):
+        return 2
+
     def connect(self, name, password):
         self.calls.append(("connect", name, password))
         if self.connect_ok:

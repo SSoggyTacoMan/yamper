@@ -189,7 +189,7 @@ def test_google_voice_and_offline_voice(monkeypatch):
 
     monkeypatch.setattr(providers.shutil, "which", lambda _name: None)
     with pytest.raises(errors.ServiceError) as caught:
-        providers.CloudAI._speak_offline("Hi", 1.0)
+        providers.CloudAI.speak_offline("Hi", 1.0)
     assert caught.value.kind == errors.OFFLINE
     monkeypatch.setattr(providers.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
@@ -199,5 +199,5 @@ def test_google_voice_and_offline_voice(monkeypatch):
         return type("Result", (), {"stdout": dsp.encode_wav(TONE, 22050)})()
 
     monkeypatch.setattr(providers.subprocess, "run", run)
-    assert providers.CloudAI._speak_offline("Hi", 1.0).rate == 22050
+    assert providers.CloudAI.speak_offline("Hi", 1.0).rate == 22050
     assert calls[0][1] == b"Hi" and "Hi" not in calls[0][0]  # not visible in the process list
