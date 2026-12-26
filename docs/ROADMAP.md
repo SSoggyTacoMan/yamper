@@ -14,9 +14,9 @@ Legend: `[ ]` open, `[~]` partly done, `[x]` done on software/simulation (not Pi
 
 - [x] Keep the existing uncommitted session work intact; review/fix it and keep tests green
   on Python 3.11 + 3.13.
-- [ ] Delete/retire the outdated `systemd/yamper.service` once the owner confirms; leave
+- [x] Delete/retire the outdated `systemd/yamper.service` once the owner confirms; leave
   the `software/systemd/yamper.service` as the only installable unit.
-  *Waits for the owner's yes.*
+  *Deleted on 26 December 2026, with the owner's yes.*
 - [x] Decide safe defaults for the owner's open questions (open hotspot warning, idle
   shutdown, root service) without silently deleting hardware files; document them.
   *See "Decisions" in `docs/SOFTWARE.md`.*

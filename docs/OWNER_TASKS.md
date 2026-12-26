@@ -62,7 +62,6 @@ Only you can do these: they need the printer, the real parts or your keys. Nothi
 
 ## Decisions for you
 
-- [ ] Delete the outdated `systemd/yamper.service` in the main folder?
-- [ ] Delete `hardware/cad/archive/v11` (185 MB) once version 12 has been printed and fits?
+- [ ] Delete `hardware/cad/archive/v11` (185 MB) once version 12 has been printed and fits. *You already said yes; it only waits for the print.*
 - [ ] Password on the setup hotspot (`WIFI_SETUP_AP_PASSWORD`), or keep it open? Default: open, with a warning.
 - [ ] Turn off by itself after some time (**Settings, Sleep**)? Default: off.

@@ -77,7 +77,6 @@ CI does the same on Python 3.11, 3.12 and 3.13, and checks the case.
 | Wake word, so that you need no button? | A setting, off by default, and only while charging | See below |
 | Turn off by itself when nobody uses it? | It can, but it is off. **Settings, Sleep** | You have to walk to the robot to turn it on again. Until then it sleeps after 5 minutes with its eyes off |
 | Password on the setup hotspot? | Optional | It would have to be written on the robot. The page warns when there is none |
-| `systemd/yamper.service` in the main folder | Outdated, not used | Waits for the owner to delete it |
 
 ## Wake word
 
