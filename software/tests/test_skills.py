@@ -172,7 +172,7 @@ def test_timers_and_reminders_and_alarms(world):
     assert "left on your timer" in listed.speech
     assert "more" in listed.speech
     assert say(world, "how long is left on the timer").speech
-    assert say(world, "cancel the timer").speech == "Your timer is cancelled."
+    assert say(world, "cancel that timer").speech == "Your timer is cancelled."
     assert say(world, "cancel all timers").speech.startswith("I cancelled")
     assert say(world, "cancel the timer").speech == "There is no timer to cancel."
     assert say(world, "set a timer for 0 seconds") is None
@@ -265,3 +265,30 @@ def test_as_heard_keeps_original_case(world, tmp_path):
     world.skills._heard = "Remind me to Call Mum"
     assert world.skills.as_heard("call mum") == "Call Mum"
     assert world.skills.as_heard("missing words") == "missing words"
+
+
+@pytest.mark.parametrize(
+    ("said", "name"),
+    [
+        ("Sam", "Sam"),
+        ("I'm Sam", "Sam"),
+        ("Hi, I'm Anna-Lena.", "Anna-Lena"),
+        ("My name is Mary Jane", "Mary Jane"),
+        ("Stop", ""),
+        ("Tell stories", ""),
+        ("I'm hungry", ""),
+        ("What time is it", ""),
+        ("I don't know", ""),
+    ],
+)
+def test_only_a_name_is_taken_as_a_name(world, said, name):
+    world.skills.expect_name()
+    say(world, said)
+    assert world.settings.owner_name == name
+
+
+def test_greeting_first_asks_for_the_name_again(world):
+    world.skills.expect_name()
+    reply = say(world, "Hello!")
+    assert reply.listen and "your name" in reply.speech
+    assert "Sam" in say(world, "Sam").speech

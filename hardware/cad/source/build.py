@@ -1,6 +1,6 @@
 """Make every file in hardware/cad from the source, and check that it all fits.
 
-    uv run --python 3.12 --with-requirements hardware/cad/source/requirements.txt \\
+    uv run --no-project --python 3.12 --with-requirements hardware/cad/source/requirements.txt \\
         hardware/cad/source/build.py
 
 ``--check`` only checks and writes nothing.

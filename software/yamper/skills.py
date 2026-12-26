@@ -200,6 +200,19 @@ _YES = re.compile(
 )
 _NO = re.compile(r"(?:no|nope|nah|don't|cancel|stop|never ?mind)(?: .*)?")
 
+_GREETING = re.compile(
+    r"(?:hello|hi|hey|hiya|howdy|good (?:morning|afternoon|evening|day))(?: (?:there|again|buddy|you))?"
+)
+_GREETING_START = re.compile(r"^(?:hello|hi|hey) (?=.)")
+# Short sentences that are not an answer to "What's your name?".
+_NOT_A_NAME = frozenset(
+    """a an the and or not no nope yes yeah yep ok okay sure please thanks thank what what's who why
+    when where how which can could do does did is are am will would tell say show play sing set get
+    turn go come let let's make give help stop wait good bad fine great cool wow nice hello hi hey
+    i me my you your it that this there here something nothing nobody secret guess know don't fun
+    hungry tired bored happy sad ready sorry maybe later never mind""".split()
+)
+
 Handler = Callable[["Skills", re.Match[str]], "Reply | None"]
 _HANDLERS: list[tuple[re.Pattern[str], Handler]] = []
 
@@ -285,12 +298,16 @@ class Skills:
         """Yamper just asked for a name, so a single word is enough of an answer."""
 
         def answer(sentence: str) -> Reply | None:
-            name = re.sub(r"^(?:(?:i'm|i am|it's|it is|this is|my name is|call me) )", "", sentence)
-            return (
-                self.learn_name(name)
-                if re.fullmatch(r"[a-z][a-z'-]+(?: [a-z'-]+)?", name)
-                else None
+            if _GREETING.fullmatch(sentence):
+                return self.ask("Hi! What's your name?", answer, seconds=600)
+            name = _GREETING_START.sub("", sentence)
+            name = re.sub(
+                r"^(?:i'm|i am|it's|it is|this is|my name is|my name's|call me) ", "", name
             )
+            is_command = any(pattern.fullmatch(sentence) for pattern, _ in _HANDLERS)
+            if is_command or not re.fullmatch(r"[a-z][a-z'-]+(?: [a-z'-]+)?", name):
+                return None
+            return None if _NOT_A_NAME.intersection(name.split()) else self.learn_name(name)
 
         self.ask("", answer, seconds=600)
 
@@ -641,7 +658,7 @@ def _list_timers(skills: Skills, match: re.Match[str]) -> Reply | None:
 
 
 @skill(
-    r"(?:cancel|stop|delete|remove|clear|turn off|end)(?: (all|every))?(?: of)?(?: the| my)?(?: next)? "
+    r"(?:cancel|stop|delete|remove|clear|turn off|end)(?: (all|every))?(?: of)?(?: the| my| that| this)?(?: next)? "
     r"(timer|alarm|reminder|countdown)(s?)"
 )
 def _cancel_timer(skills: Skills, match: re.Match[str]) -> Reply:

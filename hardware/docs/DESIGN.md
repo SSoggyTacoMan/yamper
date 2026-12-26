@@ -15,7 +15,7 @@ Version 12. The whole case is one Python program, [`hardware/cad/source`](../cad
 After a change, make everything again:
 
 ```bash
-uv run --python 3.12 --with-requirements hardware/cad/source/requirements.txt hardware/cad/source/build.py
+uv run --no-project --python 3.12 --with-requirements hardware/cad/source/requirements.txt hardware/cad/source/build.py
 ```
 
 It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.step` opens in Fusion, FreeCAD or Onshape and has all parts in their place.

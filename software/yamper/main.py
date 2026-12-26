@@ -4,6 +4,7 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -103,6 +104,14 @@ def _parse_fixed_time(value: str | None) -> float | None:
     return moment.timestamp()
 
 
+def _pretend(what: str) -> Callable[[], bool]:
+    def command() -> bool:
+        print(f"(simulated: {what})")
+        return True
+
+    return command
+
+
 def _build_robot(
     *,
     clock: Clock,
@@ -148,8 +157,9 @@ def _build_robot(
         battery=battery,
         settings=settings,
         clock=clock,
-        shutdown=power.shutdown_now,
-        reboot=power.reboot_now,
+        # Never the real commands in the simulator: that would turn off your own computer.
+        shutdown=_pretend("the Pi turns off") if sim else power.shutdown_now,
+        reboot=_pretend("the Pi restarts") if sim else power.reboot_now,
     )
     portal: Portal | None = None
     if portal_enabled and config.PORTAL_ENABLED:

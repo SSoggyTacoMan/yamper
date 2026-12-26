@@ -548,3 +548,17 @@ def test_simulator_can_change_the_world(tmp_path, capsys, monkeypatch):
     assert "network: online -> offline" in out and "network: offline -> online" in out
     assert "Thursday, January 1" in out
     assert "unknown command" in out
+
+
+@pytest.mark.parametrize("words", ["turn off", "reboot"])
+def test_simulator_never_touches_the_computer_it_runs_on(words, capsys, monkeypatch):
+    def forbidden(*command, **_options):
+        raise AssertionError(f"the simulator ran {command}")
+
+    monkeypatch.setattr("yamper.power.subprocess.run", forbidden)
+    monkeypatch.setattr("yamper.wifi.subprocess.run", forbidden)
+    monkeypatch.setattr("yamper.update.subprocess.run", forbidden)
+    lines = iter([words, "yes", ":quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+    assert main(["--simulate", "--fake-audio"]) == 0
+    assert "(simulated: the Pi" in capsys.readouterr().out
