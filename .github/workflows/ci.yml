@@ -24,7 +24,25 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r software/requirements.txt -r software/requirements-dev.txt
-      - name: Ruff critical checks
-        run: ruff check software
+      - name: Ruff
+        run: |
+          ruff check software hardware
+          ruff format --check software hardware
+      - name: Mypy
+        run: mypy
       - name: Pytest (hardware and network mocked)
         run: pytest --cov=yamper --cov-report=term-missing
+
+  case:
+    # Builds the 3D model and checks that every part fits in it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: hardware/cad/source/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y libgl1
+      - run: python -m pip install -r hardware/cad/source/requirements.txt
+      - run: python hardware/cad/source/build.py --check

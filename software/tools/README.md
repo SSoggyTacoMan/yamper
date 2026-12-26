@@ -1,11 +1,13 @@
-# Manual tools
+# Tests for the real parts
 
-Manual hardware/API scripts (real hardware, not run by pytest or CI). Run from `software/` with the project venv active.
+Run these on the Pi, in `software/`, with the service stopped (`sudo systemctl stop yamper`) and the environment active (`source .venv/bin/activate`).
 
-- `test_eyes.py` — Cycles every eye state on both OLED displays for 3 seconds each.
-- `test_button.py` — Prints button press/release events and toggles the button LED.
-- `test_speaker.py` — Plays a 2-second 440 Hz tone on the speaker.
-- `test_mic.py` — Records 3 seconds from the microphone, saves `test_recording.wav`, and plays it back.
-- `test_openai.py` — Sends a short chat prompt and plays the TTS reply using the configured provider (not only OpenAI).
-- `test_hardware.py` — Runs the full guided hardware test: eyes, button, speaker, mic, and API. Exits 1 if anything had a problem.
-- `self_test.py` — Checks config, API key presence, audio devices and programs, internet, WiFi setup permission, eyes, button, speaker, mic level, PiSugar battery if present, and shutdown permission. Exits 1 if anything failed.
+| Tool | What it does |
+|---|---|
+| `self_test.py` | Checks everything it can by itself, and says `OK`, `WARN` or `FAIL`. Start here |
+| `test_hardware.py` | You look, press and listen: eyes, button, speaker, microphone, AI |
+| `test_eyes.py` | Every face, one after the other |
+| `test_button.py` | Counts presses, and turns the light on while you hold |
+| `test_speaker.py` | Plays a sound |
+| `test_mic.py` | Records 3 seconds to `test_recording.wav` and plays it back. Delete the file afterwards |
+| `test_openai.py` | Asks the chosen AI service to say hello. The name is old; it works for every service |

@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from . import __version__, config, diagnostics, network, power, resources, service, simulate
+from . import __version__, config, diagnostics, errors, network, power, resources, service, simulate
 from .battery import BatteryWatcher
 from .boot import BootTimer
 from .clock import Clock, VirtualClock
@@ -33,7 +33,11 @@ from .settings import Settings
 
 SIMULATE_HELP = """Commands:
   type a sentence      talk to Yamper (local skills answer without an LLM)
-  :audio [text]        press the button with a scripted audio clip
+  :audio [text]        hold the button and "say" the text, through the whole audio pipeline
+  :fail KIND           the next answer fails: offline, timeout, auth, rate_limit, unavailable
+  :battery N [plug]    set the battery to N percent, with or without charger
+  :wifi on|off         connect or lose the internet
+  :wait SECONDS        let time pass (needs --fixed-time to skip ahead)
   :state               show eyes, battery, mood and settings
   :sleep / :wake       put Yamper to sleep or wake it
   :render DIR          write eye frames as PNG files
@@ -116,9 +120,9 @@ def _build_robot(
         eyes.start()
         eyes.set_state("boot")
     if sim:
-        button, led, real_button = cast(ButtonInput, FakeButton()), cast(Led, FakeLed()), False
+        button, led = cast(ButtonInput, FakeButton()), cast(Led, FakeLed())
     else:
-        button, led, real_button = open_button()
+        button, led, _ = open_button()
     settings = Settings()
     microphone = FakeMicrophone() if fake_audio else SoundDeviceMicrophone()
     speaker = FakeSpeaker() if fake_audio else SoundDeviceSpeaker()
@@ -146,7 +150,6 @@ def _build_robot(
         clock=clock,
         shutdown=power.shutdown_now,
         reboot=power.reboot_now,
-        real_button=real_button,
     )
     portal: Portal | None = None
     if portal_enabled and config.PORTAL_ENABLED:
@@ -175,11 +178,54 @@ def _handle_action(robot: Robot, action: str) -> bool:
     return action in ("shutdown", "reboot")
 
 
-def _audio_turn(robot: Robot) -> None:
+def _simulate_outside_world(robot: Robot, name: str, value: str, clock: Clock) -> bool:
+    """Commands that change what happens around the robot. Returns False when unknown."""
+    if name == ":fail":
+        if value not in errors.SPOKEN or not hasattr(robot.ai, "scripts"):
+            print(f"choose one of: {', '.join(sorted(errors.SPOKEN))} (not with --real-ai)")
+        else:
+            robot.ai.scripts = [{"error": value}]
+            print(f"the next answer fails with: {value}")
+        return True
+    if name == ":battery":
+        percent, _, plug = value.partition(" ")
+        if not percent.isdigit():
+            print("for example :battery 12, or :battery 12 plug")
+            return True
+        battery = cast(simulate.SimBattery, robot.battery_watcher.battery)
+        battery.percent, battery.plugged = min(float(percent), 100.0), plug.startswith("plug")
+        robot.battery_watcher.poll_seconds = 0
+        robot.tick()
+        robot.tick()  # a critical level has to be seen twice
+    elif name == ":wifi":
+        cast(simulate.SimWifi, robot.net._wifi).is_online = value == "on"
+        robot.net.step()
+        robot.net.step()
+        robot.tick()
+    elif name == ":wait":
+        try:
+            seconds = float(value)
+        except ValueError:
+            print("for example :wait 60")
+            return True
+        if isinstance(clock, VirtualClock):
+            clock.advance(seconds)
+        else:
+            clock.sleep(min(seconds, 60))
+        robot.tick()
+    else:
+        return False
+    print(f"eyes: {robot.eyes.state} ({robot.eyes.power})")
+    return True
+
+
+def _audio_turn(robot: Robot, text: str = "") -> None:
     """Play a scripted audio fixture through the real conversation pipeline."""
     from . import simulate as sim
 
     audio = sim.fixture_audio(seconds=1.0)
+    if text and hasattr(robot.ai, "transcript"):
+        robot.ai.transcript = text
     button = cast(FakeButton, robot.button)
     microphone = FakeMicrophone(audio)
     first = {"done": False}
@@ -321,8 +367,11 @@ def _run_simulate(
                 robot.wake()
                 continue
             if text.startswith(":audio"):
-                _audio_turn(robot)
+                _audio_turn(robot, text.removeprefix(":audio").strip())
                 robot.tick()
+                continue
+            name, _, value = text.partition(" ")
+            if _simulate_outside_world(robot, name, value.strip(), clock):
                 continue
             if text.startswith(":"):
                 print("unknown command, type :help")

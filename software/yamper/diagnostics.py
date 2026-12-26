@@ -8,6 +8,7 @@ keys, WiFi passwords, transcripts, memory facts or the WiFi network name.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import os
 import platform
 import re
@@ -47,13 +48,6 @@ def _check(name: str, status: str, detail: str) -> Check:
     return Check(name, status, detail)
 
 
-def _safe(func: Any) -> Check | None:
-    try:
-        return func()
-    except Exception as exc:
-        return None if exc is None else None
-
-
 def check_python() -> Check:
     version = sys.version_info
     if (version.major, version.minor) >= (3, 11):
@@ -61,11 +55,19 @@ def check_python() -> Check:
     return _check("python", "fail", f"Python 3.11+ is required (found {platform.python_version()})")
 
 
-def check_dependencies() -> Check:
+def _find(name: str) -> Any:
+    if importlib.util.find_spec(name) is None:
+        raise ImportError(name)
+    return None
+
+
+def check_dependencies(load: bool = True) -> Check:
+    """``load`` really imports them; on the Pi that takes many seconds and much memory."""
+    look = importlib.import_module if load else _find
     missing = []
     for name in REQUIRED_MODULES:
         try:
-            importlib.import_module(name)
+            look(name)
         except Exception:
             missing.append(name)
     if missing:
@@ -73,7 +75,7 @@ def check_dependencies() -> Check:
     optional_missing = []
     for name in OPTIONAL_MODULES:
         try:
-            importlib.import_module(name)
+            look(name)
         except Exception:
             optional_missing.append(name)
     detail = "all required packages import"
@@ -157,6 +159,8 @@ def check_resources() -> Check:
     if snapshot.get("temperature") is not None:
         parts.append(f"CPU {snapshot['temperature']:.0f} C")
     parts.append(f"load {snapshot['load']}")
+    if (snapshot.get("temperature") or 0) >= resources.HOT:
+        return _check("resources", "warn", "; ".join(parts) + " (hot; keep the slots free)")
     if snapshot["disk_free_mb"] < resources.LOW_DISK_MB:
         return _check("resources", "fail", "; ".join(parts) + " (disk almost full)")
     free = snapshot.get("memory_free_mb")
@@ -253,12 +257,52 @@ def check_audio_devices() -> Check:
     return _check("audio devices", "ok", f"{len(devices)} audio device(s) found")
 
 
+SOUND_CARD = "sndrpigooglevoi"  # googlevoicehat-soundcard, the name in software/alsa/asound.conf
+SYSTEM_FILES = {
+    "systemd/yamper.service": Path("/etc/systemd/system/yamper.service"),
+    "alsa/asound.conf": Path("/etc/asound.conf"),
+}
+
+
+def check_sound_card(cards: Path = Path("/proc/asound/cards")) -> Check:
+    """The microphone and amplifier have no address, so only the driver can be checked."""
+    try:
+        found = SOUND_CARD in cards.read_text()
+    except OSError:
+        found = False
+    if found:
+        return _check("sound card", "ok", "the I2S driver is loaded")
+    return _check(
+        "sound card",
+        "fail",
+        "dtoverlay=googlevoicehat-soundcard is not active; run software/install.sh and restart",
+    )
+
+
+def check_system_files(files: dict[str, Path] | None = None) -> Check:
+    """An update changes the files in the repository, but not the installed copies."""
+    source = Path(__file__).resolve().parents[1]
+    outdated = []
+    for name, target in (files or SYSTEM_FILES).items():
+        try:
+            same = target.read_bytes() == (source / name).read_bytes()
+        except OSError:
+            same = False
+        if not same:
+            outdated.append(target.name)
+    if outdated:
+        return _check(
+            "system files", "warn", f"{', '.join(outdated)} not up to date; run software/install.sh"
+        )
+    return _check("system files", "ok", "installed and up to date")
+
+
 def check_battery() -> Check:
     from .battery import PiSugarBattery
 
     reading = PiSugarBattery(timeout=1.0).read()
     if reading is None:
-        return _check("battery", "skip", "pisugar-server is not answering")
+        return _check("battery", "warn", "pisugar-server is not answering; see install.sh")
     plugged = "charging" if reading.plugged else "on battery"
     return _check("battery", "ok", f"{reading.percent:.0f}% ({plugged})")
 
@@ -281,8 +325,11 @@ def run_checks(
     include_network: bool = True,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run every applicable check. ``hardware=False`` skips Pi-only checks."""
-    checks: list[Check] = [check_python(), check_dependencies()]
+    """Run every applicable check. ``hardware=False`` skips Pi-only checks.
+
+    ``include_network=False`` also skips everything slow, for the settings page.
+    """
+    checks: list[Check] = [check_python(), check_dependencies(load=include_network)]
     if cfg is None:
         cfg, config_checks = check_config(env)
         checks.extend(config_checks)
@@ -310,7 +357,9 @@ def run_checks(
             [
                 check_oled(),
                 check_button(),
+                check_sound_card(),
                 check_audio_devices(),
+                check_system_files(),
                 check_battery(),
                 check_shutdown_permission(),
             ]
@@ -441,13 +490,19 @@ def _device_summary(device: Any) -> dict[str, Any]:
             },
         ),
         ("battery_per_hour", lambda: device.stats.battery_per_hour()),
-        ("settings", lambda: device.settings.as_dict()),
+        ("settings", lambda: _settings(device)),
     ):
         try:
             summary[key] = getter()
         except Exception:
             continue
     return summary
+
+
+def _settings(device: Any) -> dict[str, Any]:
+    """Without the names that the owner chose."""
+    values = device.settings.as_dict()
+    return {k: v for k, v in values.items() if k not in ("owner_name", "robot_name")}
 
 
 def _battery(device: Any) -> dict[str, Any] | None:

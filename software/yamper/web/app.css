@@ -38,6 +38,7 @@ h1 { margin: 0.75rem 0 0; font-size: 1.75rem; line-height: 1.2; text-wrap: balan
 h2 { margin: 2rem 0 0.5rem; font-size: 1.2rem; }
 section > h2:first-child { margin-top: 0; }
 p { margin: 0.25rem 0 0.75rem; }
+main a:not(.button) { color: var(--accent); }
 header p, .hint { color: var(--soft); }
 .hint { font-size: 0.9rem; }
 
@@ -56,13 +57,13 @@ header p, .hint { color: var(--soft); }
 
 nav {
   position: sticky; top: 0; z-index: 2;
-  display: flex; gap: 0.25rem; overflow-x: auto;
+  display: flex; justify-content: space-between; overflow-x: auto;
   padding: 0.5rem max(0.75rem, calc(50vw - 20rem));
   background: var(--body);
   border-bottom: 1px solid var(--line);
 }
 nav a {
-  padding: 0.6rem 0.8rem; border-radius: 0.75rem;
+  padding: 0.6rem clamp(0.4rem, 2vw, 0.9rem); border-radius: 0.75rem;
   color: var(--ink); text-decoration: none; white-space: nowrap;
 }
 nav a[aria-current] { background: var(--ink); color: var(--body); }
@@ -97,6 +98,7 @@ button, .button {
   font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
 }
 form > button { margin-top: 1rem; }
+form + button { margin-top: 0.75rem; }
 .quiet { background: none; color: var(--ink); border: 1px solid var(--soft); }
 .danger { background: none; color: var(--bad); border: 1px solid var(--bad); }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -121,16 +123,17 @@ button:disabled { opacity: 0.5; cursor: default; }
   margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: 0.75rem;
   background: var(--ink); color: var(--body);
 }
-.notice a { color: inherit; }
+main .notice a { color: inherit; }
 .problem { min-height: 1.5rem; color: var(--bad); font-weight: 600; }
 
 #toast {
   position: fixed; inset: auto 0.75rem 0.75rem; z-index: 3;
   max-width: 38rem; margin: 0 auto; padding: 0.85rem 1rem; border-radius: 0.75rem;
   background: var(--ink); color: var(--body);
-  transform: translateY(150%); transition: transform 0.2s ease-out;
+  visibility: hidden; transform: translateY(150%);
+  transition: transform 0.2s ease-out, visibility 0.2s;
 }
-#toast.show { transform: none; }
+#toast.show { visibility: visible; transform: none; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 
 .login { display: grid; place-items: center; min-height: 100vh; padding: 1rem; }

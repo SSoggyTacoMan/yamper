@@ -34,6 +34,7 @@ from .voice import Voice
 LOOP_SECONDS = 0.2
 RING_SECONDS = 60.0
 IDLE_WARNING_SECONDS = 30.0
+PREPARE_AFTER_SECONDS = 20.0
 GREETING_WAIT_SECONDS = 15.0
 RECENTLY_SEEN_SECONDS = 900.0
 IDLE_LINE = "I'm going to turn off soon. Press my button to keep me awake."
@@ -53,6 +54,7 @@ OFFLINE_LINES = (
 REMINDERS = {
     "wifi_error": (16.0, 4.0),
     "setup_needed": (20.0, 4.0),
+    "portal": (20.0, 8.0),
     "low_battery": (30.0, 3.0),
     "charging": (60.0, 3.0),
     "timer": (30.0, 3.0),
@@ -76,14 +78,12 @@ class Robot:
         shutdown: Callable[[], bool] = lambda: False,
         reboot: Callable[[], bool] = lambda: False,
         watchdog: Watchdog | None = None,
-        real_button: bool = True,
         rng: Any = None,
     ):
         self.clock = clock or Clock()
         self.settings = settings or Settings()
         self.eyes = eyes
         self.button = button
-        self.real_button = real_button
         self.light = Light(led, self.settings.led_effects)
         self.ai = ai
         self.net = net
@@ -439,9 +439,10 @@ class Robot:
             unblock = getattr(self.ai, "unblock", None)
             if unblock:
                 unblock()
-            threading.Thread(
-                target=self.voice.prepare, args=(list(OFFLINE_LINES),), daemon=True
-            ).start()
+            # Not at once: the greeting goes first.
+            prepare = threading.Timer(PREPARE_AFTER_SECONDS, self.voice.prepare, [OFFLINE_LINES])
+            prepare.daemon = True
+            prepare.start()
         self._was_online = online
         if self.net.state == network.SETUP:
             self.touch()
@@ -576,6 +577,8 @@ class Robot:
             wanted["wifi_error"] = {}
         elif not self.ai.has_chat_key():
             wanted["setup_needed"] = {}
+            if self.portal:  # where to type the key
+                wanted["portal"] = {"address": self.portal_address(), "pin": self.portal_pin()}
         if reading and reading[1]:
             wanted["charging"] = {"percent": round(reading[0])}
         elif reading and reading[0] <= self.battery_watcher.low_percent:

@@ -1,5 +1,6 @@
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from yamper import battery, service
@@ -176,6 +177,16 @@ def test_offline_and_missing_key_show_between_normal_eyes(robot):
         robot.tick()
         shown.add(robot.eyes.state)
     assert shown == {"idle", "setup_needed"}
+
+    robot.portal = SimpleNamespace(address=lambda: "http://192.168.1.5:8080", pin="123456")
+    for _ in range(40):
+        robot.test.clock.advance(1)
+        robot.touch()
+        robot.tick()
+        shown.add(robot.eyes.state)
+        if robot.eyes.state == "portal":
+            assert robot.eyes.face.data["pin"] == "123456"
+    assert shown == {"idle", "setup_needed", "portal"}
 
 
 def test_setup_hotspot_shows_how_to_connect(robot):

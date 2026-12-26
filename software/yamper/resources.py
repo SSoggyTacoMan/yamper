@@ -16,6 +16,7 @@ from .state import state_dir
 CHECK_SECONDS = 60.0
 LOW_MEMORY_MB = 50
 LOW_DISK_MB = 200
+HOT = 75.0  # Celsius; the Pi slows down at 80, and PETG gets soft at about 75
 TEMPORARY_PREFIX = "yamper-"
 
 

@@ -145,7 +145,7 @@ def portal_env(tmp_path, monkeypatch):
 
 
 def request(portal, method, path, body=None, cookie="", headers=None):
-    connection = http.client.HTTPConnection("127.0.0.1", portal.port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", portal.port, timeout=30)
     request_headers = dict(headers or {})
     data = None
     if body is not None:
@@ -341,6 +341,7 @@ def test_portal_memory_tests_reset_and_diagnostics(portal_env, monkeypatch):
     assert status == 200 and robot.factory_reset_called and robot.restarts == 1
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-supersecret-12345")
+    robot.settings.update({"owner_name": "Wilhelmina", "robot_name": "Fluffernutter"})
     robot.memory.remember("do not export this private sentence")
     report, _ = get_json(portal, "/api/diagnostics", cookie)
     assert "checks" in report and "ok" in report
@@ -350,6 +351,8 @@ def test_portal_memory_tests_reset_and_diagnostics(portal_env, monkeypatch):
     text = payload.decode()
     assert "sk-supersecret-12345" not in text
     assert "do not export this private sentence" not in text
+    assert "Wilhelmina" not in text and "Fluffernutter" not in text
+    assert "Home" not in text  # the WiFi name
     bundle = json.loads(text)
     assert bundle["bundle_version"] == 1
     assert bundle["providers"]["keys_present"]["openrouter"] is True

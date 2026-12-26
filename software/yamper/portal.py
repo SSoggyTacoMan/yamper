@@ -53,6 +53,7 @@ def _login_page(error: str = "") -> bytes:
 class PortalServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 32  # a browser opens several connections at once
 
 
 class Portal:

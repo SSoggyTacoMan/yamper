@@ -335,7 +335,7 @@ def test_diagnostics_hardware_checks_with_fakes(monkeypatch):
     monkeypatch.setattr(battery_module, "PiSugarBattery", Battery)
     assert diagnostics.check_battery().detail == "42% (charging)"
     Battery.read = lambda self: None
-    assert diagnostics.check_battery().status == "skip"
+    assert diagnostics.check_battery().status == "warn"
 
 
 def test_redaction_hides_secrets_recursively():
@@ -493,3 +493,58 @@ def test_main_rejects_mismatched_flags():
         main(["--json"])
     with pytest.raises(SystemExit):
         main(["--fixed-time", "now"])
+
+
+def test_sound_card_and_installed_files_are_checked(tmp_path):
+    cards = tmp_path / "cards"
+    assert diagnostics.check_sound_card(cards).status == "fail"
+    cards.write_text(" 0 [sndrpigooglevoi]: RPi-simple - snd_rpi_googlevoicehat_soundcar\n")
+    assert diagnostics.check_sound_card(cards).status == "ok"
+
+    installed = tmp_path / "asound.conf"
+    files = {"alsa/asound.conf": installed}
+    installed.write_text("old")
+    check = diagnostics.check_system_files(files)
+    assert check.status == "warn" and "install.sh" in check.detail
+    source = diagnostics.Path(diagnostics.__file__).parents[1] / "alsa/asound.conf"
+    installed.write_bytes(source.read_bytes())
+    assert diagnostics.check_system_files(files).status == "ok"
+    # The name in the check is the name in the file that is installed.
+    assert diagnostics.SOUND_CARD.encode() in source.read_bytes()
+
+
+def test_a_hot_pi_is_reported(monkeypatch):
+    snapshot = {"disk_free_mb": 9000, "memory_free_mb": 200, "load": 0.1, "temperature": 78.0}
+    monkeypatch.setattr(diagnostics.resources, "snapshot", lambda: snapshot)
+    check = diagnostics.check_resources()
+    assert check.status == "warn" and "hot" in check.detail
+
+
+def test_simulator_can_change_the_world(tmp_path, capsys, monkeypatch):
+    lines = iter(
+        [
+            ":fail timeout",
+            "tell me about whales",
+            ":fail nonsense",
+            ":battery 12",
+            ":battery 30 plug",
+            ":battery x",
+            ":wifi off",
+            ":wifi on",
+            ":audio what day is it",
+            "set a timer for 2 minutes",
+            ":wait 30",
+            ":wait x",
+            ":nonsense",
+            ":quit",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+    assert main(["--simulate", "--fake-audio", "--fixed-time", "2026-01-01T09:30:00"]) == 0
+    out = capsys.readouterr().out
+    assert "That took too long" in out
+    assert "choose one of" in out
+    assert "eyes: low_battery" in out and "eyes: charging" in out
+    assert "network: online -> offline" in out and "network: offline -> online" in out
+    assert "Thursday, January 1" in out
+    assert "unknown command" in out

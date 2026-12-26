@@ -127,9 +127,6 @@ class Config:
 
     mic_sample_rate: int = 16000
     mic_channels: int = 1
-    mic_dtype: str = "int16"
-    tts_sample_rate: int = 24000
-    speaker_channels: int = 1
     mic_device_index: int | None = None
     speaker_device_index: int | None = None
 
@@ -155,7 +152,6 @@ class Config:
     portal_port: int = 8080
 
     update_remote: str = "origin"
-    update_check: bool = True
 
     stt_timeout: float = 15.0
     llm_timeout: float = 20.0
@@ -164,7 +160,6 @@ class Config:
     playback_timeout: float = 30.0
     retry_attempts: int = 2
     retry_backoff: float = 0.5
-    simulate_tap_seconds: float = 4.0
 
     pisugar_host: str = "127.0.0.1"
     pisugar_port: int = 8423
@@ -400,7 +395,6 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         portal_enabled=_parse_bool(values, "PORTAL_ENABLED", True),
         portal_port=portal_port,
         update_remote=_get(values, "UPDATE_REMOTE", "origin") or "origin",
-        update_check=_parse_bool(values, "UPDATE_CHECK", True),
         max_history_turns=_parse_int(values, "MAX_HISTORY", 10, minimum=0),
         max_history_chars=_parse_int(values, "MAX_HISTORY_CHARS", 4000, minimum=1),
         max_history_tokens=_parse_int(values, "MAX_HISTORY_TOKENS", 1000, minimum=1),
@@ -413,9 +407,6 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         i2c_port=_parse_int(values, "I2C_PORT", 1, minimum=0),
         mic_sample_rate=_parse_int(values, "MIC_SAMPLE_RATE", 16000, minimum=1),
         mic_channels=_parse_int(values, "MIC_CHANNELS", 1, minimum=1),
-        mic_dtype=_get(values, "MIC_DTYPE", "int16"),
-        tts_sample_rate=_parse_int(values, "TTS_SAMPLE_RATE", 24000, minimum=1),
-        speaker_channels=_parse_int(values, "SPEAKER_CHANNELS", 1, minimum=1),
         mic_device_index=_parse_optional_int(values, "MIC_DEVICE_INDEX"),
         speaker_device_index=_parse_optional_int(values, "SPEAKER_DEVICE_INDEX"),
         max_record_seconds=_parse_float(values, "MAX_RECORD_SECONDS", 15.0, minimum=0.1),
@@ -440,7 +431,6 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         playback_timeout=_parse_float(values, "PLAYBACK_TIMEOUT", 30.0, minimum=0.1),
         retry_attempts=retry_attempts,
         retry_backoff=_parse_float(values, "RETRY_BACKOFF", 0.5, minimum=0.0),
-        simulate_tap_seconds=_parse_float(values, "SIMULATE_TAP_SECONDS", 4.0, minimum=0.1),
         pisugar_host=_get(values, "PISUGAR_HOST", "127.0.0.1"),
         pisugar_port=pisugar_port,
         pisugar_socket=_get(values, "PISUGAR_SOCKET", "/tmp/pisugar-server.sock"),
