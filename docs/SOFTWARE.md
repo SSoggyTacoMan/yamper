@@ -84,14 +84,19 @@ Choose it on the settings page under **Conversation**. Say it, wait for the soun
 
 - **Only while charging.** On battery it would cost hours, and an open microphone should be something you chose. It also closes without internet, when the Pi is hotter than 75 °C, and while Yamper talks. Without a PiSugar, Yamper does not know that it is charging, so it never listens.
 - **Nothing leaves the robot** before the wake word. Sound goes through the model in pieces of a tenth of a second and is gone.
-- **It is not "Hey Yamper" yet.** The choices are "Hey Jarvis", "Okay Nabu", "Hey Mycroft" and "Alexa", from [microWakeWord](https://github.com/OHF-Voice/micro-wake-word), which Home Assistant uses too. A model for another phrase can be trained with that project. Put its `.json` and `.tflite` file in `/var/lib/yamper/wake` and choose `custom`.
+- **"Hey Yamper"** is spotted by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with a model of 6 MB that is part of Yamper. The model does not know the word, so `software/yamper/models/hey_yamper/keywords.txt` lists the ways in which it writes the name.
+- **"Hey Jarvis", "Okay Nabu", "Hey Mycroft" and "Alexa"** come from [microWakeWord](https://github.com/OHF-Voice/micro-wake-word), which Home Assistant uses too. They need much less of the processor. Choose one of these when "Hey Yamper" makes the Pi too hot or too slow.
+- **Your own phrase** can be trained with the microWakeWord project. Put its `.json` and `.tflite` file in `/var/lib/yamper/wake` and choose `custom`.
 
-Tried on a laptop with computer voices, not with people and not on a Pi:
+Measured on a laptop with computer voices, not with people and not on a Pi:
 
-| | microWakeWord, "Hey Jarvis" | sherpa-onnx, "Hey Yamper" |
+| | "Hey Yamper" | "Hey Jarvis" |
 |---|---|---|
-| Heard | 35 of 56 | 45 of 84 |
-| False alarms while people read aloud | 0 in half an hour | 0 in 2 hours |
-| Processor, per second of sound | 0.004 s | 0.020 s |
+| Heard, 60 voices that were not used to choose the spellings | 97 of 120 | 96 of 120 |
+| Heard, 28 voices that were used for that, some very robotic | 44 of 56 | 35 of 56 |
+| False alarms in sentences made to sound alike, such as "Hey Jasper" | 4 of 223 | not measured |
+| False alarms while people read aloud | 1 in 2.0 hours | 0 in half an hour |
+| Processor, per second of sound | 0.02 to 0.04 s | 0.004 s |
+| Extra memory | about 60 MB | about 10 MB |
 
-The voices include robotic ones that sound like nobody, so people may do better. sherpa-onnx can listen for any phrase without training, but it misses "Yamper" too often and needs five times as much of the processor. The Pi is many times slower than this laptop; how much it really takes is in [OWNER_TASKS.md](OWNER_TASKS.md).
+The model of "Hey Jarvis" was trained with the same kind of voices as in the first row, so there it may look better than it is. The Pi is many times slower than this laptop. How much it really takes, and how well it hears your family, is in [OWNER_TASKS.md](OWNER_TASKS.md).

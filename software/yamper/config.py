@@ -28,7 +28,9 @@ class ConfigError(ValueError):
 LLM_PROVIDERS = frozenset({"openrouter", "hackclub", "openai", "mock"})
 AUDIO_PROVIDERS = frozenset({"free", "openai", "openrouter", "mock"})
 TALK_MODES = frozenset({"auto", "hold", "toggle"})
-WAKE_WORDS = frozenset({"off", "hey jarvis", "okay nabu", "hey mycroft", "alexa", "custom"})
+WAKE_WORDS = frozenset(
+    {"off", "hey yamper", "hey jarvis", "okay nabu", "hey mycroft", "alexa", "custom"}
+)
 
 DEFAULT_CHAT_MODELS = {
     "openrouter": "openrouter/free",

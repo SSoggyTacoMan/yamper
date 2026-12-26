@@ -1,9 +1,11 @@
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 from yamper import config, resources, wake
+from yamper.dsp import decode
 from yamper.hardware import FakeMicrophone, SoundDeviceMicrophone
 from yamper.settings import Settings
 from yamper.simulate import SimBattery, fixture_audio
@@ -12,6 +14,7 @@ from yamper.wake import Ears
 from tests.fakes import make_robot
 from tests.test_face_hardware import FakeSD, FakeStream
 
+DATA = Path(__file__).with_name("data")
 NAME = np.full(1600, 777, dtype=np.int16)  # the "wake word" in these tests
 
 
@@ -239,4 +242,24 @@ def test_listening_keeps_no_sound():
 def test_custom_phrase_needs_a_model():
     pytest.importorskip("pymicro_wakeword")
     with pytest.raises(FileNotFoundError):
-        wake.MicroWakeWordDetector("custom")
+        wake.load_detector("custom")
+
+
+@pytest.mark.parametrize("phrase", ["hey yamper", "hey jarvis"])
+def test_real_models_hear_their_own_phrase_and_not_the_other(phrase):
+    pytest.importorskip("sherpa_onnx" if phrase == wake.YAMPER else "pymicro_wakeword")
+    heard = {}
+    for name in ("hey_yamper", "hey_jarvis"):
+        clip = decode((DATA / f"{name}.wav").read_bytes())
+        quiet = np.zeros(12800, dtype=np.int16)
+        sound = np.concatenate([quiet, clip.samples, quiet])
+        detector = wake.load_detector(phrase)
+        chunks = [sound[start : start + 1600] for start in range(0, len(sound), 1600)]
+        heard[name] = any([detector.heard(chunk) for chunk in chunks])
+    assert heard == {name: name == phrase.replace(" ", "_") for name in heard}
+
+
+def test_every_built_in_phrase_loads():
+    pytest.importorskip("pymicro_wakeword")
+    for phrase in wake.PHRASES:
+        assert wake.load_detector(phrase).heard(np.zeros(1600, dtype=np.int16)) is False

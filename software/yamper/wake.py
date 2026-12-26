@@ -4,9 +4,11 @@ Sound goes from the microphone into a small model in pieces of a tenth of a seco
 then gone. Nothing is stored, sent or turned into text before the wake word was heard.
 ``robot.py`` decides when the ears may be open: only while charging.
 
-The model is microWakeWord, made for chips far slower than the Pi Zero 2 W. It knows a few
-fixed phrases. A model for another phrase goes in the ``wake`` folder of the state
-directory, as its ``.json`` and ``.tflite`` file, and is chosen with "custom".
+Two kinds of models are used. "Hey Yamper" is spotted by sherpa-onnx, which can listen for
+any words but needs more of the processor. The other phrases come with microWakeWord, made
+for chips far slower than the Pi Zero 2 W. A microWakeWord model for another phrase goes in
+the ``wake`` folder of the state directory, as its ``.json`` and ``.tflite`` file, and is
+chosen with "custom".
 """
 
 from __future__ import annotations
@@ -14,19 +16,23 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Protocol
 
+from . import config
 from .hardware import Microphone, MicrophoneError
 from .state import state_dir
 
-OFF, CUSTOM = "off", "custom"
+OFF, YAMPER, CUSTOM = "off", "hey yamper", "custom"
 PHRASES = {
     "hey jarvis": "hey_jarvis",
     "okay nabu": "okay_nabu",
     "hey mycroft": "hey_mycroft",
     "alexa": "alexa",
 }
-CHOICES = (OFF, *PHRASES, CUSTOM)
+CHOICES = (OFF, YAMPER, *PHRASES, CUSTOM)
+MODEL = Path(__file__).with_name("models") / "hey_yamper"
 RETRY_SECONDS = 60.0
 CLOSE_SECONDS = 3.0
 
@@ -55,13 +61,51 @@ class MicroWakeWordDetector:
         return found
 
 
+@lru_cache(maxsize=1)
+def _spotter() -> Any:
+    """Kept in memory, because loading it after every conversation takes seconds."""
+    import sherpa_onnx
+
+    return sherpa_onnx.KeywordSpotter(
+        tokens=str(MODEL / "tokens.txt"),
+        encoder=str(MODEL / "encoder.onnx"),
+        decoder=str(MODEL / "decoder.onnx"),
+        joiner=str(MODEL / "joiner.onnx"),
+        keywords_file=str(MODEL / "keywords.txt"),
+        num_threads=1,
+        # Found by trying: lower hears more voices, but also more words that sound alike.
+        keywords_score=4.0,
+        keywords_threshold=0.03,
+    )
+
+
+class YamperDetector:
+    def __init__(self) -> None:
+        self._spotter = _spotter()
+        self._stream = self._spotter.create_stream()
+
+    def heard(self, chunk: Any) -> bool:
+        self._stream.accept_waveform(config.MIC_SAMPLE_RATE, chunk.astype("float32") / 32768)
+        found = False
+        while self._spotter.is_ready(self._stream):
+            self._spotter.decode_stream(self._stream)
+            if self._spotter.get_result(self._stream):
+                self._spotter.reset_stream(self._stream)
+                found = True
+        return found
+
+
+def load_detector(phrase: str) -> Detector:
+    return YamperDetector() if phrase == YAMPER else MicroWakeWordDetector(phrase)
+
+
 class Ears:
     """The microphone in wake word mode, in its own thread."""
 
     def __init__(
         self,
         microphone: Microphone,
-        load: Callable[[str], Detector] = MicroWakeWordDetector,
+        load: Callable[[str], Detector] = load_detector,
         monotonic: Callable[[], float] = time.monotonic,
     ):
         self._microphone = microphone
@@ -104,6 +148,7 @@ class Ears:
     def retry(self) -> None:
         """Another phrase was chosen, so an earlier problem may be gone."""
         self.close()
+        _spotter.cache_clear()  # gives its memory back when the wake word is turned off
         self._retry_at = 0.0
         self.problem = ""
 
