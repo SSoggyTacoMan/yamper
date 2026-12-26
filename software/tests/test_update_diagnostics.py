@@ -527,6 +527,7 @@ def test_a_hot_pi_is_reported(monkeypatch):
 
 
 def test_simulator_can_change_the_world(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("WAKE_WORD", "hey jarvis")
     lines = iter(
         [
             ":fail timeout",
@@ -534,6 +535,8 @@ def test_simulator_can_change_the_world(tmp_path, capsys, monkeypatch):
             ":fail nonsense",
             ":battery 12",
             ":battery 30 plug",
+            ":call what time is it",
+            "set a timer for 9 minutes",
             ":battery x",
             ":wifi off",
             ":wifi on",
@@ -550,6 +553,7 @@ def test_simulator_can_change_the_world(tmp_path, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "That took too long" in out
     assert "choose one of" in out
+    assert "It's 9:30 AM." in out  # after the wake word, without the button
     assert "eyes: low_battery" in out and "eyes: charging" in out
     assert "network: online -> offline" in out and "network: offline -> online" in out
     assert "Thursday, January 1" in out

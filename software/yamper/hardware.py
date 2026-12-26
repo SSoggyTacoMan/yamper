@@ -46,6 +46,7 @@ class Microphone(Protocol):
     def record(
         self, keep_going: Callable[[Any | None], bool], max_seconds: float
     ) -> bytes | None: ...
+    def listen(self, keep_going: Callable[[Any | None], bool]) -> None: ...
 
 
 class Speaker(Protocol):
@@ -145,6 +146,8 @@ class FakeMicrophone:
         self.on_chunk = on_chunk
         self.opened = 0
         self.fail = False
+        self.overheard: list[Any] = []
+        self.listening = 0
 
     def record(self, keep_going: Callable[[Any | None], bool], max_seconds: float) -> bytes | None:
         import numpy as np
@@ -168,6 +171,22 @@ class FakeMicrophone:
                 break
             chunks.append(chunk)
         return encode_wav(np.concatenate(chunks), config.MIC_SAMPLE_RATE) if chunks else None
+
+    def listen(self, keep_going: Callable[[Any | None], bool]) -> None:
+        """Silence, until a test puts sound in ``overheard``."""
+        import numpy as np
+
+        if self.fail:
+            raise MicrophoneError("no microphone")
+        self.listening += 1
+        try:
+            while keep_going(None):
+                quiet = np.zeros(int(config.MIC_SAMPLE_RATE * CHUNK_SECONDS), dtype=np.int16)
+                if not keep_going(self.overheard.pop(0) if self.overheard else quiet):
+                    break
+                time.sleep(0.005)
+        finally:
+            self.listening -= 1
 
 
 class FakeSpeaker:
@@ -419,16 +438,15 @@ class SoundDeviceMicrophone:
     def __init__(self, sd_module: Any = None):
         self._sd = sd_module
 
-    def record(self, keep_going: Callable[[Any | None], bool], max_seconds: float) -> bytes | None:
-        """Record until ``keep_going`` says no. It is asked before the microphone opens
-        (with None) and for every chunk; a refused chunk is thrown away."""
-        import numpy as np
+    def listen(self, keep_going: Callable[[Any | None], bool]) -> None:
+        """Give every chunk to ``keep_going`` until it says no, and keep nothing.
 
+        It is also asked with None: before the microphone opens and before every read.
+        """
         if not keep_going(None):
-            return None
+            return
         rate, channels = config.MIC_SAMPLE_RATE, config.MIC_CHANNELS
         size = int(rate * CHUNK_SECONDS)
-        chunks: list[Any] = []
         stream = None
         try:
             stream = _sounddevice(self._sd).InputStream(
@@ -439,12 +457,10 @@ class SoundDeviceMicrophone:
                 device=config.MIC_DEVICE_INDEX,
             )
             stream.start()
-            while len(chunks) * CHUNK_SECONDS < max_seconds and keep_going(None):
+            while keep_going(None):
                 data, _overflowed = stream.read(size)
-                mono = data.reshape(-1, channels)[:, 0].copy()
-                if not keep_going(mono):
+                if not keep_going(data.reshape(-1, channels)[:, 0].copy()):
                     break
-                chunks.append(mono)
         except Exception as exc:
             raise MicrophoneError(str(exc)) from exc
         finally:
@@ -454,7 +470,22 @@ class SoundDeviceMicrophone:
                     stream.close()
                 except Exception:
                     pass
-        return encode_wav(np.concatenate(chunks), rate) if chunks else None
+
+    def record(self, keep_going: Callable[[Any | None], bool], max_seconds: float) -> bytes | None:
+        """Record until ``keep_going`` says no; a refused chunk is thrown away."""
+        import numpy as np
+
+        chunks: list[Any] = []
+
+        def collect(chunk: Any | None) -> bool:
+            if len(chunks) * CHUNK_SECONDS >= max_seconds or not keep_going(chunk):
+                return False
+            if chunk is not None:
+                chunks.append(chunk)
+            return True
+
+        self.listen(collect)
+        return encode_wav(np.concatenate(chunks), config.MIC_SAMPLE_RATE) if chunks else None
 
 
 class SoundDeviceSpeaker:

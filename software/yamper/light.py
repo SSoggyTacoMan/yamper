@@ -2,6 +2,9 @@
 
 A steady light has exactly one meaning: Yamper is recording. Everything else is a
 short blink, so nobody can mistake it for recording.
+
+``WAITING`` means that the microphone is open to hear the wake word. It cannot be turned
+off with the other light effects: whenever the microphone is open, the light shows it.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ import threading
 
 from .hardware import Led
 
-OFF, RECORDING = "off", "recording"
+OFF, RECORDING, WAITING = "off", "recording", "waiting"
 
 # Seconds on, seconds off.
 BLINKS = {
@@ -18,6 +21,7 @@ BLINKS = {
     "charging": (0.04, 4.0),
     "alarm": (0.2, 0.2),
     "warning": (0.1, 0.5),
+    WAITING: (0.08, 2.0),
 }
 
 
@@ -39,7 +43,7 @@ class Light:
         if pattern not in BLINKS and pattern not in (OFF, RECORDING):
             raise ValueError(pattern)
         with self._changed:
-            if pattern in BLINKS and not self.enabled:
+            if pattern in BLINKS and pattern != WAITING and not self.enabled:
                 pattern = OFF
             if pattern == self._pattern:
                 return

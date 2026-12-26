@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
-PRESS, FOLLOW_UP, INTERRUPT = "press", "follow_up", "interrupt"
+PRESS, FOLLOW_UP, INTERRUPT, CALLED = "press", "follow_up", "interrupt", "called"
 POLL_SECONDS = 0.02
 COUNTDOWN_SECONDS = 3.0
 ECHO_PAUSE_SECONDS = 0.25  # let the room go quiet before listening again
@@ -115,15 +115,14 @@ class Conversation:
 
     # --- The whole conversation ---
 
-    def run(self) -> str:
-        """Handle one button press and everything that follows from it.
+    def run(self, trigger: str = PRESS) -> str:
+        """Handle one button press, or a call by name, and everything that follows from it.
 
         Returns an action for the robot ("shutdown", "sleep", ...) or an empty string.
         """
-        trigger = PRESS
         follow_ups = 0
         self.linger = 0.0
-        self._down_since = self.clock.monotonic()
+        self._down_since = self.clock.monotonic() if trigger == PRESS else None
         try:
             while True:
                 try:
@@ -241,7 +240,7 @@ class Conversation:
             try:
                 text = self._watched(lambda: self.ai.transcribe(wav))
             except ServiceError as error:
-                if error.kind == errors.NO_SPEECH and trigger == FOLLOW_UP:
+                if error.kind == errors.NO_SPEECH and trigger in (FOLLOW_UP, CALLED):
                     return Turn("nothing")
                 raise
         if not text:
@@ -263,9 +262,10 @@ class Conversation:
 
     def _listen(self, trigger: str) -> Heard:
         settings = self.settings
-        hands_free = trigger == FOLLOW_UP
-        wait = settings.follow_up_seconds if hands_free else config.SPEECH_WAIT_SECONDS
-        if hands_free:
+        hands_free = trigger in (FOLLOW_UP, CALLED)
+        wait = config.SPEECH_WAIT_SECONDS
+        if trigger == FOLLOW_UP:
+            wait = settings.follow_up_seconds
             self.clock.sleep(ECHO_PAUSE_SECONDS)
             wait = wait or config.SPEECH_WAIT_SECONDS
         detector = VoiceDetector(

@@ -24,7 +24,7 @@ from concurrent.futures import TimeoutError as BusyError
 from pathlib import Path
 from typing import Any
 
-from . import __version__, config, diagnostics, resources
+from . import __version__, config, diagnostics, resources, wake
 from .errors import ServiceError, classify
 from .network import SETUP, CredentialError
 from .settings import SettingError
@@ -237,7 +237,17 @@ class Portal:
             "battery_history": stats.get("battery", []),
             "hotspot_open": not config.WIFI_SETUP_AP_PASSWORD,
             "needs_key": not self._keys_ready(),
+            "wake_word": self._wake_word(),
         }
+
+    def _wake_word(self) -> str:
+        """What to tell the owner about the wake word; empty when it is off."""
+        phrase, ears = self.robot.settings.wake_word, self.robot.ears
+        if phrase == wake.OFF:
+            return ""
+        if ears.listening:
+            return "Listening"
+        return ears.problem or "Waits for the charger"
 
     @staticmethod
     def _keys_ready() -> bool:

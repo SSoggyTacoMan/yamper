@@ -38,6 +38,7 @@ SIMULATE_HELP = """Commands:
   :fail KIND           the next answer fails: offline, timeout, auth, rate_limit, unavailable
   :battery N [plug]    set the battery to N percent, with or without charger
   :wifi on|off         connect or lose the internet
+  :call [text]         the same with the wake word (choose one, and plug in the charger)
   :wait SECONDS        let time pass (needs --fixed-time to skip ahead)
   :state               show eyes, battery, mood and settings
   :sleep / :wake       put Yamper to sleep or wake it
@@ -229,7 +230,7 @@ def _simulate_outside_world(robot: Robot, name: str, value: str, clock: Clock) -
     return True
 
 
-def _audio_turn(robot: Robot, text: str = "") -> None:
+def _audio_turn(robot: Robot, text: str = "", *, called: bool = False) -> None:
     """Play a scripted audio fixture through the real conversation pipeline."""
     from . import simulate as sim
 
@@ -248,9 +249,12 @@ def _audio_turn(robot: Robot, text: str = "") -> None:
 
     microphone.on_chunk = on_chunk
     robot.conversation.microphone = microphone
-    button.press()
-    button.wait_for_press(0)  # the main loop has seen this press
-    robot.on_press()
+    if called:
+        robot.on_call()
+    else:
+        button.press()
+        button.wait_for_press(0)  # the main loop has seen this press
+        robot.on_press()
     robot.conversation.microphone = FakeMicrophone()
     _print_reply(robot)
 
@@ -379,6 +383,12 @@ def _run_simulate(
             if text.startswith(":audio"):
                 _audio_turn(robot, text.removeprefix(":audio").strip())
                 robot.tick()
+                continue
+            if text.startswith(":call"):
+                if robot.settings.wake_word == "off" or not robot.charging:
+                    print("the ears are closed: choose a wake word and use :battery 80 plug")
+                else:
+                    _audio_turn(robot, text.removeprefix(":call").strip(), called=True)
                 continue
             name, _, value = text.partition(" ")
             if _simulate_outside_world(robot, name, value.strip(), clock):

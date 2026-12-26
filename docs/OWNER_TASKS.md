@@ -42,8 +42,9 @@ Only you can do these: they need the printer, the real parts or your keys. Nothi
 ## 5. Use it
 
 - [ ] Have ten conversations: hold, tap, follow up without the button, and interrupt it while it talks and while it thinks.
-- [ ] The button light is steady while it records and never at another moment. No audio files are left in `/dev/shm` or `/tmp`, and the words you said are absent from `journalctl -u yamper` unless `DEBUG_LOG_TRANSCRIPTS=1`.
+- [ ] The button light is steady while it records and never at another moment, also with the wake word on. No audio files are left in `/dev/shm` or `/tmp`, and the words you said are absent from `journalctl -u yamper` unless `DEBUG_LOG_TRANSCRIPTS=1`.
 - [ ] Yamper does not answer to its own voice during a follow-up, also at full volume.
+- [ ] Turn on the wake word (**Settings, Conversation**) and plug in the charger. Say "Hey Jarvis" 20 times from 2 metres and count how often it reacts. Leave it on for an evening with the TV and count false alarms. `top` shows how much of the processor it takes, and Home on the settings page shows the temperature. Unplug the charger: the blinking stops.
 - [ ] Open the settings page on your phone and try every section.
 - [ ] Let it sleep (5 minutes) and wake it with a tap. Set a timer first, and check that it rings while asleep.
 - [ ] Hold the button for 10 seconds; the Pi turns off cleanly, and the lights of the PiSugar go out a little later.
@@ -65,4 +66,3 @@ Only you can do these: they need the printer, the real parts or your keys. Nothi
 - [ ] Delete `hardware/cad/archive/v11` (185 MB) once version 12 has been printed and fits?
 - [ ] Password on the setup hotspot (`WIFI_SETUP_AP_PASSWORD`), or keep it open? Default: open, with a warning.
 - [ ] Turn off by itself after some time (**Settings, Sleep**)? Default: off.
-- [ ] A wake word? My advice is no; the reasons are in [SOFTWARE.md](SOFTWARE.md).

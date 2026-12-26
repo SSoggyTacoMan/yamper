@@ -15,6 +15,7 @@ from typing import Any
 from . import config
 from .clock import load_timezone
 from .state import JsonFile, state_dir
+from .wake import CHOICES
 
 
 class SettingError(ValueError):
@@ -83,6 +84,17 @@ def _definitions(cfg: config.Config) -> list[Setting]:
             "Conversation",
             choices=("auto", "hold", "toggle"),
             help="auto: hold to talk, or tap once and just speak.",
+        ),
+        Setting(
+            "wake_word",
+            "Wake word, only while charging",
+            str,
+            cfg.wake_word,
+            "Conversation",
+            choices=CHOICES,
+            help="Say it, wait for the sound, then talk. The microphone is then always open "
+            "while the charger is connected, and the button light blinks every two seconds. "
+            "Sound stays on Yamper until it hears the wake word.",
         ),
         Setting(
             "follow_up_seconds",

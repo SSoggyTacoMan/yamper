@@ -10,7 +10,7 @@ from yamper import config
 from yamper import portal as portal_module
 from yamper.clock import VirtualClock
 from yamper.eyes import Eyes
-from yamper.hardware import FakeDisplay
+from yamper.hardware import FakeDisplay, FakeMicrophone
 from yamper.memory import Memory
 from yamper.mood import Mood
 from yamper.network import Network
@@ -20,6 +20,7 @@ from yamper.simulate import MockAI
 from yamper.state import JsonFile
 from yamper.stats import Stats
 from yamper.timers import Timers
+from yamper.wake import Ears
 from yamper.wifi import AccessPoint
 
 from tests.test_network import FakeWifi
@@ -49,6 +50,7 @@ class FakeRobot:
         self.factory_reset_called = False
         self.eyes = Eyes(FakeDisplay(), FakeDisplay())
         self.ai = MockAI()
+        self.ears = Ears(FakeMicrophone())
 
     def battery(self):
         return (64.0, False)
@@ -261,6 +263,10 @@ def test_portal_status_settings_and_mobile_page(portal_env):
     assert status["memory_facts"] == 0
     assert status["hotspot_open"] in (True, False)
     assert "resources" in status
+    assert status["wake_word"] == ""
+    robot.settings.set("wake_word", "alexa")
+    assert get_json(portal, "/api/status", cookie)[0]["wake_word"] == "Waits for the charger"
+    robot.settings.set("wake_word", "off")
     assert "viewport" in headers.get("Content-Type", "") or True
     data, _ = get_json(portal, "/api/settings", cookie)
     assert "volume" in data["settings"] and "owner_name" in data["definitions"]

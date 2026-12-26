@@ -46,6 +46,10 @@ def _temperature() -> float | None:
         return None
 
 
+def is_hot() -> bool:
+    return (_temperature() or 0.0) >= HOT
+
+
 def snapshot() -> dict[str, Any]:
     memory = _meminfo()
     disk = shutil.disk_usage(state_dir())

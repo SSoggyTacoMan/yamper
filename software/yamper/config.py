@@ -28,6 +28,7 @@ class ConfigError(ValueError):
 LLM_PROVIDERS = frozenset({"openrouter", "hackclub", "openai", "mock"})
 AUDIO_PROVIDERS = frozenset({"free", "openai", "openrouter", "mock"})
 TALK_MODES = frozenset({"auto", "hold", "toggle"})
+WAKE_WORDS = frozenset({"off", "hey jarvis", "okay nabu", "hey mycroft", "alexa", "custom"})
 
 DEFAULT_CHAT_MODELS = {
     "openrouter": "openrouter/free",
@@ -98,6 +99,7 @@ class Config:
     timezone: str = ""
     talk_mode: str = "auto"
     tap_seconds: float = 0.35
+    wake_word: str = "off"
     follow_up_seconds: float = 8.0
     max_follow_ups: int = 6
     conversation_timeout: float = 300.0
@@ -378,6 +380,7 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         timezone=_get(values, "TIMEZONE", ""),
         talk_mode=_provider(values, "TALK_MODE", "auto", TALK_MODES),
         tap_seconds=_parse_float(values, "TAP_SECONDS", 0.35, minimum=0.1),
+        wake_word=_provider(values, "WAKE_WORD", "off", WAKE_WORDS),
         follow_up_seconds=_parse_float(values, "FOLLOW_UP_SECONDS", 8.0, minimum=0.0),
         max_follow_ups=_parse_int(values, "MAX_FOLLOW_UPS", 6, minimum=0),
         conversation_timeout=_parse_float(values, "CONVERSATION_TIMEOUT", 300.0, minimum=0.0),

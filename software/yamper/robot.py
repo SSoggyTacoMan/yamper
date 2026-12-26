@@ -14,13 +14,13 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
 
-from . import config, errors, network, persona, resources, update
+from . import config, errors, network, persona, resources, update, wake
 from .battery import CRITICAL_BATTERY_LINE, LOW_BATTERY_LINE, BatteryWatcher
 from .clock import Clock
-from .conversation import MIC_LINE, Conversation
+from .conversation import CALLED, MIC_LINE, PRESS, Conversation
 from .eyes import DIM, OFF, ON, Eyes
 from .hardware import ButtonInput, Led, Microphone, Speaker
-from .light import Light
+from .light import WAITING, Light
 from .memory import Memory
 from .mood import GRUMPY, SLEEPY, Mood
 from .providers import AI
@@ -79,6 +79,7 @@ class Robot:
         reboot: Callable[[], bool] = lambda: False,
         watchdog: Watchdog | None = None,
         rng: Any = None,
+        ears: wake.Ears | None = None,
     ):
         self.clock = clock or Clock()
         self.settings = settings or Settings()
@@ -119,6 +120,7 @@ class Robot:
             clock=self.clock,
             on_tick=self.watchdog.alive,
         )
+        self.ears = ears or wake.Ears(microphone)
         self.portal: Any = None  # set by main when the settings page runs
         self.running = True
         self.asleep = False
@@ -135,6 +137,7 @@ class Robot:
         self._greeted = False
         self._pressed = False
         self._confirmed = False
+        self._hot = False
         self._started = self.clock.monotonic()
         self.settings.on_change(self._setting_changed)
         eyes.set_brightness(self.settings.brightness)
@@ -191,6 +194,8 @@ class Robot:
             self.light.enabled = value
         elif name in ("tts_voice", "speech_rate"):
             self.voice.drop_memory()
+        elif name == "wake_word":
+            self.ears.retry()
         elif name == "volume" and not self.settings.muted:
             self.voice.effect("volume")
 
@@ -200,9 +205,12 @@ class Robot:
         self.watchdog.ready()
         while self.running:
             self.tick()
+            self._open_ears()
             pressed, self._pressed = self._pressed, False
             if self.running and (pressed or self.button.wait_for_press(LOOP_SECONDS)):
                 self.on_press()
+            elif self.running and self.ears.called():
+                self.on_call()
         self.close()
         return self.exit_code
 
@@ -212,6 +220,7 @@ class Robot:
     def close(self) -> None:
         """Say goodbye with the eyes and store everything."""
         self.watchdog.stopping()
+        self.ears.close()
         self.save()
         self.eyes.set_power(ON)
         self.eyes.set_state("goodbye")
@@ -243,6 +252,7 @@ class Robot:
         if now - self._resources_at >= resources.CHECK_SECONDS:
             self._resources_at = now
             resources.relieve(self.voice.drop_memory)
+            self._hot = resources.is_hot()
 
     def touch(self) -> None:
         """Something happened, so Yamper is not idle."""
@@ -252,6 +262,22 @@ class Robot:
         self.eyes.set_state(state, **data)
         self._screen_until = self.clock.monotonic() + seconds
 
+    def _open_ears(self) -> None:
+        """Listen for the wake word, but only when all of these are true.
+
+        The owner turned it on, the charger is connected, and Yamper is not hot. A
+        conversation, an alarm or Yamper's own voice closes the ears until it is over.
+        """
+        phrase = self.settings.wake_word
+        if phrase != wake.OFF and self.charging and self.net.online and not self._hot:
+            self.ears.open(phrase)
+        else:
+            self.ears.close()
+        if self.ears.listening:
+            self.light.set(WAITING)
+        elif self.light.pattern == WAITING:
+            self.light.set("off")
+
     def _patiently(self, work: Callable[[threading.Event], Any]) -> bool:
         """Do something slow in another thread while this one keeps an eye on the button.
 
@@ -259,6 +285,7 @@ class Robot:
         that Yamper hangs, and the button would seem dead. Returns True when it was pressed;
         ``work`` gets an event that is set in that case.
         """
+        self.ears.close()
         cancel, done = threading.Event(), threading.Event()
 
         def run() -> None:
@@ -303,8 +330,19 @@ class Robot:
             self.wake()
             if not self._still_held(config.TAP_SECONDS):
                 return  # a tap only wakes, holding starts to talk at once
+        self._talk(PRESS)
+
+    def on_call(self) -> None:
+        """Someone said the wake word. A false alarm ends by itself, without a word."""
+        self.stats.count("wake_words")
+        self._greeted = True
+        self.wake(quiet=True)
+        self._talk(CALLED)
+
+    def _talk(self, trigger: str) -> None:
+        self.ears.close()  # there is only one microphone
         self.touch()
-        action = self.conversation.run()
+        action = self.conversation.run(trigger)
         self.touch()
         self.voice.release()
         self._screen_until = self.clock.monotonic() + self.conversation.linger
@@ -407,6 +445,7 @@ class Robot:
         line = f"Reminder: {timer.label}." if timer.label else "Time's up!"
         if timer.label and timer.kind != REMINDER:
             line = f"Time's up for {timer.label}!"
+        self.ears.close()
         self.light.set("alarm")
         self.eyes.set_state("alarm", label=timer.label)
         until = self.clock.monotonic() + RING_SECONDS
@@ -521,6 +560,7 @@ class Robot:
         self.power_off()
 
     def sleep(self) -> None:
+        self.ears.close()  # opens again when the good night sound is over
         self.asleep = True
         self.save()
         self.eyes.set_power(ON)
@@ -552,7 +592,8 @@ class Robot:
             return
         state, data = self._resting_state(now)
         self.eyes.set_state(state, **data)
-        self.light.set("charging" if self.charging else "off")
+        if self.light.pattern != WAITING:
+            self.light.set("charging" if self.charging else "off")
 
     def _resting_state(self, now: float) -> tuple[str, dict[str, Any]]:
         if self.net.state == network.SETUP:
@@ -611,6 +652,7 @@ class Robot:
 
     def test_button(self, seconds: float = 10.0) -> bool:
         """Wait for a press, with a blinking light so it is clear what to do."""
+        self.ears.close()
         self.light.set("alarm")
         self.eyes.set_state("listening")
         until = time.monotonic() + seconds

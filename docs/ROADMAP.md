@@ -67,7 +67,7 @@ Legend: `[ ]` open, `[~]` partly done, `[x]` done on software/simulation (not Pi
 - [x] **Wake word evaluation (optional, evidence first)**: benchmark lightweight wake-word
   options (OpenWakeWord / Porcupine / DaVoice etc.) CPU/RAM/false-positive rate on
   Pi Zero 2 W notes or a local benchmark; build only if it fits; keep push-to-talk default.
-  *Evaluated from published numbers, not benchmarked on a Pi. Not built; reasons in `docs/SOFTWARE.md`.*
+  *Built as a setting, off by default and only while charging. Tried on a laptop, not on a Pi; see `docs/SOFTWARE.md`.*
 - [~] **Latency budget**: instrument STT/LLM/TTS/playback timings in logs (privacy safe),
   add `docs/PERFORMANCE.md` targets, demo timing in simulate mode; report Pi numbers only
   when actually measured.

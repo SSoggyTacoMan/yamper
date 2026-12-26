@@ -107,6 +107,7 @@ async function loadStatus() {
   if (battery && !battery.charging && trend < -0.5) {
     facts.push(["Battery left", `about ${duration((battery.percent / -trend) * 3600)}`]);
   }
+  if (status.wake_word) facts.push(["Wake word", status.wake_word]);
   facts.push(["Conversations", String(status.conversations)]);
   if (status.resources.temperature != null) {
     facts.push(["Temperature", `${Math.round(status.resources.temperature)} °C`]);

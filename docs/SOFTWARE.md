@@ -14,6 +14,7 @@ Python 3.11 or newer. One process, one main loop.
 | `persona`, `memory`, `mood`, `history`, `reply_text` | Who it is and what it knows |
 | `timers`, `stats`, `settings`, `state` | Things that survive a power cut, stored in `/var/lib/yamper` |
 | `face`, `eyes`, `light` | What the eyes and the button light show |
+| `wake` | Listening for the wake word |
 | `network`, `wifi` | When to open the hotspot, and the commands for it |
 | `portal`, `web/` | The settings page |
 | `update` | Updates that undo themselves |
@@ -24,7 +25,7 @@ Python 3.11 or newer. One process, one main loop.
 ## Rules in the code
 
 - **The main loop never waits long.** Slow things run in another thread while the loop watches the button. systemd restarts Yamper when the loop is silent for a minute.
-- **A steady button light means recording**, and nothing else. All other signals are short blinks.
+- **A steady button light means recording**, and nothing else. All other signals are short blinks. Whenever the microphone is open for the wake word, the light blinks every two seconds, also when light effects are off.
 - **The button always wins.** A press stops thinking, speaking and alarms. Holding it for 10 seconds always turns Yamper off, also when the microphone or the internet is broken.
 - **A recording without speech is thrown away** on the robot. Nothing is sent.
 - **No conversation in logs, crash reports or statistics.** Only `DEBUG_LOG_TRANSCRIPTS=1` changes that.
@@ -73,11 +74,25 @@ CI does the same on Python 3.11, 3.12 and 3.13, and checks the case.
 
 | Question | Decision | Why |
 |---|---|---|
-| Wake word, so that you need no button? | No, not in this version | See below |
+| Wake word, so that you need no button? | A setting, off by default, and only while charging | See below |
 | Turn off by itself when nobody uses it? | It can, but it is off. **Settings, Sleep** | You have to walk to the robot to turn it on again. Until then it sleeps after 5 minutes with its eyes off |
 | Password on the setup hotspot? | Optional | It would have to be written on the robot. The page warns when there is none |
 | `systemd/yamper.service` in the main folder | Outdated, not used | Waits for the owner to delete it |
 
-**Wake word.** The Pi Zero 2 W could probably do it: people report 15 to 20 % of one core for [openWakeWord](https://www.bigiron.cc/guides/wyoming-satellite-pi-zero-respeaker-build), but also a [core that is always busy, with seconds of delay](https://github.com/rhasspy/wyoming-openwakeword/issues/47). It needs 50 to 100 MB of the 512 MB memory. There is no model for the word "Yamper", its ready-made models may not be used commercially, and [Porcupine](https://picovoice.ai/docs/faq/porcupine/) needs an account and a paid licence for more than trying it out. Most of all, the microphone would be open all day in a room with children, and then a light that means "I am recording" is worth nothing. The follow-up after an answer gives most of the comfort without that.
+## Wake word
 
-To try it anyway, measure on the real Pi first: processor, memory, battery life, and false alarms during an evening of television.
+Choose it on the settings page under **Conversation**. Say it, wait for the sound, and then talk.
+
+- **Only while charging.** On battery it would cost hours, and an open microphone should be something you chose. It also closes without internet, when the Pi is hotter than 75 °C, and while Yamper talks. Without a PiSugar, Yamper does not know that it is charging, so it never listens.
+- **Nothing leaves the robot** before the wake word. Sound goes through the model in pieces of a tenth of a second and is gone.
+- **It is not "Hey Yamper" yet.** The choices are "Hey Jarvis", "Okay Nabu", "Hey Mycroft" and "Alexa", from [microWakeWord](https://github.com/OHF-Voice/micro-wake-word), which Home Assistant uses too. A model for another phrase can be trained with that project. Put its `.json` and `.tflite` file in `/var/lib/yamper/wake` and choose `custom`.
+
+Tried on a laptop with computer voices, not with people and not on a Pi:
+
+| | microWakeWord, "Hey Jarvis" | sherpa-onnx, "Hey Yamper" |
+|---|---|---|
+| Heard | 35 of 56 | 45 of 84 |
+| False alarms while people read aloud | 0 in half an hour | 0 in 2 hours |
+| Processor, per second of sound | 0.004 s | 0.020 s |
+
+The voices include robotic ones that sound like nobody, so people may do better. sherpa-onnx can listen for any phrase without training, but it misses "Yamper" too often and needs five times as much of the processor. The Pi is many times slower than this laptop; how much it really takes is in [OWNER_TASKS.md](OWNER_TASKS.md).
