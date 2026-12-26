@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "yamper",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "yamper.ssoggy.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOUSEHOLD", "class_name": "Household" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Household", "Lobby"] }],
+  // The id comes from "wrangler d1 create yamper", see docs/WEBSITE.md.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "yamper", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "MAIL_FROM": "hello@yamper.ssoggy.com",
+    "COMPOSIO_URL": "https://backend.composio.dev",
+    // Not secret: which login of each app Composio uses. Empty means the app is not offered.
+    "COMPOSIO_AUTH": { "googlecalendar": "", "todoist": "", "notion": "", "slack": "", "gmail": "" },
+    // Only .dev.vars on your own computer turns this on.
+    "LOCAL": ""
+  },
+  // Set with "wrangler secret put".
+  "secrets": { "required": ["ADMIN_EMAIL", "COMPOSIO_API_KEY"] },
+  "observability": {
+    "enabled": true,
+    // No addresses of pages in the logs: they can have a login code in them.
+    "logs": { "enabled": true, "invocation_logs": false }
+  }
+}
