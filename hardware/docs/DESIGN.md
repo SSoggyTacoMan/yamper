@@ -7,7 +7,7 @@ Version 12. The whole case is one Python program, [`hardware/cad/source`](../cad
 | File | What is in it |
 |---|---|
 | [`parts.py`](../cad/source/parts.py) | Sizes and places of the bought parts, with where each size comes from |
-| [`case.py`](../cad/source/case.py) | The seven printed parts |
+| [`case.py`](../cad/source/case.py) | The eight printed parts |
 | [`check.py`](../cad/source/check.py) | Does it fit, does the drawer slide, can it be printed |
 | [`build.py`](../cad/source/build.py) | Writes STL, STEP and the print plates |
 | [`render.py`](../cad/source/render.py) | The pictures, made with Blender |
@@ -26,6 +26,7 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 - **One drawer.** Pi, battery and amplifier are on the back panel. Four screws and it slides out, with the wires still connected.
 - **Heavy at the bottom.** The battery lies flat on the floor, so pressing the button on top does not tip Yamper over.
 - **Charging without opening.** The USB-C port, the power button and the charge lights of the PiSugar are all on one edge of its board. That edge is against the back panel.
+- **A small dial in a well.** The nut and the lower half of the knob are inside the case, so only 6 mm of a 14 mm knob stands on top. The dial is turned so that its pins point sideways, away from the plugs of the eyes.
 - **One kind of screw**, no glue, no inserts, no supports.
 - **Clamps with foam** instead of tight pockets, because cheap modules differ by a few tenths of a millimetre.
 
@@ -39,6 +40,8 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 | Hole that a screw bites into, falls through | 2.5 mm, 3.4 mm |
 | Plastic between the tip of a screw and the outside | at least 1.4 mm |
 | Steepest overhang | 45°, except short bridges |
+| Knob | 14 mm wide, 6 mm above the case |
+| Free space in front of the dial, up to the plugs of the eyes | 3.5 mm, and 6.9 mm from its contacts |
 | Window for the eyes | 23.2 x 12.4 mm for a picture of 21.7 x 10.9 mm |
 
 ## What the computer checked, and what it cannot know
@@ -49,6 +52,7 @@ Checked with `build.py`, on every change in CI:
 - The drawer slides out 36 mm without touching anything.
 - A USB-C plug of the largest allowed size goes in completely.
 - No screw comes near the outside.
+- The knob is not too big, can be pressed 0.5 mm, and its nut has enough thread.
 - Every part is one closed shape, fits on the printer and has almost nothing hanging in the air.
 
 Also checked once, on 26 December 2026: PiSugar's own 3D models of the PiSugar 3 and the Pi Zero do not touch the back or the keeper, and Bambu Studio slices all files without warnings.

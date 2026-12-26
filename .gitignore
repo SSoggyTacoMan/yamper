@@ -119,8 +119,13 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
-/site
+# The website
+node_modules/
+site/public/
+site/.wrangler/
+site/.dev.vars
+site/worker-configuration.d.ts
+site/test-results/
 
 # mypy
 .mypy_cache/

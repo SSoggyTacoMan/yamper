@@ -1,12 +1,13 @@
 """Yamper V12: the printed parts.
 
-Two big pieces and five small ones, all held by the same M3 x 8 screw:
+Two big pieces and six small ones, all held by the same M3 x 8 screw:
 
 - body: face, walls, eyes, mouth, button. Printed on its face, without supports.
 - back: back panel with a tray for the Pi, battery and amplifier. It slides out as one
   drawer, so everything can be reached without touching the face.
 - eye clamp, speaker clamp, mic clamp, amp clamp: press the parts against foam tape.
 - keeper: closes the front of the tray.
+- knob: goes on the shaft of the dial, without a screw.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ from parts import (
     BOARD_L,
     BOARD_W,
     BUTTON_Y,
+    DIAL_X,
+    DIAL_Y,
     EYE_X,
     EYE_Z,
     FACE,
@@ -50,9 +53,13 @@ from parts import (
     OLED_H,
     OLED_PINS_TO_PICTURE,
     OLED_W,
+    SHAFT,
+    SHAFT_D,
+    SHAFT_FLAT,
     SPEAKER,
     STACK_Y,
     STACK_Z,
+    THREAD,
     box,
     rod,
 )
@@ -81,6 +88,12 @@ SPEAKER_SCREWS = ((-22.5, 19.0), (22.5, 19.0))
 MIC_SCREW = (MIC_X, MIC_Z - 12.6)
 KEEPER_SCREWS = ((-32.2, 12.0), (32.2, 12.0))
 AMP_SCREW = (AMP_X + AMP_W / 2 + 5.4, AMP_Z - 0.2)
+
+# The dial stands in a well, so that its nut and most of the knob are inside the case.
+KNOB_D, KNOB_TOP = 14.0, H + 6.0
+WELL_D, WELL_WALL, WELL_FLOOR = 15.6, 1.6, 2.2
+DIAL_PANEL = KNOB_TOP - 1.2 - SHAFT  # inner side of the floor, where the encoder is pressed
+KNOB_LOW = DIAL_PANEL + THREAD + 1.0  # half a millimetre more than a press needs
 
 FRONT = Plane.XZ  # sketch x is X, sketch y is Z, extruding goes towards -Y
 
@@ -154,10 +167,48 @@ def body() -> Part:
 
     # Button in the top, and four shallow places for rubber feet.
     part -= Pos(0, BUTTON_Y, H - WALL - 1) * extrude(Circle(8.15), WALL + 2)
+    part = _dial(part)
     for x in (-29, 29):
         for y in (12, RIM - 9):
             part -= Pos(x, y, -0.01) * extrude(Circle(4.3), 0.7)
     return part
+
+
+def _dial(part: Part) -> Part:
+    at = Pos(DIAL_X, DIAL_Y, 0)
+    # A block around the well. Its front slopes down from the top, so it needs no support.
+    out = WELL_D / 2 + WELL_WALL
+    depth = H - WALL - DIAL_PANEL
+    side = Plane.YZ * Polygon(
+        (DIAL_Y - out - depth, H - 1),
+        (DIAL_Y - out - depth, H - WALL),
+        (DIAL_Y - out, DIAL_PANEL),
+        (DIAL_Y + out, DIAL_PANEL),
+        (DIAL_Y + out, H - 1),
+        align=None,
+    )
+    part += Pos(DIAL_X - out, 0, 0) * extrude(side, 2 * out)
+    part -= at * Pos(0, 0, DIAL_PANEL + WELL_FLOOR) * extrude(Circle(WELL_D / 2), 20)
+    part -= at * Pos(0, 0, DIAL_PANEL - 1) * extrude(Circle(3.65), 9)
+    return part - at * Pos(0, 0, H - 0.4) * Cone(WELL_D / 2, WELL_D / 2 + 0.8, 0.81)
+
+
+def knob() -> Part:
+    at = Pos(DIAL_X, DIAL_Y, 0)
+    part = at * Pos(0, 0, KNOB_LOW) * extrude(Circle(KNOB_D / 2), KNOB_TOP - KNOB_LOW)
+    part = chamfer(part.faces().sort_by(Axis.Z)[-1].edges(), 1.0)
+    for index in range(16):
+        groove = Rot(0, 0, 22.5 * index) * Pos(KNOB_D / 2 + 0.5, 0) * Circle(1.0)
+        part -= at * Pos(0, 0, KNOB_LOW - 1) * extrude(groove, KNOB_TOP - KNOB_LOW - 0.6)
+    # Round where the shaft is round, and D-shaped where it has its flat side.
+    flat_from = DIAL_PANEL + SHAFT - SHAFT_FLAT
+    part -= (
+        at
+        * Pos(0, 0, KNOB_LOW - 1)
+        * extrude(Circle(SHAFT_D / 2 + 0.1), flat_from - KNOB_LOW + 1.2)
+    )
+    grip = Circle(SHAFT_D / 2 + 0.05) - Pos(1.55 + 5, 0) * Rectangle(10, 10)
+    return part - at * Pos(0, 0, flat_from) * extrude(grip, SHAFT_FLAT + 0.2)
 
 
 def _eye(part: Part, x: float) -> Part:
@@ -217,7 +268,7 @@ def back() -> Part:
 
     # Edges that guide the panel into the body.
     inner_w, inner_h = W / 2 - WALL - FIT, H - WALL - FIT
-    part += box((-25, 25), (RIM - 3, RIM + 0.01), (inner_h - 1.6, inner_h))
+    part += box((-25, -12.5), (RIM - 3, RIM + 0.01), (inner_h - 1.6, inner_h))
     for side in (-1, 1):
         part += box(
             sorted((side * inner_w, side * (inner_w - 1.6))), (RIM - 3, RIM + 0.01), (32, 68)
@@ -410,4 +461,5 @@ PARTS = {
     "mic_clamp": (mic_clamp, BACK_DOWN),
     "amp_clamp": (amp_clamp, FACE_DOWN),
     "keeper": (keeper, FACE_DOWN),
+    "knob": (knob, Rot(180, 0, 0)),
 }

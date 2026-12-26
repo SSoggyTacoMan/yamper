@@ -25,6 +25,11 @@ WIRES = (
     ("Button", "NO", 11),
     ("Button", "LED +", 13),
     ("Button", "LED -", 20),
+    ("Dial", "A", 29),
+    ("Dial", "B", 31),
+    ("Dial", "C", 34),
+    ("Dial", "1", 33),
+    ("Dial", "2", 30),
     ("Microphone", "VDD", 17),
     ("Microphone", "GND", 25),
     ("Microphone", "SCK", 12),
@@ -50,7 +55,7 @@ HEADER = {
 SPLIT = sorted({pin for *_, pin in WIRES if sum(pin == p for *_, p in WIRES) > 1})
 
 KINDS = {"3.3 V": "#c2410c", "5 V": "#b91c1c", "GND": "#1f2937"}
-COLORS = {"Left eye": "#1d6fb8", "Right eye": "#1d6fb8", "Button": "#a16207"}
+COLORS = {"Left eye": "#1d6fb8", "Right eye": "#1d6fb8", "Button": "#a16207", "Dial": "#7e22ce"}
 
 
 def color(part: str, pin: int) -> str:
@@ -62,9 +67,9 @@ def diagram() -> str:
     row, top = 30, 96
     odd_x, even_x = 560, 640
     out = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" '
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" '
         'font-family="system-ui, sans-serif" font-size="15">',
-        '<rect width="1200" height="760" fill="#fff"/>',
+        '<rect width="1200" height="800" fill="#fff"/>',
         '<text x="600" y="36" text-anchor="middle" font-size="24" font-weight="700">'
         "Yamper wiring</text>",
         '<text x="600" y="62" text-anchor="middle" fill="#4b5563">'
@@ -95,7 +100,8 @@ def diagram() -> str:
         "Right eye": (40, 250, "0.96 inch OLED, address 0x3D"),
         "Button": (40, 416, "16 mm, ring for 3 to 6 V"),
         "Microphone": (940, 150, "INMP441. Join L/R to GND on the board"),
-        "Amplifier": (940, 400, "MAX98357A. Speaker on the screws"),
+        "Amplifier": (940, 372, "MAX98357A. Speaker on the screws"),
+        "Dial": (940, 594, "Bourns PEC11L. A, C and B are on one side"),
     }
     lanes = {"left": 0, "right": 0}
     for part, (x, y, note) in boxes.items():
@@ -142,7 +148,8 @@ def diagram() -> str:
             f'<text x="{110 * (i % 3) + 20}" y="{26 + 28 * (i // 3)}">{label}</text>'
             for i, (label, tint) in enumerate(
                 (("3.3 V", "#c2410c"), ("5 V", "#b91c1c"), ("GND", "#1f2937"),
-                 ("eyes", "#1d6fb8"), ("sound", "#15803d"), ("button", "#a16207"))
+                 ("eyes", "#1d6fb8"), ("sound", "#15803d"), ("button", "#a16207"),
+                 ("dial", "#7e22ce"))
             )
         )
         + "</g></svg>"

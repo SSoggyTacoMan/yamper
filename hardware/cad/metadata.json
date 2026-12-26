@@ -6,7 +6,7 @@
    90.0,
    50.0
   ],
-  "volume_cm3": 68.4,
+  "volume_cm3": 70.0,
   "closed": true
  },
  "back": {
@@ -16,7 +16,7 @@
    90.0,
    33.7
   ],
-  "volume_cm3": 31.8,
+  "volume_cm3": 31.6,
   "closed": true
  },
  "eye_clamp": {
@@ -67,6 +67,16 @@
    3.2
   ],
   "volume_cm3": 2.9,
+  "closed": true
+ },
+ "knob": {
+  "file": "stl/yamper_v12_knob.stl",
+  "size_mm": [
+   14.0,
+   14.0,
+   10.2
+  ],
+  "volume_cm3": 1.2,
   "closed": true
  },
  "fit_test_face": {

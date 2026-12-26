@@ -11,6 +11,8 @@ Sizes are millimetres. Where they come from:
 - Microphone: 14 mm round, pin rows 7.62 mm apart, sound hole on the side with the text.
 - Amplifier: Adafruit 3006 board file, 17.8 x 19.4 mm; clones are the same size.
 - Button: Adafruit 481 drawing. 18 mm rim, 36.8 mm long including its contacts.
+- Dial: Bourns PEC11L-4115F-S0020, datasheet PEC11L rev. 04/26. Shaft 15 mm from the surface
+  it is mounted on, thread 5 mm, only 4.5 mm deep behind it, pins 3 mm. 20 clicks per turn.
 
 Directions: X is right when you look Yamper in the eyes, Y goes from the face to the back,
 Z is up. The face is at Y = 0 and the table at Z = 0.
@@ -31,7 +33,8 @@ FACE = 3.0  # thickness of the front wall
 EYE_X, EYE_Z = 20.0, 62.0  # centre of the picture
 MOUTH_Z = 26.0
 MIC_X, MIC_Z = -34.0, 34.0
-BUTTON_Y = 28.0
+BUTTON_Y = DIAL_Y = 36.0  # behind the plugs of the eyes
+DIAL_X = 24.0
 AMP_X, AMP_Z = -27.0, 61.0
 STACK_Y = 19.4  # front edge (GPIO side) of the Pi and PiSugar
 STACK_Z = 18.4  # lowest point of the PiSugar board's own parts
@@ -45,6 +48,9 @@ MIC_D, MIC_T, MIC_ROWS = 14.0, 1.6, 7.62
 AMP_W, AMP_L, AMP_T = 17.8, 19.4, 1.6
 BATTERY = (58.0, 28.5, 10.0)
 BOARD_L, BOARD_W = 65.0, 30.0
+ENCODER = (11.8, 12.0, 4.5)  # across the pins, along them, depth behind the panel
+SHAFT, SHAFT_D, SHAFT_FLAT, THREAD = 15.0, 6.0, 7.0, 5.0
+NUT_D = 11.6  # over the corners of the M7 nut
 
 
 def box(x, y, z) -> Part:
@@ -73,7 +79,7 @@ def gpio(pin: int) -> tuple[float, float]:
 
 
 # Every pin in docs/WIRING.md that gets a jumper wire.
-USED_PINS = (1, 2, 3, 5, 6, 9, 11, 12, 13, 14, 17, 20, 25, 35, 38, 39, 40)
+USED_PINS = (1, 2, 3, 5, 6, 9, 11, 12, 13, 14, 17, 20, 25, 29, 30, 31, 33, 34, 35, 38, 39, 40)
 
 
 def stack() -> dict[str, Part]:
@@ -165,6 +171,37 @@ def button(top: float) -> Part:
         + bar(22, top - 7.6, top - 2.6)
         + bar(13, top - 35.3 - 6, top - 29.7)  # contacts and the first bend of the wires
     )
+
+
+def encoder(panel: float, wall: float) -> Part:
+    """The dial, turned so that its pins point left and right, away from the eyes.
+
+    ``panel`` is the height of the surface it is pressed against, under a wall of ``wall``.
+    """
+
+    def bar(d, low, high):
+        return Pos(DIAL_X, DIAL_Y, panel + low) * Cylinder(d / 2, high - low, align=(MID, MID, MIN))
+
+    deep, wide, thick = ENCODER
+    flat = box(
+        (DIAL_X + 1.5, DIAL_X + 9),
+        (DIAL_Y - 9, DIAL_Y + 9),
+        (panel + SHAFT - SHAFT_FLAT, panel + SHAFT + 9),
+    )
+    part = bar(SHAFT_D, 0, SHAFT) - flat + bar(7, 0, THREAD)
+    part += bar(NUT_D, wall, wall + 2.5)  # washer and nut
+    part += box(
+        (DIAL_X - deep / 2, DIAL_X + deep / 2),
+        (DIAL_Y - wide / 2, DIAL_Y + wide / 2),
+        (panel - thick, panel),
+    )
+    for side in (-1, 1):  # two bent tabs, cut off or folded flat
+        y = DIAL_Y + side * 6.3
+        part += box((DIAL_X - 1.1, DIAL_X + 1.1), (y - 0.5, y + 0.5), (panel - 6.5, panel - 2))
+        # Pins with their wires, and the first bend of those wires.
+        x = DIAL_X + side * 7.25
+        part += box((x - 1.4, x + 1.4), (DIAL_Y - 3.4, DIAL_Y + 3.4), (panel - 9.5, panel - 3.5))
+    return part
 
 
 def amplifier(panel: float) -> Part:

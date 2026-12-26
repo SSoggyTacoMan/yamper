@@ -19,6 +19,8 @@ Put the real parts in and fill in this list. Nothing has been printed yet, so pl
 | Microphone in its ring | It drops in; the sound hole is above the slot |
 | M3 x 8 screw in a post | It bites, and the face stays flat |
 
+Print `yamper_v12_knob.stl` too, it takes 10 minutes. Good when it goes on the shaft of the dial with a firm push and comes off again by hand.
+
 When something does not fit, change the number at the top of [`parts.py`](../cad/source/parts.py) and make the files again; see [DESIGN.md](DESIGN.md).
 
 ## 2. Print the rest
@@ -39,6 +41,7 @@ The same parts as separate files:
 | `yamper_v12_mic_clamp.stl` | 9 x 24 x 3.6 |
 | `yamper_v12_amp_clamp.stl` | 28 x 9 x 3.4 |
 | `yamper_v12_keeper.stl` | 71 x 17 x 3.2 |
+| `yamper_v12_knob.stl` | 14 x 14 x 10.2 |
 
 The times come from Bambu Studio with the settings below. They are estimates, not measured prints.
 
@@ -56,5 +59,6 @@ The times come from Bambu Studio with the settings below. They are estimates, no
 Other tips:
 
 - The face is printed on the plate, so the plate gives it its texture. Use a clean one.
-- A second colour for the small parts costs nothing, because nobody sees them.
+- A second colour for the small parts costs nothing, because nobody sees them. The knob is the exception: print it apart in the colour you want.
+- Choose the same colours on the website (**Settings, Colours**), and the Yamper on your screen looks like yours.
 - The slots around the power button must be open. Press it gently a few times, and cut out what sticks.

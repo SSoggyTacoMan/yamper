@@ -34,6 +34,7 @@ def bought() -> dict[str, dict[str, Part]]:
         "speaker": parts.speaker(),
         "microphone": parts.microphone(),
         "button": parts.button(case.H),
+        "encoder": parts.encoder(case.DIAL_PANEL, case.WELL_FLOOR),
     }
     in_back = {**parts.stack(), "amplifier": parts.amplifier(case.RIM)}
     return {"body": in_body, "back": in_back}
@@ -101,7 +102,7 @@ def drawer(printed: dict[str, Part]) -> list[str]:
     """Slide the back out of the body and look for anything that gets stuck."""
     groups, heads = bought(), screws()
     fixed = {"body": printed["body"], **groups["body"], **heads["body"]}
-    fixed |= {name: printed[name] for name in ("eye_clamp", "speaker_clamp", "mic_clamp")}
+    fixed |= {name: printed[name] for name in ("eye_clamp", "speaker_clamp", "mic_clamp", "knob")}
     moving = {"back": printed["back"], **groups["back"]}
     moving |= {name: printed[name] for name in ("keeper", "amp_clamp")}
     moving |= {name: head for name, head in heads["back"].items() if "corner" not in name}
@@ -141,6 +142,21 @@ def eyes() -> list[str]:
     glass_above = parts.OLED_PINS_TO_PICTURE - 4.27
     if case.WINDOW[1] / 2 + case.FIT > min(glass_above, glass_below):
         problems.append("the edge of the OLED glass is visible")
+    return problems
+
+
+def dial() -> list[str]:
+    """Small, easy to press, and far from the plugs of the eyes."""
+    problems = []
+    if case.KNOB_D > 14 or case.KNOB_TOP - case.H > 6.05:
+        problems.append("the knob is too big")
+    if case.WELL_FLOOR + 2.5 > parts.THREAD:
+        problems.append("the nut of the dial has too little thread")
+    if case.KNOB_LOW - case.DIAL_PANEL - parts.THREAD < 0.9:  # 0.5 mm travel, at most 0.9
+        problems.append("the knob cannot be pressed")
+    free = parts.DIAL_Y - 6.8 - (parts.FACE + parts.OLED_THICK + parts.HEADER + parts.DUPONT + 3)
+    if free < 3:
+        problems.append(f"only {free:.1f} mm between the dial and the plugs of the eyes")
     return problems
 
 

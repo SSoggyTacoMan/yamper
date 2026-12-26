@@ -74,6 +74,18 @@ NC stays empty. C and NO may be swapped. The Pi has its own pull-up resistor for
 
 A GPIO pin can give about 16 mA. A 3 to 6 V ring has a resistor inside and takes less at 3.3 V; measure it when you are not sure. Never connect a 12 or 24 V ring.
 
+### Dial
+
+| Pin on the PEC11L | Pi pin | Name |
+|---|---|---|
+| A | 29 | GPIO 5 |
+| B | 31 | GPIO 6 |
+| C | 34 | GND |
+| 1 | 33 | GPIO 13 |
+| 2 | 30 | GND |
+
+A, C and B are the row of three pins, with C in the middle. 1 and 2 are the two pins on the other side, and may be swapped. The Pi has its own pull-up resistors, so nothing else is needed. If the volume goes down when you turn to the right, swap A and B.
+
 ## Power
 
 USB-C charges the PiSugar, and the PiSugar powers the Pi through the spring pins underneath. The Pi's own USB ports are closed off on purpose: use one supply only.

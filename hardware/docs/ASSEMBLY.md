@@ -10,6 +10,7 @@ You need: a small cross-head screwdriver, scissors, a soldering iron, and the pa
 - [ ] The right eye has address `0x3D`.
 - [ ] The microphone pins are soldered on the side with the **silver chip**. The side with the text and the small hole stays flat, because it goes against the face.
 - [ ] The amplifier pins and screw block are on the same side as its chip.
+- [ ] Five wires are soldered to the dial. Be quick: at most 3 seconds for each pin, at 350 °C. Its maker warns that longer heat damages it. Heat-shrink tube over every pin.
 - [ ] The split wires are made ([WIRING.md](../../docs/WIRING.md)).
 - [ ] Everything worked on the table: `python3 tools/self_test.py` has no `FAIL`.
 - [ ] The memory card is in the Pi. You need to open Yamper to reach it later.
@@ -24,7 +25,8 @@ Lay the body on its face, on something soft.
 2. **Microphone.** Punch a 5 mm hole in a piece of foam tape of 6 x 8 mm and stick it on the small raised slot. Put the microphone on it, text side down, with a row of pins left and right. Fasten the mic clamp with 1 screw; it runs between the two rows of pins.
 3. **Eyes.** Clean the glass. Put both OLEDs in, glass down and pins at the top. The `0x3D` one goes on the right when you look at the face, so on your **left** while you look into the open back. Stick a small piece of foam tape on each corner of both boards. Fasten the eye clamp with 3 screws.
 4. **Button.** Solder four wires to C, NO, LED + and LED -. Push the button in from the top, with its rubber ring on the outside. Slide the nut over the wires and tighten it by hand.
-5. **Feet.** Stick the four rubber feet in the round dents in the bottom.
+5. **Dial.** Hold it inside the body under the deep hole, with its pins pointing left and right, and its shaft up through the hole. Put on the washer and the nut, and tighten the nut gently with a 10 mm socket: the floor is plastic. Push the **knob** on the shaft, flat side on flat side. It must turn, click when you press it, and come back up.
+6. **Feet.** Stick the four rubber feet in the round dents in the bottom.
 
 ## Drawer
 

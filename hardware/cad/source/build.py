@@ -75,7 +75,8 @@ def main() -> int:
         if write:
             folders["step"].mkdir(parents=True, exist_ok=True)
             export_step(part, folders["step"] / f"{PREFIX}{name}.step")
-    problems += check.fit(printed) + check.drawer(printed) + check.screw_tips() + check.eyes()
+    problems += check.fit(printed) + check.drawer(printed) + check.screw_tips()
+    problems += check.eyes() + check.dial()
 
     if write:
         small = [meshes[name] for name in case.PARTS if name not in ("body", "back")]
