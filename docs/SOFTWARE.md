@@ -1,0 +1,83 @@
+# How the software works
+
+Python 3.11 or newer. One process, one main loop.
+
+## Modules in `software/yamper`
+
+| Module | Job |
+|---|---|
+| `robot` | The main loop: button, battery, timers, sleep, eyes at rest. Everything else hangs under it |
+| `conversation` | One conversation: listen, think, speak, listen again |
+| `skills` | Sentences that the robot answers itself |
+| `voice`, `sounds`, `dsp` | Speaking, sound effects, and working with samples |
+| `providers`, `errors` | The AI services, what can go wrong, and what Yamper says then |
+| `persona`, `memory`, `mood`, `history`, `reply_text` | Who it is and what it knows |
+| `timers`, `stats`, `settings`, `state` | Things that survive a power cut, stored in `/var/lib/yamper` |
+| `face`, `eyes`, `light` | What the eyes and the button light show |
+| `network`, `wifi` | When to open the hotspot, and the commands for it |
+| `portal`, `web/` | The settings page |
+| `update` | Updates that undo themselves |
+| `battery`, `power`, `service`, `resources`, `boot` | PiSugar, turning off, systemd, memory and temperature |
+| `hardware` | The real parts and the fake ones for tests |
+| `simulate`, `diagnostics`, `preflight` | Trying it on a laptop, checking a robot, and checking the settings before a start |
+
+## Rules in the code
+
+- **The main loop never waits long.** Slow things run in another thread while the loop watches the button. systemd restarts Yamper when the loop is silent for a minute.
+- **A steady button light means recording**, and nothing else. All other signals are short blinks.
+- **The button always wins.** A press stops thinking, speaking and alarms. Holding it for 10 seconds always turns Yamper off, also when the microphone or the internet is broken.
+- **A recording without speech is thrown away** on the robot. Nothing is sent.
+- **No conversation in logs, crash reports or statistics.** Only `DEBUG_LOG_TRANSCRIPTS=1` changes that.
+- **Files are written completely or not at all**, because the power can go at any moment.
+- **Every failure has its own sentence.** They are spoken once and stored as sound, so they also work offline.
+
+## Updates
+
+The settings page fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
+
+## Try things on a laptop
+
+```bash
+cd software
+python -m yamper --simulate                    # type to it; :help shows all commands
+python -m yamper --simulate --portal           # with the settings page
+python -m yamper --simulate --real-ai          # with your real key, microphone and speaker
+python -m yamper --simulate --script day.json  # play a list of turns
+python -m yamper --render-face faces/          # every face as a PNG
+python -m yamper --doctor                      # check this computer
+```
+
+A script is a list of turns. `--fixed-time` makes the clock start at a moment of your choice, and then the result is always the same:
+
+```json
+[
+  {"user": "what time is it"},
+  {"user": "why is the sky blue", "reply": "[curious] Because blue light bounces around."},
+  {"user": "tell me more", "error": "timeout"},
+  {"audio": true, "transcript": "what day is it"}
+]
+```
+
+## Before you commit
+
+```bash
+pip install -r software/requirements.txt -r software/requirements-dev.txt
+ruff check software hardware && ruff format --check software hardware
+mypy
+pytest --cov=yamper
+```
+
+CI does the same on Python 3.11, 3.12 and 3.13, and checks the case.
+
+## Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Wake word, so that you need no button? | No, not in this version | See below |
+| Turn off by itself when nobody uses it? | It can, but it is off. **Settings, Sleep** | You have to walk to the robot to turn it on again. Until then it sleeps after 5 minutes with its eyes off |
+| Password on the setup hotspot? | Optional | It would have to be written on the robot. The page warns when there is none |
+| `systemd/yamper.service` in the main folder | Outdated, not used | Waits for the owner to delete it |
+
+**Wake word.** The Pi Zero 2 W could probably do it: people report 15 to 20 % of one core for [openWakeWord](https://www.bigiron.cc/guides/wyoming-satellite-pi-zero-respeaker-build), but also a [core that is always busy, with seconds of delay](https://github.com/rhasspy/wyoming-openwakeword/issues/47). It needs 50 to 100 MB of the 512 MB memory. There is no model for the word "Yamper", its ready-made models may not be used commercially, and [Porcupine](https://picovoice.ai/docs/faq/porcupine/) needs an account and a paid licence for more than trying it out. Most of all, the microphone would be open all day in a room with children, and then a light that means "I am recording" is worth nothing. The follow-up after an answer gives most of the comfort without that.
+
+To try it anyway, measure on the real Pi first: processor, memory, battery life, and false alarms during an evening of television.

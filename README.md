@@ -1,89 +1,50 @@
 # Yamper
 
-A tiny 3D-printed AI voice robot powered by a Raspberry Pi Zero 2 W, with OLED eyes, a speaker, microphone, button control, and a portable PiSugar battery.
+A small talking robot pup you build yourself. It has two round OLED eyes, a mouth, one button, and a battery that you charge with USB-C.
 
-## Current version
+![Yamper](hardware/images/front.jpg)
 
-This version targets a Raspberry Pi Zero 2 WH with a PiSugar 3 1200mAh battery.
+> **Status:** the case and the software are finished on the computer, and nothing has been printed or run on a real Pi yet. What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
 
-## Target hardware
+## What it does
 
-- Raspberry Pi Zero 2 WH
-- PiSugar 3 1200mAh Raspberry Pi Zero Battery
-- 2x 0.96 inch SSD1306 I2C OLED displays
-- INMP441 I2S microphone module
-- MAX98357A I2S amplifier
-- 3525 4 ohm 3W cavity speaker
-- 16 mm momentary illuminated metal pushbutton
-- M3 x 8 self-tapping screws for the case
-- 20 cm female-to-female Dupont wires
-- microSD card, 32 GB or bigger
+- **Talk.** Hold the button and speak, or tap it once and just speak. After an answer it listens for 8 more seconds, so you can go on without the button. Press while it talks to interrupt it.
+- **Has a character.** Moods that change with the time, the battery and attention. It learns your name and remembers what you tell it, until you say "forget everything".
+- **Works without AI too.** Time, date, timers, alarms, reminders, volume, battery, jokes, dice and "what can you do" are answered on the robot itself.
+- **Has a settings page** for your phone: WiFi, API keys, voice, memory, updates and health. Say "open settings".
+- **Keeps private things private.** The light in the button is on whenever the microphone is. Sound is never stored, and conversations are never in the logs.
 
-## Folder layout
+You need an API key for one AI service. [Hack Club AI](https://ai.hackclub.com/dashboard) is free for teenagers; OpenRouter and OpenAI work too. What you say goes to that service, and with the standard settings to Google to turn speech into text and back.
 
-```text
-hardware/
-  cad/
-    stl/          3D-print files, one per part
-    print-plates/ parts arranged for printing
-    step/ scad/   editable CAD
-  docs/           assembly, printing and pre-print notes
-  wiring-diagram-yamper.drawio.png
-software/
-  yamper/         Python app
-  tools/          manual hardware and API tests
-  tests/          pytest suite (no hardware needed)
-  systemd/        autostart service and shutdown permission
-  polkit/         WiFi permission for the service
-  alsa/           default audio device for the I2S card
-docs/             setup, wiring and build notes
-```
-
-## Software setup
-
-Follow [docs/SOFTWARE_SETUP.md](docs/SOFTWARE_SETUP.md). To try Yamper on a laptop without any hardware or API key:
+## Try it without any hardware
 
 ```bash
 cd software
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m yamper --simulate
+python -m yamper --simulate --portal
 ```
 
-Checks that still need the real robot are in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+Type a sentence, or `:help`. The settings page is on the address it prints.
 
-## Printing
+## Build one
 
+1. Get the parts: [docs/BOM.md](docs/BOM.md)
+2. Print the fit test, then the case: [hardware/docs/PRINTING.md](hardware/docs/PRINTING.md)
+3. Prepare the memory card: [docs/SOFTWARE_SETUP.md](docs/SOFTWARE_SETUP.md)
+4. Connect everything on the table: [docs/WIRING.md](docs/WIRING.md)
+5. Build it in: [hardware/docs/ASSEMBLY.md](hardware/docs/ASSEMBLY.md)
 
-Start by printing only:
+## What is where
 
-```text
-hardware/cad/stl/yamper_v11_front_shell_fused.stl
-```
+| Folder | What |
+|---|---|
+| `software/yamper` | The program |
+| `software/tools` | Tests for the real parts |
+| `software/tests` | Tests that need no hardware |
+| `software/install.sh` | Sets up a Pi |
+| `hardware/cad` | Files to print, STEP files, and the program that makes them |
+| `hardware/wiring` | The list of wires and the diagram |
+| `docs` | Guides |
 
-Then test-fit:
-
-1. OLEDs
-2. speaker
-3. mic
-4. button
-
-Only print the full set after the front shell fits.
-
-Recommended settings:
-
-- Material: PETG for the main body
-- Layer height: 0.20 mm
-- Walls: 3 or 4
-- Infill: 15 to 25 percent
-
-
-## Status
-
-This is not final product-ready yet.
-Known things to verify:
-
-- speaker thickness
-- MAX98357A board size
-- PiSugar button location
-- OLED clone fit
-- button rear depth
+How the case was designed is in [hardware/docs/DESIGN.md](hardware/docs/DESIGN.md), and how the software fits together in [docs/SOFTWARE.md](docs/SOFTWARE.md).
