@@ -39,7 +39,7 @@ A new Yamper shows a code of four characters on its eyes, two on each eye.
 
 1. Open `yamper.ssoggy.com` and log in with the code from your mail. Only people that the admin let in get one.
 2. Type the code from the eyes. It works once, for ten minutes. A new one: hold the dial, and choose **Pairing code**.
-3. Give it a name, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
+3. Give it a name, choose the colours that you printed, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
 
 Without the website you can type a key into `software/.env` on the Pi, also one of [Hack Club](https://ai.hackclub.com/dashboard) or [OpenAI](https://platform.openai.com/api-keys). That file lists every setting. What you choose on the website wins over the file.
 

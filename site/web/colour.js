@@ -26,3 +26,28 @@ export function stage(wanted, ink, body, dial) {
   const pick = [wanted, ...steps.map(l => hex([l, a, b]))], colour = pick.find(c => good(c, DIAL)) || pick.find(c => good(c, 0)) || wanted;
   return { colour, ink: [ink, '#0b1a1f', '#ffffff'].find(i => contrast(i, colour) >= READ) || (contrast('#ffffff', colour) > contrast('#000000', colour) ? '#ffffff' : '#000000') };
 }
+
+/** The names in style.css that follow the case. */
+export const THEMED = ['--bg', '--card', '--raise', '--track', '--stage', '--stage-ink', '--accent', '--accent-text', '--on'];
+const over = (top, under, part) => { const a = rgb(top), b = rgb(under); return '#' + a.map((v, i) => Math.round(v * part + b[i] * (1 - part)).toString(16).padStart(2, '0')).join(''); };
+/**
+ * The colours of the whole site for one case. `base` is the approved look, which belongs to the
+ * orange case and does not change. Every other case keeps its lightness, so everything stays
+ * as readable as it was, and gets the hue of the case.
+ */
+export function theme(body, base, dark, approved = '#ec5a22') {
+  if (body === approved) return base;
+  const [L, a, b] = lab(body), C = Math.hypot(a, b), grey = C < .03;
+  const tint = (from, most) => { const c = grey ? 0 : Math.min(most, C) / C; return hex([lab(from)[0], a * c, b * c]); };
+  const t = { ...base, '--card': tint(base['--card'], .013), '--track': tint(base['--track'], .035), '--stage': tint(base['--stage'], .075), '--stage-ink': tint(base['--stage-ink'], .05) };
+  if (dark) Object.assign(t, { '--bg': tint(base['--bg'], .014), '--raise': tint(base['--raise'], .024) });
+  // A yellow case disappears on light yellow. Then the opposite colour, as the orange one has.
+  const opposite = grey ? t['--stage'] : hex([lab(base['--stage'])[0], -a * .06 / C, -b * .06 / C]);
+  if (distance(t['--stage'], body) < CASE && distance(opposite, body) >= CASE) t['--stage'] = opposite;
+  // Without a hue, buttons are nearly black or nearly white: in between they would look switched off.
+  const from = grey ? dark ? .88 : .34 : L, steps = [...Array(86)].map((_, i) => .12 + i * .01).sort((x, y) => Math.abs(x - from) - Math.abs(y - from)), all = [...grey ? [] : [body], ...steps.map(l => hex([l, a, b]))];
+  const clear = (c, least, on) => on.every(u => contrast(c, u) >= least), under = [t['--bg'], t['--card'], over(dark ? '#ffffff' : '#10252c', t['--card'], dark ? .08 : .06)];
+  t['--accent'] = all.find(c => clear(c, 3, [t['--bg'], t['--card']])); t['--accent-text'] = all.find(c => clear(c, READ, under));
+  t['--on'] = ['#ffffff', hex([.2, a * .2, b * .2]), '#000000'].find(c => contrast(c, t['--accent']) >= READ);
+  return t;
+}

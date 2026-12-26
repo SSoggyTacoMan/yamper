@@ -1,4 +1,4 @@
-import { contrast, isColour, stage as background } from './colour.js';
+import { contrast, isColour, stage as background, theme, THEMED } from './colour.js';
 import { Face } from './face.js';
 import { GO, I, X } from './icons.js';
 import { ask, Home, Problem } from './net.js';
@@ -10,7 +10,7 @@ const VOICES = { af_heart: 'Heart', af_bella: 'Bella', am_michael: 'Michael', bm
 const COLOURS = { '#ec5a22': 'Orange', '#d5281e': 'Red', '#f5c518': 'Yellow', '#2f9e44': 'Green', '#1f6fd1': 'Blue', '#7a4cc2': 'Purple', '#f08bb0': 'Pink', '#f6ead2': 'Cream', '#ffffff': 'White', '#8d9499': 'Grey', '#1d1f21': 'Black' };
 const TABS = [['home', 'Home', 'home'], ['connect', 'Connect', 'plug'], ['character', 'Character', 'smile'], ['settings', 'Settings', 'gear']];
 const DEFAULTS = { robot_name: 'Yamper', volume: 50, muted: false, brightness: 80, tts_voice: '', playful: true, moods: true, learn_from_chat: true, wake_word: 'off', idle_sleep_seconds: 300, brain: 'free', monthly_limit: 5, case_color: '#ec5a22', dial_color: '#f6ead2', timers: [], used: 0, bars: 0, wifi: '', version: '' };
-const VIEWS = { home: { yaw: -.16, pitch: .17, zoom: 1, lift: 0 }, connect: { yaw: -.42, pitch: .12, zoom: 1.02, lift: 0 }, character: { yaw: .1, pitch: .05, zoom: .9, lift: 3 }, settings: { yaw: .5, pitch: .3, zoom: 1.02, lift: 2 }, first: { yaw: 0, pitch: .06, zoom: .86, lift: 4 } }, DIALVIEW = { yaw: -.3, pitch: .42, zoom: .92, lift: 14 }, TURN = Math.PI * 2;
+const VIEWS = { home: { yaw: -.16, pitch: .17, zoom: 1, lift: 0 }, connect: { yaw: -.42, pitch: .12, zoom: 1.02, lift: 0 }, character: { yaw: .1, pitch: .05, zoom: .9, lift: 3 }, settings: { yaw: .5, pitch: .3, zoom: 1.02, lift: 2 }, first: { yaw: 0, pitch: .06, zoom: .86, lift: 4 }, colours: { yaw: -.32, pitch: .3, zoom: .94, lift: 5 } }, DIALVIEW = { yaw: -.3, pitch: .42, zoom: .92, lift: 14 }, TURN = Math.PI * 2;
 
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -58,16 +58,20 @@ function eyes() {
   return [state, mood, state === 'alarm' ? { ...data, label: y.secret.ring } : data];
 }
 const dark = matchMedia('(prefers-color-scheme:dark)'); let shade = '';
+/** The colours of this Yamper. Before there is one, those of the picture on the login page. */
+const colour = k => !(S.first && S.step < 1) && isColour(real(k)) ? real(k) : DEFAULTS[k];
 function paint(tone) {
-  const root = document.documentElement, off = tone === 'off', body = off ? '#98999b' : isColour(real('case_color')) ? real('case_color') : DEFAULTS.case_color, dial = isColour(real('dial_color')) ? real('dial_color') : DEFAULTS.dial_color, key = [tone, body, dial, dark.matches, real('case_color')].join();
-  if (key === shade) return; shade = key; root.dataset.tone = tone; root.style.removeProperty('--stage'); root.style.removeProperty('--stage-ink');
-  const css = getComputedStyle(root), hex = v => css.getPropertyValue(v).trim().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3'), found = background(hex('--stage'), hex('--stage-ink'), body, dial);
-  root.style.setProperty('--stage', found.colour); root.style.setProperty('--stage-ink', found.ink); $('meta[name=theme-color]').content = found.colour;
-  model?.paint({ body: isColour(real('case_color')) ? real('case_color') : DEFAULTS.case_color, dial });
+  const root = document.documentElement, body = colour('case_color'), dial = colour('dial_color'), key = [tone, body, dial, dark.matches].join();
+  if (key === shade) return; shade = key; const css = getComputedStyle(root), read = () => Object.fromEntries(THEMED.map(v => [v, css.getPropertyValue(v).trim().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3')]));
+  root.dataset.tone = ''; for (const v of THEMED) root.style.removeProperty(v); const look = theme(body, read(), dark.matches, DEFAULTS.case_color);
+  // What Yamper does has a background of its own; only the quiet one follows the case.
+  root.dataset.tone = tone; const at = tone ? read() : look, found = background(at['--stage'], at['--stage-ink'], tone === 'off' ? '#98999b' : body, dial);
+  for (const v of THEMED) root.style.setProperty(v, look[v]); root.style.setProperty('--stage', found.colour); root.style.setProperty('--stage-ink', found.ink);
+  $('meta[name=theme-color]').content = found.colour; model?.paint({ body, dial });
 }
 function pose(n) {
   face.set(n.eyes[0], n.eyes[1] || 'neutral', n.eyes[2] || {}); face.light = .45 + real('brightness') / 182; if (!model) return;
-  const turning = ['level', 'muted'].includes(n.eyes[0]) && 'volume' in (Y()?.s || {}) && !S.dimming, v = (turning && DIALVIEW) || S.react?.view || VIEWS[S.first ? 'first' : S.page] || VIEWS.home;
+  const turning = ['level', 'muted'].includes(n.eyes[0]) && 'volume' in (Y()?.s || {}) && !S.dimming, v = (turning && DIALVIEW) || S.react?.view || VIEWS[S.first ? S.step === 2 ? 'colours' : 'first' : S.page] || VIEWS.home;
   Object.assign(model.want, v, { knob: (real('volume') - 50) / 100 * TURN, press: n.eyes[0] === 'muted' ? .5 : 0, glow: Y()?.live.light && Y()?.online ? 1 : 0, tint: n.tone === 'off' ? .96 : 0, roll: n.eyes[0] === 'asleep' ? .025 : 0 }); model.sway = n.sway || 0; model.pad(); model.dirty = 9;
 }
 let said = '', about = '';
@@ -156,14 +160,15 @@ const ENTER = {
 const STEPS = [
   () => [`<div><h1>What do its eyes say?</h1><p class="soft">Two characters on the left, two on the right.</p></div>`, `<div class="code">${[0, 1, 2, 3].map(i => `<input data-code="${i}" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Character ${i + 1} of 4">`).join('')}</div>`, `<p class="hint" role="status">No code? Hold the dial, and choose “Pairing code”. No WiFi yet? Pick “Yamper Setup” in your phone’s WiFi list.</p>`, home.yampers.size ? '<button class="btn q" data-do="stay">Not now</button>' : ''],
   () => [`<div><h1>There you are! What’s its name?</h1><p class="soft">You can always change it.</p></div>`, `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, NEXT()],
+  () => [`<div><h1>Which colours did you print?</h1><p class="soft">This whole website turns into the colour of ${name()}. You can always change it in Settings.</p></div>`, paints('case_color', 'Case'), paints('dial_color', 'Dial'), NEXT()],
   () => [`<div><h1>${name()} needs a brain</h1><p class="soft">Log in to OpenRouter once. Normal use costs about $1 a month, and you set the limit.</p></div>`, real('ai') ? `<div class="card"><div class="row">${X('spark')}<div>OpenRouter<p>Connected, stops at $${V('monthly_limit')} a month</p></div>${I('yes')}</div></div>` : '', real('ai') ? NEXT() : `<button class="btn" data-do="login">Connect OpenRouter</button>`, real('ai') ? '' : '<button class="btn q" data-do="next">Later</button>'],
   () => { const can = home.offered; return [`<div><h1>What can it help with?</h1><p class="soft">Pick what you use. Or skip it, ${name()} is good company too.</p></div>`, can.length ? `<div class="card">${Object.keys(APPS).filter(a => can.includes(a)).map(appRow).join('')}</div>` : '', NEXT(home.apps.length || !can.length ? 'Finish' : 'Skip for now')]; },
 ];
 function setup(calm) {
   S.first = true; stage(); main.classList.remove('sk'); main.removeAttribute('aria-busy'); main.classList.toggle('calm', !!calm); const at = S.step, parts = at < 0 ? ENTER[S.step === -1 ? 'email' : 'code']() : STEPS[at]();
-  const html = `<div class="ask">${at < 0 ? '' : `<div class="steps" role="img" aria-label="Step ${at + 1} of 4">${[0, 1, 2, 3].map(i => `<i class="${i <= at ? 'on' : ''} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`}${parts.filter(Boolean).map((h, i) => h.replace(/^<(\w+)/, `<$1 style="--d:${i + 1}"`)).join('')}</div>`, page = $('.ask', main);
+  const html = `<div class="ask">${at < 0 ? '' : `<div class="steps" role="img" aria-label="Step ${at + 1} of ${STEPS.length}">${STEPS.map((_, i) => i).map(i => `<i class="${i <= at ? 'on' : ''} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`}${parts.filter(Boolean).map((h, i) => h.replace(/^<(\w+)/, `<$1 style="--d:${i + 1}"`)).join('')}</div>`, page = $('.ask', main);
   if (calm && page) { const t = document.createElement('div'); t.innerHTML = html; morph(page, t.firstElementChild); } else main.innerHTML = html;
-  if (!calm && innerWidth > 820) $('.ask input')?.focus({ preventScroll: true });
+  if (!calm && innerWidth > 820) $('.ask input:not([type=color])')?.focus({ preventScroll: true });
 }
 const hint = (t, bad) => { const h = $('.hint'); if (h) { h.textContent = t; h.className = bad ? 'hint err' : 'hint'; } };
 function finish() { S.first = false; S.step = -1; main.classList.remove('calm'); history.replaceState(null, '', '/#home'); go('home'); }
@@ -185,7 +190,7 @@ const remember = v => { try { sessionStorage.setItem('back', JSON.stringify(v));
 /** Back from OpenRouter or from an app. */
 async function cameBack(path, q) {
   let from = {}; try { from = JSON.parse(sessionStorage.getItem('back')) || {}; sessionStorage.removeItem('back'); } catch { /* nothing was kept */ }
-  history.replaceState(null, '', '/#connect'); S.page = 'connect'; if (home.yampers.has(from.id)) choose(from.id); if (from.first) { S.step = path === '/back/ai' ? 2 : 3; setup(1); } else go('connect');
+  history.replaceState(null, '', '/#connect'); S.page = 'connect'; if (home.yampers.has(from.id)) choose(from.id); if (from.first) { S.step = path === '/back/ai' ? 3 : 4; setup(1); } else go('connect');
   try {
     if (path === '/back/ai') {
       if (!q.get('code')) throw new Problem('OpenRouter was not connected.'); toast('Connecting OpenRouter…', null, 20e3); await soon(() => Y()?.online);
@@ -211,7 +216,7 @@ const L = {
   account: () => D(`${money(real('used'))} of $${V('monthly_limit')} used`, `You pay OpenRouter for what you use. At $${V('monthly_limit')}, chatting stops until next month. Timers and alarms keep working.`, '', '<button class="btn q" data-dlg="limit">Change limit</button><button class="btn" data-do="close">Done</button>'),
   limit: () => D('Stop at how much?', 'For one month. OpenRouter can be a few cents behind.', pick('monthly_limit', [...new Set([...LIMITS, V('monthly_limit')])].sort((a, b) => a - b).map(v => [v, `$${v} a month`]))),
   name: () => D('What’s its name?', '', `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, Q('Cancel') + '<button class="btn" data-do="rename">Save</button>'),
-  colours: () => D('Colours', 'Pick the colours you printed. This only changes the picture on this website, for everyone at home.', paints('case_color', 'Case') + paints('dial_color', 'Dial')),
+  colours: () => D('Colours', 'Pick the colours you printed. The picture and this whole website change with it, for everyone at home.', paints('case_color', 'Case') + paints('dial_color', 'Dial')),
   wake: () => D('Wake word', 'Call it from across the room. This only works while it’s charging, and the microphone is then always on.', pick('wake_word', [['hey yamper', 'Hey Yamper'], ['hey jarvis', 'Hey Jarvis'], ['off', 'Off', 'Only the button starts a chat']])),
   sleep: () => D('Falls asleep after', 'Its eyes turn off to save the battery.', pick('idle_sleep_seconds', [[60, NAPS[60]], [300, NAPS[300]], [1800, NAPS[1800]], [0, NAPS[0]]])),
   wifi: () => D(esc(real('wifi')) || 'WiFi', `${away() ? 'It’s offline right now.' : `The signal is ${['weak', 'weak', 'good', 'strong'][real('bars')]}.`} Taking it somewhere else? Turn it on there and pick “Yamper Setup” in your phone’s WiFi list.`),
@@ -243,7 +248,7 @@ const DO = {
   async logout() { await ask('logout', {}).catch(() => { }); location.href = '/'; },
   next() {
     if (S.step === 1) { const v = $('#nm').value.trim(); if (v && v !== V('robot_name')) home.set(S.id, { robot_name: v }); if (!real('timezone')) home.set(S.id, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }); feel({ jump: 1 }); }
-    if (S.step === 3) { finish(); soon(() => !away(), 8e3).then(() => act('hello'), () => { }); return; } S.step++; setup();
+    if (S.step === 4) { finish(); soon(() => !away(), 8e3).then(() => act('hello'), () => { }); return; } S.step++; setup();
   },
 };
 const NOW = { help: () => show('help'), brain: () => show('login'), hush: () => act('hush'), wake: () => act('wake') };
@@ -301,7 +306,12 @@ async function start() {
   if (globalThis.yamper) globalThis.yamper.home = home;
 }
 $('#tabs').insertAdjacentHTML('beforeend', TABS.map(t => `<button data-tab="${t[0]}">${I(t[2])}${t[1]}</button>`).join('')); globalThis.yamper = { S, face, home, model }; start();
-import('./model.js').then(({ Model }) => {
+/** Drawing the model without a graphics card would block this page for many seconds. */
+function graphics() {
+  const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }), info = gl?.getExtension('WEBGL_debug_renderer_info'), by = gl && String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (!gl || /swiftshader|llvmpipe|softpipe|basic render|software/i.test(by)) throw new Error('no graphics card');
+}
+Promise.resolve().then(graphics).then(() => import('./model.js')).then(({ Model }) => {
   model = new Model($('#view'), face, { body: real('case_color'), dial: real('dial_color') }); globalThis.yamper.model = model; shade = '';
   let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); act('pet'); };
 }).catch(() => { const v = $('#view'); v.replaceChildren(...face.canvases); v.classList.add('flat'); const t0 = performance.now(); setInterval(() => face.frame((performance.now() - t0) / 1000), 50); }).finally(() => { $('#boot').classList.add('gone'); stage(); });

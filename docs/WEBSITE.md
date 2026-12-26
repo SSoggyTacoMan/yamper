@@ -27,6 +27,7 @@ The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOF
 
 - **One connection for each Yamper**, and Yamper opens it. A heartbeat every 90 seconds, and changes at most every ten minutes. Only while someone has the page open does it tell at once what it does.
 - **The eyes are never sent.** Yamper says "listening", and the page draws that itself.
+- **The site has the colour of your Yamper.** You choose the colours of the case and the dial when you set it up, and later under **Settings, Colours**. The picture, the background, the cards and the buttons follow the case. `web/colour.js` works out every shade, and a check measures that all text stays readable for 135 cases in light and dark mode.
 - **A change counts when Yamper confirms it.** Until then the page shows that it waits, and the picture stays as it was. When Yamper is offline, the server keeps the last value of every setting and gives it when Yamper is back.
 - **Both ends notice a dead connection.** The page asks for a sign of life every 20 seconds and connects again when there is none.
 - **Without the website Yamper is fine.** It keeps talking, and the dial and its menu work.

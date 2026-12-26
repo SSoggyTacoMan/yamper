@@ -8,8 +8,7 @@ const DIAL = [24, 36], BUTTON = [0, 36], TOP = 91.6;
 export class Model {
   constructor(host, face, colours) {
     this.host = host; this.face = face; this.still = matchMedia('(prefers-reduced-motion: reduce)');
-    // Without a graphics card this would block the page for many seconds. It fails then, and app.js shows flat eyes.
-    const r = this.r = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true });
+    const r = this.r = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
     r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = T.NeutralToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true; r.shadowMap.type = T.VSMShadowMap; host.append(r.domElement);
     const s = this.scene = new T.Scene(), pm = new T.PMREMGenerator(r); s.environment = pm.fromScene(new RoomEnvironment(), .04).texture; s.environmentIntensity = .55;

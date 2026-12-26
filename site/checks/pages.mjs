@@ -1,6 +1,6 @@
 // Checks that need no browser: the colours on every background, and the eyes of page and robot.
 import { readFileSync as read } from 'node:fs';
-import { contrast, distance, stage } from '../web/colour.js';
+import { contrast, distance, stage, theme, THEMED } from '../web/colour.js';
 import { REPO, SITE } from './world.mjs';
 
 let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', what, more); };
@@ -16,6 +16,19 @@ for (const [tone, wanted, ink] of tones) for (const body of tone === 'off' ? ['#
 }
 ok(`the case is visible on every background (${count} combinations)`, !near.length, near.slice(0, 3).join(' | ')); ok('the words are readable on every background', !unread.length, unread.slice(0, 3).join(' | ')); ok('the dial is visible too', dialNear < count / 100, `${dialNear} close`);
 ok('the approved colours do not move', tones.every(([, wanted, ink]) => { const s = stage(wanted, ink, '#ec5a22', '#f6ead2'); return s.colour === wanted && s.ink === ink; }));
+
+// The theme of the whole site, for every case, in light and dark.
+const [lightCss, darkCss] = [...css.matchAll(/:root\{([^}]*--accent:[^}]*)\}/g)].map(m => Object.fromEntries([...m[1].matchAll(/(--[\w-]+):(#\w+)/g)].map(x => [x[1], x[2].length === 4 ? '#' + [...x[2].slice(1)].map(c => c + c).join('') : x[2].slice(0, 7)]))), faint = []; let themes = 0;
+for (const [mode, base, isDark] of [['light', lightCss, false], ['dark', { ...lightCss, ...darkCss }, true]]) {
+  ok(`${mode}: orange keeps the approved look`, THEMED.every(v => theme('#ec5a22', base, isDark)[v] === base[v]));
+  for (const body of [...named, ...grid].filter(c => c !== '#ec5a22')) {
+    const t = theme(body, base, isDark), need = (what, a, b, least) => { if (!(a && b && contrast(a, b) >= least)) faint.push([mode, body, what, a, b]); }; themes++;
+    for (const on of ['--bg', '--card', '--raise']) { need(`text on ${on}`, base['--ink'], t[on], 7); need(`quiet text on ${on}`, base['--soft'], t[on], 4.5); }
+    need('text on a button', t['--on'], t['--accent'], 4.5); need('button on the page', t['--accent'], t['--bg'], 3); need('coloured text', t['--accent-text'], t['--card'], 4.5);
+    const s = stage(t['--stage'], t['--stage-ink'], body, '#f6ead2'); need('words by the picture', s.ink, s.colour, 4.5); if (distance(s.colour, body) < .15) faint.push([mode, body, 'the case disappears', s.colour]);
+  }
+}
+ok(`the whole site is readable in the colour of every case (${themes} themes)`, !faint.length, `${faint.length}: ${faint.slice(0, 5).join(' | ')}`);
 
 const keys = (text, name) => { const from = text.indexOf(name), open = text.indexOf('{', from); let depth = 0, end = open; do { depth += { '{': 1, '}': -1 }[text[end]] || 0; end++; } while (depth); return text.slice(open + 1, end - 1); };
 const names = (text, name) => [...keys(text, name).matchAll(/^ {2}(?:(\w+)[:(])|, (\w+): look\(/gm)].map(m => m[1] || m[2]).sort().join(), py = name => [...keys(python, name).matchAll(/^ {4}"(\w+)":/gm)].map(m => m[1]).sort().join();
