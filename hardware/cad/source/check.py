@@ -148,8 +148,10 @@ def eyes() -> list[str]:
 def dial() -> list[str]:
     """Small, easy to press, and far from the plugs of the eyes."""
     problems = []
-    if case.KNOB_D > 14 or case.KNOB_TOP - case.H > 6.05:
+    if case.KNOB_D > 10 or case.KNOB_TOP - case.H > 3.55:
         problems.append("the knob is too big")
+    if case.RIM_D < parts.NUT_D + 1 or case.RIM_TOP > case.H - 0.5:
+        problems.append("the rim of the knob does not hide the nut")
     if case.WELL_FLOOR + 2.5 > parts.THREAD:
         problems.append("the nut of the dial has too little thread")
     if case.KNOB_LOW - case.DIAL_PANEL - parts.THREAD < 0.9:  # 0.5 mm travel, at most 0.9

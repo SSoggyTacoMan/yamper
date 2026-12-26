@@ -89,9 +89,12 @@ MIC_SCREW = (MIC_X, MIC_Z - 12.6)
 KEEPER_SCREWS = ((-32.2, 12.0), (32.2, 12.0))
 AMP_SCREW = (AMP_X + AMP_W / 2 + 5.4, AMP_Z - 0.2)
 
-# The dial stands in a well, so that its nut and most of the knob are inside the case.
-KNOB_D, KNOB_TOP = 14.0, H + 6.0
-WELL_D, WELL_WALL, WELL_FLOOR = 15.6, 1.6, 2.2
+# The dial stands in a well, so that its nut and most of the knob are inside the case. The
+# nut is wider than the part that you see, so the knob has a rim just under the surface that
+# covers it.
+KNOB_D, KNOB_TOP = 10.0, H + 3.5
+RIM_D, RIM_TOP = 13.2, H - 0.6
+WELL_D, WELL_WALL, WELL_FLOOR = 14.4, 1.6, 2.2
 DIAL_PANEL = KNOB_TOP - 1.2 - SHAFT  # inner side of the floor, where the encoder is pressed
 KNOB_LOW = DIAL_PANEL + THREAD + 1.0  # half a millimetre more than a press needs
 
@@ -196,10 +199,11 @@ def _dial(part: Part) -> Part:
 def knob() -> Part:
     at = Pos(DIAL_X, DIAL_Y, 0)
     part = at * Pos(0, 0, KNOB_LOW) * extrude(Circle(KNOB_D / 2), KNOB_TOP - KNOB_LOW)
-    part = chamfer(part.faces().sort_by(Axis.Z)[-1].edges(), 1.0)
+    part = chamfer(part.faces().sort_by(Axis.Z)[-1].edges(), 0.7)
     for index in range(16):
-        groove = Rot(0, 0, 22.5 * index) * Pos(KNOB_D / 2 + 0.5, 0) * Circle(1.0)
-        part -= at * Pos(0, 0, KNOB_LOW - 1) * extrude(groove, KNOB_TOP - KNOB_LOW - 0.6)
+        groove = Rot(0, 0, 22.5 * index) * Pos(KNOB_D / 2 + 0.45, 0) * Circle(0.8)
+        part -= at * Pos(0, 0, RIM_TOP) * extrude(groove, KNOB_TOP - RIM_TOP + 1)
+    part += at * Pos(0, 0, KNOB_LOW) * extrude(Circle(RIM_D / 2), RIM_TOP - KNOB_LOW)
     # Round where the shaft is round, and D-shaped where it has its flat side.
     flat_from = DIAL_PANEL + SHAFT - SHAFT_FLAT
     part -= (

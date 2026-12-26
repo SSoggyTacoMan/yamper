@@ -26,7 +26,7 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 - **One drawer.** Pi, battery and amplifier are on the back panel. Four screws and it slides out, with the wires still connected.
 - **Heavy at the bottom.** The battery lies flat on the floor, so pressing the button on top does not tip Yamper over.
 - **Charging without opening.** The USB-C port, the power button and the charge lights of the PiSugar are all on one edge of its board. That edge is against the back panel.
-- **A small dial in a well.** The nut and the lower half of the knob are inside the case, so only 6 mm of a 14 mm knob stands on top. The dial is turned so that its pins point sideways, away from the plugs of the eyes.
+- **A small dial in a well.** The nut and the lower half of the knob are inside the case, so only 3.5 mm of a 10 mm knob stands on top. A rim just under the surface hides the nut. The dial is turned so that its pins point sideways, away from the plugs of the eyes.
 - **One kind of screw**, no glue, no inserts, no supports.
 - **Clamps with foam** instead of tight pockets, because cheap modules differ by a few tenths of a millimetre.
 
@@ -40,7 +40,7 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 | Hole that a screw bites into, falls through | 2.5 mm, 3.4 mm |
 | Plastic between the tip of a screw and the outside | at least 1.4 mm |
 | Steepest overhang | 45°, except short bridges |
-| Knob | 14 mm wide, 6 mm above the case |
+| Knob | 10 mm wide, 3.5 mm above the case |
 | Free space in front of the dial, up to the plugs of the eyes | 3.5 mm, and 6.9 mm from its contacts |
 | Window for the eyes | 23.2 x 12.4 mm for a picture of 21.7 x 10.9 mm |
 

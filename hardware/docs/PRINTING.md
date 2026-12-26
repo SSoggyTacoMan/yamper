@@ -41,7 +41,7 @@ The same parts as separate files:
 | `yamper_v12_mic_clamp.stl` | 9 x 24 x 3.6 |
 | `yamper_v12_amp_clamp.stl` | 28 x 9 x 3.4 |
 | `yamper_v12_keeper.stl` | 71 x 17 x 3.2 |
-| `yamper_v12_knob.stl` | 14 x 14 x 10.2 |
+| `yamper_v12_knob.stl` | 13.2 x 13.2 x 10.2 |
 
 The times and weights come from Bambu Studio on 26 December 2026, for the A1 mini with its profiles "0.20mm Standard" and "Generic PETG", and the settings below. They are estimates, not measured prints.
 
