@@ -7,11 +7,18 @@
  * send and to delete; their names are not in this file, so nothing can reach them.
  */
 
-import { type Data, isData, Refused } from "./util";
+import { type Data, isData, parse, Refused } from "./util";
 
 export const APPS = ["googlecalendar", "todoist", "notion", "slack", "gmail"] as const;
 export type App = (typeof APPS)[number];
 export const isApp = (value: unknown): value is App => APPS.includes(value as App);
+
+/** Which login each app uses, by app. On your own computer it comes from a file, as text. */
+export function logins(env: Env): Partial<Record<App, string>> {
+  const given: unknown = env.COMPOSIO_AUTH;
+  const all = typeof given === "string" ? parse(given) : given;
+  return isData(all) ? Object.fromEntries(APPS.filter((app) => all[app]).map((app) => [app, String(all[app])])) : {};
+}
 
 interface Tool {
   app: App;
@@ -230,7 +237,7 @@ export async function runTool(
 
 /** Where someone logs in to an app. */
 export async function connectApp(env: Env, household: string, app: App, back: string): Promise<string> {
-  const login = env.COMPOSIO_AUTH[app];
+  const login = logins(env)[app];
   if (!login) throw new Refused("This app is not set up yet.", 503);
   const link = await composio(env, "POST", "connected_accounts/link", {
     auth_config_id: login,

@@ -451,6 +451,7 @@ def run_robot(
     robot.portal = Portal(robot.net)
     commit = diagnostics.git_commit()
     robot.link = Link(robot, version=f"{__version__} {commit}".strip())
+    robot.net.linked = lambda: robot.link.connected
     boot.mark("robot")
     robot.net.start()
     robot.link.start()

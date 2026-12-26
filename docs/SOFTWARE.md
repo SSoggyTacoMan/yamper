@@ -6,7 +6,7 @@ Python 3.11 or newer. One process, one main loop.
 
 | Module | Job |
 |---|---|
-| `robot` | The main loop: button, battery, timers, sleep, eyes at rest. Everything else hangs under it |
+| `robot` | The main loop: button, dial, battery, timers, sleep, eyes at rest. Everything else hangs under it |
 | `conversation` | One conversation: listen, think, speak, listen again |
 | `skills` | Sentences that the robot answers itself |
 | `voice`, `sounds`, `dsp` | Speaking, sound effects, and working with samples |
@@ -15,12 +15,15 @@ Python 3.11 or newer. One process, one main loop.
 | `timers`, `stats`, `settings`, `state` | Things that survive a power cut, stored in `/var/lib/yamper` |
 | `face`, `eyes`, `light` | What the eyes and the button light show |
 | `wake` | Listening for the wake word |
+| `dial`, `menu` | What someone does with the dial, and the menu behind a long press |
+| `link`, `sealed` | The one connection with the website, and what the server must not read |
+| `openrouter`, `apps` | The login and the monthly limit, and looking in calendar and to-dos |
 | `network`, `wifi` | When to open the hotspot, and the commands for it |
-| `portal`, `web/` | The settings page |
+| `portal`, `web/` | The WiFi page that phones open by themselves |
 | `update` | Updates that undo themselves |
 | `battery`, `power`, `service`, `resources`, `boot` | PiSugar, turning off, systemd, memory and temperature |
 | `hardware` | The real parts and the fake ones for tests |
-| `simulate`, `diagnostics`, `preflight` | Trying it on a laptop, checking a robot, and checking the settings before a start |
+| `simulate`, `simulate_site`, `diagnostics`, `preflight` | Trying it on a laptop, checking a robot, and checking the settings before a start |
 
 ## Rules in the code
 
@@ -29,19 +32,21 @@ Python 3.11 or newer. One process, one main loop.
 - **The button always wins.** A press stops thinking, speaking and alarms. Holding it for 10 seconds always turns Yamper off, also when the microphone or the internet is broken.
 - **A recording without speech is thrown away** on the robot. Nothing is sent.
 - **No conversation in logs, crash reports or statistics.** Only `DEBUG_LOG_TRANSCRIPTS=1` changes that.
+- **Text on the eyes is at least 2.5 mm high**, on at most two short lines. A test measures every screen.
+- **The website is a guest.** Yamper opens the connection, and nothing waits for it. See [WEBSITE.md](WEBSITE.md).
 - **Files are written completely or not at all**, because the power can go at any moment.
 - **Every failure has its own sentence.** They are spoken once and stored as sound, so they also work offline.
 
 ## Updates
 
-The settings page fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
+At night between 3 and 5, while it charges and nobody has talked for half an hour, Yamper fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back, and the broken one is not tried again. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
 
 ## Try things on a laptop
 
 ```bash
 cd software
 python -m yamper --simulate                    # type to it; :help shows all commands
-python -m yamper --simulate --portal           # with the settings page
+python -m yamper --simulate --site URL         # connected to the website, see docs/WEBSITE.md
 python -m yamper --simulate --real-ai          # with your real key, microphone and speaker
 python -m yamper --simulate --script day.json  # play a list of turns
 python -m yamper --render-face faces/          # every face as a PNG
@@ -68,25 +73,27 @@ mypy
 pytest --cov=yamper
 ```
 
-CI does the same on Python 3.11, 3.12 and 3.13, and checks the case.
+For the website, in `site`: `npm run check` and `npm run check:browser`.
+
+CI does the same on Python 3.11, 3.12 and 3.13, and checks the case and the server of the website. The browser check needs a graphics card, so run that one yourself.
 
 ## Decisions
 
 | Question | Decision | Why |
 |---|---|---|
 | Wake word, so that you need no button? | A setting, off by default, and only while charging | See below |
-| Turn off by itself when nobody uses it? | It can, but it is off. **Settings, Sleep** | You have to walk to the robot to turn it on again. Until then it sleeps after 5 minutes with its eyes off |
-| Password on the setup hotspot? | Optional | It would have to be written on the robot. The page warns when there is none |
+| Turn off by itself when nobody uses it? | It can, but it is off. `IDLE_SHUTDOWN_MINUTES` in `software/.env` | You have to walk to the robot to turn it on again. Until then it sleeps after 5 minutes with its eyes off |
+| Password on the setup hotspot? | Optional | The eyes show it. Without one, someone nearby could read the WiFi password that you type in |
 
 ## Wake word
 
-Choose it on the settings page under **Conversation**. Say it, wait for the sound, and then talk.
+Choose it on the website under **Settings**, or in the menu of the dial. Say it, wait for the sound, and then talk.
 
 - **Only while charging.** On battery it would cost hours, and an open microphone should be something you chose. It also closes without internet, when the Pi is hotter than 75 °C, and while Yamper talks. Without a PiSugar, Yamper does not know that it is charging, so it never listens.
 - **Nothing leaves the robot** before the wake word. Sound goes through the model in pieces of a tenth of a second and is gone.
 - **"Hey Yamper"** is spotted by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with a model of 6 MB that is part of Yamper. The model does not know the word, so `software/yamper/models/hey_yamper/keywords.txt` lists the ways in which it writes the name.
 - **"Hey Jarvis", "Okay Nabu", "Hey Mycroft" and "Alexa"** come from [microWakeWord](https://github.com/OHF-Voice/micro-wake-word), which Home Assistant uses too. They need much less of the processor. Choose one of these when "Hey Yamper" makes the Pi too hot or too slow.
-- **Your own phrase** can be trained with the microWakeWord project. Put its `.json` and `.tflite` file in `/var/lib/yamper/wake` and choose `custom`.
+- **Your own phrase** can be trained with the microWakeWord project. Put its `.json` and `.tflite` file in `/var/lib/yamper/wake` and put `WAKE_WORD=custom` in `software/.env`.
 
 Measured on a laptop with computer voices, not with people and not on a Pi:
 

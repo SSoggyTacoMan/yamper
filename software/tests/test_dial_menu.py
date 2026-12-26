@@ -222,13 +222,20 @@ def test_menu_pairing_only_without_a_home(robot):
 
     robot.link = Link()
     play(robot, 2, "press")
-    assert robot.ai.offline[-1] == menu.HOME_LINE and not asked
+    assert menu.HOME_LINE in robot.ai.offline and not asked
     robot.link.paired = False
     play(robot, 2, "press")
-    assert robot.ai.offline[-1] == menu.CODE_LINE and asked
+    assert menu.CODE_LINE in robot.ai.offline and asked
     robot.net.state = network.OFFLINE
     play(robot, 2, "press")
-    assert robot.ai.offline[-1] == menu.NO_WIFI_LINE
+    assert menu.NO_WIFI_LINE in robot.ai.offline
+
+
+def test_a_cancelled_line_is_not_made_any_more(robot):
+    cancel = threading.Event()
+    cancel.set()
+    assert robot.voice.say(menu.OPEN_LINE, quick=True, cancel=cancel)
+    assert menu.OPEN_LINE not in robot.ai.offline
 
 
 def test_menu_leaves_by_itself_and_by_the_button(robot):
@@ -246,6 +253,22 @@ def test_holding_during_a_conversation_does_not_open_the_menu(robot):
     hold_to_talk(robot, None)
     robot.dial._source.release()
     assert not robot._menu_wanted
+
+
+def test_holding_stops_a_sentence_and_opens_the_menu(robot):
+    waiting = threading.Event()
+    robot.voice.speaker.play = lambda clip, gain, cancel, level=None: cancel.wait(5)
+    robot.dial._source.press()
+
+    def let_time_pass():
+        while not robot._menu_wanted and not waiting.wait(0.02):
+            robot.test.clock.advance(0.1)
+
+    threading.Thread(target=let_time_pass, daemon=True).start()
+    started = time.monotonic()
+    robot.say("A long story")
+    waiting.set()
+    assert robot._menu_wanted and time.monotonic() - started < 3
 
 
 # --- Text on the eyes ---

@@ -190,6 +190,23 @@ describe("live details", () => {
     expect(await phone.find({ online: false })).toMatchObject({ t: "y", id });
   });
 
+  it("a page that vanished without a word does not keep Yamper talking", async () => {
+    const boss = await new Person(BOSS).login();
+    const yamper = await new Yamper().join(boss);
+    const phone = await boss.look();
+    const { household } = (await env.DB.prepare("SELECT household FROM yampers").first<{ household: string }>())!;
+    const stub = env.HOUSEHOLD.getByName(household);
+    await runDurableObjectAlarm(stub);
+    expect(yamper.heard.some((m) => m.t === "watch" && !m.on)).toBe(false);
+    await runInDurableObject(stub, async (_, state) => {
+      const socket = state.getWebSockets("browser")[0]!;
+      socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), seen: Date.now() - 100_000 });
+    });
+    await runDurableObjectAlarm(stub);
+    await yamper.find((m) => m.t === "watch" && !m.on);
+    await until(() => phone.closed === 4002, "the silent page to be closed");
+  });
+
   it("asks who sent what: a result goes to the one who asked", async () => {
     const boss = await new Person(BOSS).login();
     const yamper = await new Yamper().join(boss);

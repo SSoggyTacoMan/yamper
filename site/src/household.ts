@@ -9,7 +9,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { type App, connectApp, disconnectApp, findAccounts, isApp, runTool } from "./apps";
+import { type App, connectApp, disconnectApp, findAccounts, logins, runTool } from "./apps";
 import { cleanAction, cleanLive, cleanSettings, cleanState } from "./protocol";
 import { type Data, isData, now, parse, randomId, Refused } from "./util";
 
@@ -21,7 +21,7 @@ const MESSAGES = 40; // from one browser in a second
 const APP_CALLS = 30; // for one household in a minute
 
 type Yamper = { kind: "yamper"; id: string; seen: number; asked: number };
-type Browser = { kind: "browser"; id: string; email: string };
+type Browser = { kind: "browser"; id: string; email: string; seen: number };
 type Attachment = Yamper | Browser;
 type Row = Record<string, SqlStorageValue>;
 
@@ -88,7 +88,7 @@ export class Household extends DurableObject<Env> {
   private browserCame(socket: WebSocket, email: string): void {
     const id = randomId(12);
     this.ctx.acceptWebSocket(socket, ["browser", `b:${id}`]);
-    socket.serializeAttachment({ kind: "browser", id, email } satisfies Browser);
+    socket.serializeAttachment({ kind: "browser", id, email, seen: now() } satisfies Browser);
     this.send(socket, { t: "all", yampers: this.everything(), apps: this.apps(), offered: this.offered() });
     // Everyone gets the live details again; the new browser has none yet.
     for (const yamper of this.ctx.getWebSockets("yamper")) this.look(yamper);
@@ -128,7 +128,7 @@ export class Household extends DurableObject<Env> {
   private next = () => Number(this.sql.exec("UPDATE counter SET n = n + 1 RETURNING n").one().n);
   private row = (id: string): Row | undefined => this.sql.exec("SELECT * FROM yampers WHERE id = ?", id).toArray()[0];
   private apps = () => this.sql.exec("SELECT app FROM apps").toArray().map((row) => String(row.app));
-  private offered = () => Object.keys(this.env.COMPOSIO_AUTH).filter((app) => isApp(app) && !!this.env.COMPOSIO_AUTH[app]);
+  private offered = () => Object.keys(logins(this.env));
 
   private wants(id: string): Record<string, [number, unknown]> {
     const rows = this.sql.exec("SELECT key, n, value FROM wants WHERE yamper = ?", id).toArray();
@@ -137,7 +137,7 @@ export class Household extends DurableObject<Env> {
 
   private lastSign(socket: WebSocket): number {
     const heartbeat = this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0;
-    return Math.max((about(socket) as Yamper).seen, heartbeat);
+    return Math.max(about(socket).seen, heartbeat);
   }
 
   private everything(): Data[] {
@@ -269,7 +269,7 @@ export class Household extends DurableObject<Env> {
     const wipe = action.do === "wipe";
     if (!yamper && !wipe) return refuse("It’s offline right now. Try again when it’s back.");
     this.sql.exec("DELETE FROM jobs WHERE made < ? AND name <> 'wipe'", now() - JOB_LIVES);
-    if (wipe && this.row(id)?.leaving) return;
+    if (wipe && this.row(id)?.leaving) return this.send(socket, { t: "done", ref });
     const n = this.next();
     this.sql.exec(
       "INSERT INTO jobs (n, yamper, name, browser, ref, made) VALUES (?, ?, ?, ?, ?, ?)",
@@ -278,6 +278,7 @@ export class Household extends DurableObject<Env> {
     if (wipe) {
       this.sql.exec("UPDATE yampers SET leaving = 1 WHERE id = ?", id);
       this.tell({ t: "y", id, leaving: true });
+      this.send(socket, { t: "done", ref }); // it can take days; the page shows that it waits
     }
     if (yamper) this.send(yamper, { t: "do", n, ...action });
   }
@@ -307,8 +308,14 @@ export class Household extends DurableObject<Env> {
     }
   }
 
-  /** Only while someone looks: is every Yamper really still there? */
+  /** Only while someone looks: is everyone really still there? */
   override async alarm(): Promise<void> {
+    // A page that vanished without a word must not keep every Yamper telling its details.
+    for (const socket of this.browsers()) {
+      if (now() - this.lastSign(socket) <= SILENT) continue;
+      this.close(socket, 4002, "no sign of life");
+      this.left(socket);
+    }
     if (!this.browsers().length) return;
     for (const socket of this.ctx.getWebSockets("yamper").filter(open)) {
       const { asked } = about(socket) as Yamper;

@@ -165,6 +165,7 @@ class Robot:
         self._undone = bool(update.undone_update())
         self._hot = False
         self._busy = False  # in a conversation, an alarm or a menu: the eyes are taken
+        self._own_words = False  # saying one of its own lines, outside a conversation
         self._menu_wanted = False
         self._updated_on = ""
         self._started = self.clock.monotonic()
@@ -259,8 +260,9 @@ class Robot:
         if not moved:
             return
         self.wake(quiet=True)
-        if moved.held:
-            self._menu_wanted = not self._busy
+        if moved.held and (self._own_words or not self._busy):
+            self._menu_wanted = True
+            self._hush.set()  # its own sentence can wait, a conversation or an alarm cannot
         if moved.tapped:
             self.settings.set("muted", not self.settings.muted)
         if moved.clicks:
@@ -415,11 +417,12 @@ class Robot:
             result[0] = self.voice.say(text, common=common, quick=quick, cancel=cancel)
 
         busy, self._busy = self._busy, True
+        self._own_words = not busy
         try:
             if self._patiently(work):
                 self._pressed = True
         finally:
-            self._busy = busy
+            self._busy, self._own_words = busy, False
         return result[0]
 
     def say(self, text: str, emotion: str = "happy", *, common: bool = True) -> bool:
@@ -516,12 +519,14 @@ class Robot:
         self.ai.account.forget()
 
     def give_away(self) -> None:
-        """Become a new Yamper: nothing of this home stays, not even its WiFi."""
+        """Become a new Yamper: nothing of this home stays.
+
+        The WiFi goes last, in ``link.py``: the website still has to hear that it is done.
+        """
         self.eyes.set_emotion("sad")
         self.eyes.set_state("speaking")
         self.factory_reset()
         self.apps.connect(())
-        self.net.forget()
 
     # --- Money and updates ---
 

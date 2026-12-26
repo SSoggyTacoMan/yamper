@@ -1,6 +1,6 @@
 # Set up the Pi
 
-From an empty memory card to a talking robot. You need a computer with a card reader, your WiFi password, and an API key for one AI service ([Hack Club](https://ai.hackclub.com/dashboard), [OpenRouter](https://openrouter.ai/keys) or [OpenAI](https://platform.openai.com/api-keys)).
+From an empty memory card to a talking robot. You need a computer with a card reader, your WiFi password, and an account at [OpenRouter](https://openrouter.ai).
 
 ## 1. Write the memory card
 
@@ -9,7 +9,7 @@ From an empty memory card to a talking robot. You need a computer with a card re
 3. In the settings, fill in:
    - hostname `yamper`
    - username `pi` and a good password. It must be `pi`, because the service uses that name
-   - your WiFi name and password. The Pi only knows 2.4 GHz WiFi
+   - your WiFi name and password, to install it. The Pi only knows 2.4 GHz WiFi
    - your timezone
    - SSH on
 4. Write the card and put it in the Pi.
@@ -31,17 +31,17 @@ git clone https://github.com/SSoggyTacoMan/yamper.git ~/yamper
 sudo reboot
 ```
 
-`install.sh` does everything else and takes about 15 minutes. It turns on the screens and sound, installs the programs, sets up the battery service, and lets Yamper start by itself. You can run it again at any time. Without a PiSugar, use `install.sh --no-pisugar`.
+`install.sh` does everything else and takes about 15 minutes. It turns on the screens, sound and dial, installs the programs, sets up the battery service, and lets Yamper start by itself. You can run it again at any time. Without a PiSugar, use `install.sh --no-pisugar`.
 
-## 3. Add your key
+## 3. Give it a home
 
-Yamper starts without a key and tells you that it needs one.
+A new Yamper shows a code of four characters on its eyes, two on each eye.
 
-1. Look at the eyes: they show an address and a code of six digits. If they don't, hold the button and say "open settings", or read them on the Pi with `journalctl -u yamper | grep "settings page"`.
-2. Open the address on your phone, on the same WiFi.
-3. Go to **AI**, choose your service, paste the key, and save.
+1. Open `yamper.ssoggy.com` and log in with the code from your mail. Only people that the admin let in get one.
+2. Type the code from the eyes. It works once, for ten minutes. A new one: hold the dial, and choose **Pairing code**.
+3. Give it a name, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
 
-You can also type it into `software/.env` on the Pi. That file lists every setting. What you choose on the settings page wins over the file.
+Without the website you can type a key into `software/.env` on the Pi, also one of [Hack Club](https://ai.hackclub.com/dashboard) or [OpenAI](https://platform.openai.com/api-keys). That file lists every setting. What you choose on the website wins over the file.
 
 ## 4. Check the parts
 
@@ -71,8 +71,11 @@ Single parts: see [software/tools/README.md](../software/tools/README.md).
 | Turn it on | On the back: press the power button briefly, then hold it until the four lights have come on |
 | Turn it off | Hold the top button for 10 seconds; the eyes count down. Or say "turn off" |
 | Wake it up | Tap the top button |
-| Change WiFi | Say "open settings", or hold the top button while it starts. Without its WiFi it opens the hotspot **Yamper Setup** by itself |
-| Update | Settings page, **Care** |
+| Change the volume | Turn the dial. Press it to mute |
+| Open the menu | Hold the dial. Turn to choose, press to pick, hold to leave. Yamper says every choice |
+| Change WiFi | Hold the dial and choose **WiFi setup**, or just take it to another place: without its WiFi it opens the network **Yamper Setup** by itself. Join that with your phone, and the page opens |
+| Update | It does that at night, while it charges |
+| Give it away | On the website, **Settings, Give it away**. That wipes it. Until then nobody else can claim it |
 | Charge | USB-C on the back. It keeps working |
 
 The setup hotspot has no password, so someone nearby could read the WiFi password that you type in. To protect it, put `WIFI_SETUP_AP_PASSWORD=` with 8 to 63 characters in `software/.env`.
@@ -95,12 +98,16 @@ cd ~/yamper/software && .venv/bin/python3 -m yamper --doctor --hardware
 | No sound, or it cracks | Is VIN of the amplifier on 5 V? Are both speaker wires tight? Turn the volume down |
 | Eyes with a crossed-out WiFi sign | No internet. After five minutes without WiFi it opens the setup hotspot |
 | No setup hotspot | `journalctl -u yamper` with "Not authorized" means that the permission is missing: run `install.sh` again |
+| The dial does nothing | `python3 -m yamper --doctor --hardware` must say `dial: OK`. Run `install.sh` again and restart |
+| The volume goes the wrong way | Swap the wires A and B of the dial |
+| The page does not open by itself in "Yamper Setup" | Open `http://192.168.4.1` in the browser. `install.sh` must have put `yamper-setup.conf` in `/etc/NetworkManager/dnsmasq-shared.d` |
+| The website says that it is offline, but it works | `journalctl -u yamper | grep website`. It tries again by itself, at most five minutes apart |
 | It does not turn off | Run `install.sh` again. The self-test says whether it has permission |
 | The service does not start | `systemctl status yamper`. After three crashes in two minutes it stays off: `sudo systemctl reset-failed yamper && sudo systemctl start yamper`. `skipped` means that `software/.env` is missing or has a mistake |
 | The power button on the back does nothing | Press briefly first, then hold. That is the protection against pressing it by accident |
 | The Pi restarts while it talks | The battery is empty or the USB-C charger is too weak |
 
-For help, download the support file on the settings page under **Care**. It has no keys, names or conversations in it.
+For help, send the output of `python3 -m yamper --doctor --hardware`. It has no keys, names or conversations in it.
 
 ## Good to know
 

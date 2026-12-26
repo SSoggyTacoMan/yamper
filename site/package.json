@@ -6,7 +6,7 @@
     "build": "node build.mjs",
     "types": "wrangler types",
     "try": "node try.mjs",
-    "check": "npm run build && npm run types && tsc --noEmit && vitest run",
+    "check": "npm run build && npm run types && tsc --noEmit && node checks/pages.mjs && vitest run",
     "check:browser": "npm run build && node checks/browser.mjs",
     "deploy": "npm run check && wrangler deploy"
   },

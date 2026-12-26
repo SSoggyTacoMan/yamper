@@ -199,6 +199,21 @@ def test_login_refuses_strangers_old_links_and_failures(router, account):
     assert not account.connected
 
 
+def test_a_refused_key_is_told_to_the_website(monkeypatch):
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "sk-or-old")
+    ai = providers.CloudAI()
+
+    def refuse(*_):
+        raise errors.ServiceError(errors.AUTH, "llm")
+
+    ai._stream = refuse
+    with pytest.raises(errors.ServiceError):
+        list(ai.stream([{"role": "user", "content": "x"}]))
+    assert ai.refused
+    ai.unblock()  # after logging in again
+    assert not ai.refused
+
+
 # --- The limit ---
 
 

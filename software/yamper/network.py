@@ -8,6 +8,7 @@ the next one, which also makes the whole thing testable without a thread.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from . import config
@@ -17,6 +18,7 @@ STARTING, ONLINE, OFFLINE = "starting", "online", "offline"
 SETUP, CONNECTING = "setup", "connecting"
 
 BOOT_SECONDS = 20.0  # joining a saved network after boot can take this long
+LINKED_SECONDS = 60.0
 VISITOR_SECONDS = 120.0  # do not close the hotspot while someone is typing
 
 
@@ -60,6 +62,7 @@ class Network:
         self._wifi = wifi
         self._clock = clock or Clock()
         self.state = STARTING
+        self.linked: Callable[[], bool] = lambda: False  # is the website connected?
         self.name: str | None = None
         self.problem = ""  # shown on the WiFi page after a failed attempt
         self.networks: list[Any] = []
@@ -166,7 +169,8 @@ class Network:
         if self._wifi.internet_ok():
             self._misses = 0
             self._become(ONLINE)
-            return config.WIFI_RETRY_INTERVAL
+            # That connection notices a problem too, so looking every ten seconds is a waste.
+            return LINKED_SECONDS if self.linked() else config.WIFI_RETRY_INTERVAL
 
         self._misses += 1
         if self.state == ONLINE:

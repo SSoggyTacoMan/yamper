@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#a9dcea">
+<title>Yamper</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="view" aria-hidden="true"></div>
+    <div id="boot"><i></i></div>
+    <button id="who" data-dlg="which" aria-label="Your Yampers" hidden></button>
+    <div id="facts"></div>
+    <div id="say" aria-live="polite"></div>
+  </div>
+  <div id="side">
+    <nav id="tabs" aria-label="Main"><span id="pill"></span></nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

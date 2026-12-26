@@ -1,0 +1,307 @@
+import { contrast, isColour, stage as background } from './colour.js';
+import { Face } from './face.js';
+import { GO, I, X } from './icons.js';
+import { ask, Home, Problem } from './net.js';
+
+const APPS = { googlecalendar: ['Google Calendar', 'cal', '“What’s on today?”', 'See your calendar and add events'], todoist: ['Todoist', 'todo', '“Put milk on my list”', 'See your lists and add to-dos'], notion: ['Notion', 'page', '“Find my packing list”', 'Search and read your pages'], slack: ['Slack', 'chat', '“Did anyone need me?”', 'Read your messages'], gmail: ['Gmail', 'mail', '“Any important mail?”', 'Read your mail'] };
+// The same names, in the same order, as BRAINS in software/yamper/config.py.
+const BRAINS = { everyday: ['Everyday', 'Quick, and good at nearly everything', 'about $1 a month', 'Claude Haiku 5.5'], smart: ['Extra smart', 'Better at hard questions, a little slower', 'about $18 a month', 'Claude Sonnet 5.6'], free: ['Free', 'Costs nothing, but has a daily limit', '$0', 'a free model'] };
+const VOICES = { af_heart: 'Heart', af_bella: 'Bella', am_michael: 'Michael', bm_george: 'George' }, WAKES = { 'hey yamper': 'Hey Yamper', 'hey jarvis': 'Hey Jarvis', off: 'Off' }, NAPS = { 60: '1 minute', 300: '5 minutes', 1800: '30 minutes', 0: 'Never' }, LIMITS = [2, 5, 10, 20, 50];
+const COLOURS = { '#ec5a22': 'Orange', '#d5281e': 'Red', '#f5c518': 'Yellow', '#2f9e44': 'Green', '#1f6fd1': 'Blue', '#7a4cc2': 'Purple', '#f08bb0': 'Pink', '#f6ead2': 'Cream', '#ffffff': 'White', '#8d9499': 'Grey', '#1d1f21': 'Black' };
+const TABS = [['home', 'Home', 'home'], ['connect', 'Connect', 'plug'], ['character', 'Character', 'smile'], ['settings', 'Settings', 'gear']];
+const DEFAULTS = { robot_name: 'Yamper', volume: 50, muted: false, brightness: 80, tts_voice: '', playful: true, moods: true, learn_from_chat: true, wake_word: 'off', idle_sleep_seconds: 300, brain: 'free', monthly_limit: 5, case_color: '#ec5a22', dial_color: '#f6ead2', timers: [], used: 0, bars: 0, wifi: '', version: '' };
+const VIEWS = { home: { yaw: -.16, pitch: .17, zoom: 1, lift: 0 }, connect: { yaw: -.42, pitch: .12, zoom: 1.02, lift: 0 }, character: { yaw: .1, pitch: .05, zoom: .9, lift: 3 }, settings: { yaw: .5, pitch: .3, zoom: 1.02, lift: 2 }, first: { yaw: 0, pitch: .06, zoom: .86, lift: 4 } }, DIALVIEW = { yaw: -.3, pitch: .42, zoom: .92, lift: 14 }, TURN = Math.PI * 2;
+
+const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const calmly = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const face = new Face(); let model, home, me, houses;
+// Only what belongs to this screen. Everything about Yamper is in `home`.
+const S = { page: 'home', step: -1, email: '', code: '', local: '', id: null, first: false, held: {}, react: null, seen: {} };
+try { S.id = localStorage.getItem('yamper'); } catch { /* a private window */ }
+
+// What Yamper says about itself, and what is still waiting for it
+const Y = () => home?.yampers.get(S.id), away = () => !Y()?.online;
+const real = k => Y()?.s[k] ?? DEFAULTS[k], waits = k => !!Y()?.w && k in Y().w, V = k => k in S.held ? S.held[k] : waits(k) ? Y().w[k][1] : real(k);
+const name = () => esc(V('robot_name')), heart = () => V('tts_voice') in VOICES ? V('tts_voice') : 'af_heart';
+const W = k => waits(k) ? `<i class="wait ${away() ? 'later' : ''}" role="img" aria-label="${away() ? 'Waits until Yamper is back' : 'Waiting for Yamper'}"></i>` : '';
+const save = (k, v) => { delete S.held[k]; if (!home.set(S.id, { [k]: v })) return toast('No connection. Try again in a moment.'); if (away()) toast(`${name()} gets this when it’s back`); };
+const oops = e => toast(esc(e instanceof Problem ? e.message : 'That did not work. Try again.'));
+
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60e3), h = Math.round(m / 60), d = Math.round(h / 24), n = (v, w) => `${v} ${w}${v === 1 ? '' : 's'} ago`;
+  return m < 1 ? 'just now' : m < 60 ? n(m, 'minute') : h < 24 ? n(h, 'hour') : n(d, 'day');
+}
+/** What Yamper is doing decides its eyes, its light, the colour around it and the words below it. */
+function now() {
+  if (S.first) return { eyes: S.step < 0 ? ['asleep'] : S.step ? eyes() : ['words', '', { left: '??', right: '??' }], tone: '', title: '' };
+  const y = Y(); if (!y) return { eyes: ['off'], tone: '', title: '' };
+  const n = name(), e = eyes(), said = y.secret.say, low = !real('plugged') && real('battery') != null && real('battery') <= 20;
+  if (!home.connected) return { eyes: ['off'], tone: 'off', title: 'Connecting again', text: 'Is your own internet working?' };
+  if (y.leaving) return { eyes: e, tone: 'off', title: 'Saying goodbye', text: y.online ? 'It’s wiping itself now' : `It wipes itself as soon as it’s back. Last seen ${ago(y.seen)}.` };
+  if (!y.online) return { eyes: ['off'], tone: 'off', title: `Can’t reach ${n}`, text: `Last seen ${ago(y.seen)}`, act: ['help', 'Help me fix it'] };
+  if (real('update') === 'installing') return { eyes: e, tone: '', title: 'Learning new tricks', text: 'Keep it plugged in. It restarts by itself.' };
+  if (y.live.doing === 'find') return { eyes: e, tone: 'talk', title: 'Over here!', text: 'It’s making noise until you press its button', act: ['hush', 'Stop'], sway: 22 };
+  if (e[0] === 'alarm') return { eyes: e, tone: 'alarm', title: y.secret.ring ? `${esc(y.secret.ring)}!` : 'Time’s up!', text: 'The timer went off just now', act: ['hush', 'Stop the alarm'], sway: 30 };
+  if (e[0] === 'listening') return { eyes: e, tone: 'listen', title: 'Listening', text: 'The light on top is on while the microphone is open' };
+  if (e[0] === 'thinking') return { eyes: e, tone: 'think', title: 'Hmm, let me think', text: esc(y.live.doing || 'One moment') };
+  if (said) return { eyes: e, tone: 'talk', title: 'Talking', text: `“${esc(said)}”`, act: ['hush', 'Stop'] };
+  if (real('asleep')) return { eyes: e, tone: 'night', title: 'Fast asleep', text: 'Alarms still go off', act: ['wake', 'Wake up'] };
+  if (low) return { eyes: e, tone: 'low', title: 'Getting hungry', text: `${real('battery')}% left. Plug it in soon.` };
+  const love = e[0] === 'speaking' && e[1] === 'love' ? 'love' : '';
+  if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: 'Log in to OpenRouter once, and you can chat', act: ['brain', 'Connect'] };
+  return { eyes: e, tone: love, title: 'Ready when you are', text: 'Hold the button on top and talk' };
+}
+/** The state of the eyes, with the words that only this browser can read. */
+function eyes() {
+  const y = Y(); if (!y?.online) return ['off']; const [state = 'idle', mood = 'neutral', data = {}] = y.live.eyes || [real('asleep') ? 'asleep' : 'idle'];
+  return [state, mood, state === 'alarm' ? { ...data, label: y.secret.ring } : data];
+}
+const dark = matchMedia('(prefers-color-scheme:dark)'); let shade = '';
+function paint(tone) {
+  const root = document.documentElement, off = tone === 'off', body = off ? '#98999b' : isColour(real('case_color')) ? real('case_color') : DEFAULTS.case_color, dial = isColour(real('dial_color')) ? real('dial_color') : DEFAULTS.dial_color, key = [tone, body, dial, dark.matches, real('case_color')].join();
+  if (key === shade) return; shade = key; root.dataset.tone = tone; root.style.removeProperty('--stage'); root.style.removeProperty('--stage-ink');
+  const css = getComputedStyle(root), hex = v => css.getPropertyValue(v).trim().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3'), found = background(hex('--stage'), hex('--stage-ink'), body, dial);
+  root.style.setProperty('--stage', found.colour); root.style.setProperty('--stage-ink', found.ink); $('meta[name=theme-color]').content = found.colour;
+  model?.paint({ body: isColour(real('case_color')) ? real('case_color') : DEFAULTS.case_color, dial });
+}
+function pose(n) {
+  face.set(n.eyes[0], n.eyes[1] || 'neutral', n.eyes[2] || {}); face.light = .45 + real('brightness') / 182; if (!model) return;
+  const turning = ['level', 'muted'].includes(n.eyes[0]) && 'volume' in (Y()?.s || {}) && !S.dimming, v = (turning && DIALVIEW) || S.react?.view || VIEWS[S.first ? 'first' : S.page] || VIEWS.home;
+  Object.assign(model.want, v, { knob: (real('volume') - 50) / 100 * TURN, press: n.eyes[0] === 'muted' ? .5 : 0, glow: Y()?.live.light && Y()?.online ? 1 : 0, tint: n.tone === 'off' ? .96 : 0, roll: n.eyes[0] === 'asleep' ? .025 : 0 }); model.sway = n.sway || 0; model.pad(); model.dirty = 9;
+}
+let said = '', about = '';
+function stage() {
+  const n = now(), html = n.title ? `<h1>${n.title}</h1><p>${n.text}</p>${n.act ? `<button class="btn" data-now="${n.act[0]}">${n.act[1]}</button>` : ''}` : '';
+  if (html !== said) $('#say').innerHTML = said = html; paint(n.tone); document.body.classList.toggle('first', S.first);
+  const who = $('#who'); who.hidden = S.first || !Y(); who.innerHTML = name() + I('down'); const b = real('battery');
+  const facts = away() || S.first ? '' : `${b == null ? '' : `<span aria-label="Battery ${b}%${real('plugged') ? ', charging' : ''}">${I('bat')}${b}%</span>`}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
+  if (facts !== about) $('#facts').innerHTML = about = facts; $('#stage').classList.toggle('short', !S.first && S.page !== 'home' && !n.act); pose(n);
+}
+/** Look at something for a moment. The eyes are not in here: those are Yamper's own. */
+let reactEnd; function feel(r, ms = 1500) { S.react = r; if (r.jump) model?.jump(); clearTimeout(reactEnd); reactEnd = setTimeout(() => { S.react = null; stage(); }, ms); stage(); }
+
+// Pages
+const sw = (k, t, s, ic = '') => `<div class="row">${ic && X(ic)}<div>${t}${s ? `<p>${s}</p>` : ''}</div>${W(k)}<button class="sw" role="switch" aria-checked="${V(k)}" aria-label="${t}" data-sw="${k}"></button></div>`;
+const nav = (ic, t, v, d, s, k) => `<button class="row" data-dlg="${d}">${X(ic)}<div>${t}${s ? `<p>${s}</p>` : ''}</div>${k ? W(k) : ''}<span class="val">${v}</span>${GO}</button>`;
+const sec = (t, b, f) => `<section>${t ? `<h2>${t}</h2>` : ''}<div class="card">${b}</div>${f ? `<p class="foot">${f}</p>` : ''}</section>`;
+const fat = (k, l, min = 0) => { const v = Math.max(V(k), min), mute = k === 'volume' && V('muted'); return `<label class="fat ${v > 80 ? 'hi' : ''} ${mute ? 'none' : ''}" style="--v:${(v - min) / (100 - min) * 100}"><input type="range" min="${min}" max="100" value="${v}" data-r="${k}" aria-label="${l}"><output>${W(k)}${mute ? 'Muted' : v + '%'}</output></label>`; };
+const KINDS = { timer: 'Timer', alarm: 'Alarm', reminder: 'Reminder' }, clock = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit' });
+const left = t => { const s = Math.max(0, Math.ceil(t - Date.now() / 1000)), two = n => String(n).padStart(2, '0'); return s >= 3600 ? `${s / 3600 | 0}:${two(s % 3600 / 60 | 0)}:${two(s % 60)}` : `${s / 60 | 0}:${two(s % 60)}`; };
+function when(t) { const d = new Date(t * 1000), day = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((day(d) - day(Date.now())) / 864e5); return `${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} at ${clock.format(d)}`; }
+const timer = ([id, kind, due, down]) => `<div class="row" data-k="t${id}"><div>${esc(Y().secret.labels?.[id] || KINDS[kind] || 'Timer')}<p>${down ? `<span data-end="${due}">${left(due)}</span> left` : when(due)}</p></div><button class="btn q s" data-timer="${id}" ${away() ? 'disabled' : ''}>${down ? 'Stop' : 'Remove'}</button></div>`;
+const appRow = id => { const a = APPS[id], c = home.apps.includes(id); return `<div class="row" data-k="${id}">${X(a[1])}<div>${a[0]}<p>${a[2]}</p></div>${S.first && c ? I('yes') : `<button class="btn s ${c ? 'q' : 'go'}" data-dlg="app:${id}">${c ? 'Manage' : 'Connect'}</button>`}</div>`; };
+const PAGES = {
+  home: () => [`<section><h2>Volume</h2><div class="volume">${fat('volume', 'Volume')}<button class="mute" data-do="mute" aria-pressed="${V('muted')}" aria-label="Mute">${I(V('muted') ? 'mute' : 'snd')}</button></div></section>`,
+    away() ? `<p class="soft">You can still change things. ${name()} picks them up when it’s back.</p>` : `<form class="sayit" id="sayit"><input class="field" placeholder="Dinner’s ready!" aria-label="Something for ${name()} to say" maxlength="120" enterkeyhint="send"><button class="btn">Say it</button></form>`,
+    `<section><h2>Timers and alarms</h2><div class="card">${real('timers').map(timer).join('') || '<p class="empty">Nothing set. Try “set a timer for ten minutes”.</p>'}</div></section>`,
+    away() ? '' : `<div class="bigs"><button class="big" data-do="nap">${I(real('asleep') ? 'sun' : 'moon')}${real('asleep') ? 'Wake up' : 'Go to sleep'}</button><button class="big" data-do="find">${I('bell')}Where are you?</button></div>`],
+  connect() {
+    const can = Object.keys(APPS).filter(a => home.offered.includes(a) || home.apps.includes(a)), on = can.filter(a => home.apps.includes(a)), rest = can.filter(a => !on.includes(a)), used = real('used'), most = V('monthly_limit');
+    return [on.length ? sec('Connected', on.map(appRow).join('')) : '', rest.length ? sec(on.length ? 'Add more' : 'Connect your apps, then just ask', rest.map(appRow).join(''), `Anyone in the room can ask ${name()} about these.`) : '',
+      sec('AI', real('ai') ? nav('spark', 'Brain', BRAINS[V('brain')]?.[0] || '', 'brain', '', 'brain') + `<button class="row" data-dlg="account">${X('card')}<div><div class="month"><span>This month</span><span class="val">${W('monthly_limit')}${money(used)} of $${most}</span></div><div class="bar"><i style="width:${Math.min(used / most * 100, 100)}%"></i></div></div>${GO}</button>` : nav('spark', 'Connect OpenRouter', '', 'login', 'The brain that answers you'))];
+  },
+  character: () => [sec('Voice', `<div class="row head"><div>Tap a voice to hear it</div>${W('tts_voice')}</div><div class="chips" role="radiogroup" aria-label="Voice">${Object.entries(VOICES).map(([k, v]) => `<button role="radio" aria-checked="${heart() === k}" data-voice="${k}">${v}</button>`).join('')}</div>`),
+    sec('Personality', nav('smile', 'Name', name(), 'name', '', 'robot_name') + sw('playful', 'Playful', 'Jokes, and the odd little bark', 'spark') + sw('moods', 'Moods', 'Sleepy at night, happy to see you', 'sun')),
+    sec(`What ${name()} knows about you`, facts(), `Only you and the people in your home can read this. It’s kept on ${name()} itself.`),
+    sec('', sw('learn_from_chat', 'Pick things up while chatting', 'When off, it only remembers what you ask it to'))],
+  settings: () => [`<section><h2>Eye brightness</h2>${fat('brightness', 'Eye brightness', 5)}</section>`, sec('', nav('brush', 'Colours', `<i class="dot" style="--c:${esc(V('case_color'))}"></i><i class="dot" style="--c:${esc(V('dial_color'))}"></i>`, 'colours', '', waits('dial_color') ? 'dial_color' : 'case_color') + nav('ear', 'Wake word', WAKES[V('wake_word')] || esc(V('wake_word')), 'wake', '', 'wake_word') + nav('moon', 'Falls asleep after', nap(V('idle_sleep_seconds')), 'sleep', '', 'idle_sleep_seconds') + nav('wifi', 'WiFi', esc(real('wifi')) || 'Offline', 'wifi') + nav('up', 'Updates', UPDATES[real('update')]?.[0] || 'Up to date', 'update')),
+    sec('', (me.admin ? `<button class="row" data-tab="people">${X('ppl')}<div>People</div>${GO}</button>` : '') + nav('gift', 'Give it away', '', 'give') + nav('tool', 'Something not working?', '', 'fix') + `<button class="row" data-do="logout">${X('out')}<div>Log out<p>${esc(me.email)}</p></div></button>`)],
+  people: () => [`<div class="row back"><button class="btn q s" data-tab="settings">Back</button><h1>People</h1></div>`,
+    `<p class="soft">Only you see this page. People log in with their email address, and only see the Yampers of their own household. You can’t see what a Yamper of someone else knows or says.</p>`,
+    ...(houses || []).map(h => sec(`${esc(h.name)}, ${h.yampers === 1 ? '1 Yamper' : `${h.yampers} Yampers`}`, h.people.map(p => `<div class="row" data-k="${esc(p)}"><div class="long">${esc(p)}</div>${p === me.email ? '<span class="val">You</span>' : `<button class="btn q s" data-dlg="person:${esc(p)}">Change</button>`}</div>`).join('') + `<form class="row" data-let="${h.id}"><input class="field" type="email" required placeholder="Email address" aria-label="Email address for ${esc(h.name)}" autocomplete="off"><button class="btn s">Let in</button></form>` + (h.people.length || h.yampers ? '' : `<button class="row" data-drop="${h.id}"><div class="bad">Remove this household</div></button>`))),
+    `<form class="sayit" id="house"><input class="field" required maxlength="40" placeholder="New household" aria-label="Name of the new household" autocomplete="off"><button class="btn q">Add</button></form>`],
+};
+const money = v => `$${v.toFixed(2)}`, nap = s => NAPS[s] || `${Math.round(s / 60)} minutes`;
+const UPDATES = { ok: ['Up to date'], installing: ['Installing'], failed: ['Tries again', 'The last update didn’t work, so nothing was changed. It tries again tonight.'], undone: ['Went back', 'The newest version didn’t start, so it went back to the one before by itself. It waits for the next one.'] };
+function facts() {
+  const known = Y().secret.facts; if (away()) return `<p class="empty">You see this again when ${name()} is back.</p>`; if (!known) return globalThis.isSecureContext ? bones(2) : '<p class="empty">You can only see this on a secure page.</p>';
+  return known.map(([id, t]) => `<div class="row" data-k="${esc(id)}"><div>${esc(t)}</div><button class="btn q s" data-forget="${esc(id)}">Forget</button></div>`).join('') || '<p class="empty">Nothing yet. Tell it something about you.</p>';
+}
+const bone = (w, h = 14) => `<i style="width:${w};height:${h}px"></i>`, bones = n => Array(n).fill(`<div class="row sk">${bone('32px', 32)}<div>${bone('42%')}<div style="height:7px"></div>${bone('64%', 11)}</div></div>`).join(''), ghost = n => `<div class="card">${bones(n)}</div>`;
+const SKELETON = { home: () => `${bone('100%', 60)}${bone('100%', 48)}${ghost(2)}`, connect: () => ghost(1) + ghost(4), character: () => `${bone('100%', 118)}${ghost(3)}`, settings: () => bone('100%', 60) + ghost(4), people: () => ghost(3) + ghost(2) };
+
+/** Change what is there into what must be there, and leave the rest alone: focus, typed text, moving sliders. */
+function morph(old, next) {
+  if (old.nodeType !== next.nodeType || old.nodeName !== next.nodeName || old.dataset?.k !== next.dataset?.k) return old.replaceWith(next);
+  if (old.nodeType === 3) { if (old.data !== next.data) old.data = next.data; return; }
+  for (const { name: a } of [...old.attributes]) if (!next.hasAttribute(a) && !(a === 'style' && old.parentNode?.classList.contains('page'))) old.removeAttribute(a);
+  for (const { name: a, value } of [...next.attributes]) if (old.getAttribute(a) !== value) old.setAttribute(a, value);
+  if (old.nodeName === 'INPUT') { if (old.type === 'range' && old !== S.sliding) old.value = next.getAttribute('value'); return; }
+  const wanted = [...next.childNodes], byKey = new Map([...old.children].filter(e => e.dataset.k).map(e => [e.dataset.k, e]));
+  wanted.forEach((n, i) => { const k = n.dataset?.k, same = k && byKey.get(k); if (same && old.childNodes[i] !== same) old.insertBefore(same, old.childNodes[i] || null); const at = old.childNodes[i]; if (!at || k && at.dataset?.k !== k) old.insertBefore(n, at || null); else morph(at, n); });
+  while (old.childNodes.length > wanted.length) old.lastChild.remove();
+}
+const draw = calm => `<div class="page">${PAGES[S.page]().filter(Boolean).map((h, i) => calm ? h : h.replace(/^<(\w+)/, `<$1 style="--d:${i}"`)).join('')}</div>`;
+/** Show the newest state, and let every row glide to its new place. */
+function refresh() {
+  stage(); if (dlg.open && dlg.dataset.live) { const t = document.createElement('div'); t.innerHTML = dialog(dlg.dataset.live); morph(dlg.firstElementChild, t.firstElementChild); }
+  if (S.first) return S.step > 1 && setup(1); if (!Y() || main.classList.contains('sk')) return; const page = $('.page', main); if (!page) return go(S.page);
+  const at = {}; main.querySelectorAll('[data-k]').forEach(e => at[e.dataset.k] = e.getBoundingClientRect().top); const t = document.createElement('div'); t.innerHTML = draw(1); morph(page, t.firstElementChild); if (calmly()) return;
+  main.querySelectorAll('[data-k]').forEach(e => { const o = at[e.dataset.k], d = o - e.getBoundingClientRect().top; if (o === undefined) e.animate([{ opacity: 0, transform: 'scale(.96)' }, {}], { duration: 320, easing: 'cubic-bezier(.22,.9,.3,1)' }); else if (Math.abs(d) > 1) e.animate([{ transform: `translateY(${d}px)` }, {}], { duration: 420, easing: 'cubic-bezier(.22,.9,.3,1)' }); });
+}
+async function go(p) {
+  if (p === 'people' && !me?.admin) p = 'settings'; S.page = p; const i = Math.max(TABS.findIndex(t => t[0] === p), 0), tab = p === 'people' ? 3 : i; $('#tabs').style.setProperty('--n', tab); document.querySelectorAll('#tabs button').forEach((b, k) => k === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); stage(); main.scrollTop = 0;
+  const wait = !Y() || p === 'people'; if (wait) { main.classList.add('sk'); main.setAttribute('aria-busy', 'true'); main.innerHTML = `<div class="page">${SKELETON[p]()}</div>`; }
+  if (p === 'people') try { houses = (await ask('admin')).households; } catch (e) { return oops(e); } if (!Y() || S.page !== p) return;
+  main.classList.remove('sk'); main.removeAttribute('aria-busy'); main.innerHTML = draw();
+}
+
+// Coming in, and the first time with a new Yamper
+const NEXT = (t = 'Continue', off) => `<button class="btn" data-do="next" ${off ? 'disabled' : ''}>${t}</button>`, busy = (b, t) => { b.disabled = true; b.innerHTML = `<span class="spin"></span>${t}`; };
+const ENTER = {
+  email: () => [`<div><h1>Hi! Who are you?</h1><p class="soft">Type your email address and you get a code. No password needed.</p></div>`, `<form id="email" class="stack"><input class="field" type="email" required placeholder="Email address" aria-label="Email address" autocomplete="email" value="${esc(S.email)}"><button class="btn">Send me a code</button></form>`, '<p class="hint" role="status"></p>'],
+  code: () => [`<div><h1>Look in your mail</h1><p class="soft">We sent a code to ${esc(S.email)}.</p></div>`, `<form id="code" class="stack"><input class="field six" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-label="Code of six numbers"><button class="btn">Come in</button></form>`, `<p class="hint" role="status">${S.local ? `This is a test on your own computer, so there is no mail. Your code is ${S.local}.` : 'No mail? Look in your spam. Only people who were let in get a code.'}</p>`, '<button class="btn q" data-do="again">Use another address</button>'],
+};
+const STEPS = [
+  () => [`<div><h1>What do its eyes say?</h1><p class="soft">Two characters on the left, two on the right.</p></div>`, `<div class="code">${[0, 1, 2, 3].map(i => `<input data-code="${i}" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Character ${i + 1} of 4">`).join('')}</div>`, `<p class="hint" role="status">No code? Hold the dial, and choose “Pairing code”. No WiFi yet? Pick “Yamper Setup” in your phone’s WiFi list.</p>`, home.yampers.size ? '<button class="btn q" data-do="stay">Not now</button>' : ''],
+  () => [`<div><h1>There you are! What’s its name?</h1><p class="soft">You can always change it.</p></div>`, `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, NEXT()],
+  () => [`<div><h1>${name()} needs a brain</h1><p class="soft">Log in to OpenRouter once. Normal use costs about $1 a month, and you set the limit.</p></div>`, real('ai') ? `<div class="card"><div class="row">${X('spark')}<div>OpenRouter<p>Connected, stops at $${V('monthly_limit')} a month</p></div>${I('yes')}</div></div>` : '', real('ai') ? NEXT() : `<button class="btn" data-do="login">Connect OpenRouter</button>`, real('ai') ? '' : '<button class="btn q" data-do="next">Later</button>'],
+  () => { const can = home.offered; return [`<div><h1>What can it help with?</h1><p class="soft">Pick what you use. Or skip it, ${name()} is good company too.</p></div>`, can.length ? `<div class="card">${Object.keys(APPS).filter(a => can.includes(a)).map(appRow).join('')}</div>` : '', NEXT(home.apps.length || !can.length ? 'Finish' : 'Skip for now')]; },
+];
+function setup(calm) {
+  S.first = true; stage(); main.classList.remove('sk'); main.removeAttribute('aria-busy'); main.classList.toggle('calm', !!calm); const at = S.step, parts = at < 0 ? ENTER[S.step === -1 ? 'email' : 'code']() : STEPS[at]();
+  const html = `<div class="ask">${at < 0 ? '' : `<div class="steps" role="img" aria-label="Step ${at + 1} of 4">${[0, 1, 2, 3].map(i => `<i class="${i <= at ? 'on' : ''} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`}${parts.filter(Boolean).map((h, i) => h.replace(/^<(\w+)/, `<$1 style="--d:${i + 1}"`)).join('')}</div>`, page = $('.ask', main);
+  if (calm && page) { const t = document.createElement('div'); t.innerHTML = html; morph(page, t.firstElementChild); } else main.innerHTML = html;
+  if (!calm && innerWidth > 820) $('.ask input')?.focus({ preventScroll: true });
+}
+const hint = (t, bad) => { const h = $('.hint'); if (h) { h.textContent = t; h.className = bad ? 'hint err' : 'hint'; } };
+function finish() { S.first = false; S.step = -1; main.classList.remove('calm'); history.replaceState(null, '', '/#home'); go('home'); }
+async function pair() {
+  const f = [...main.querySelectorAll('[data-code]')], code = f.map(i => i.value).join(''); if (code.length < 4) return; f.forEach(i => { i.disabled = true; }); hint('Looking for it…');
+  try { const { id } = await ask('pair', { code }); choose(id); S.step = 1; feel({ jump: 1 }); return setup(); } catch (e) { hint(e.message, 1); }
+  $('.code').classList.add('no'); setTimeout(() => { $('.code')?.classList.remove('no'); f.forEach(i => { i.disabled = false; i.value = ''; }); f[0].focus(); }, 450);
+}
+function choose(id) { S.id = id; S.held = {}; try { localStorage.setItem('yamper', id); } catch { /* a private window */ } shade = ''; }
+/** Yamper makes the secret for the login; this page only sends the person there and back. */
+async function login() {
+  try {
+    await soon(() => !away()); const { url } = await home.act(S.id, 'login', { back: `${location.origin}/back/ai` }), to = new URL(url);
+    if (to.origin !== 'https://openrouter.ai' && !(me.local && to.hostname === 'localhost')) throw new Problem('That did not work. Try again.');
+    remember({ id: S.id, first: S.first }); location.href = to.href;
+  } catch (e) { if (dlg.open) dlg.close(); oops(e); if (S.first) setup(1); }
+}
+const remember = v => { try { sessionStorage.setItem('back', JSON.stringify(v)); } catch { /* the page starts at home then */ } };
+/** Back from OpenRouter or from an app. */
+async function cameBack(path, q) {
+  let from = {}; try { from = JSON.parse(sessionStorage.getItem('back')) || {}; sessionStorage.removeItem('back'); } catch { /* nothing was kept */ }
+  history.replaceState(null, '', '/#connect'); S.page = 'connect'; if (home.yampers.has(from.id)) choose(from.id); if (from.first) { S.step = path === '/back/ai' ? 2 : 3; setup(1); } else go('connect');
+  try {
+    if (path === '/back/ai') {
+      if (!q.get('code')) throw new Problem('OpenRouter was not connected.'); toast('Connecting OpenRouter…', null, 20e3); await soon(() => Y()?.online);
+      await home.act(S.id, 'key', { code: q.get('code'), state: q.get('state') || '' }); feel({ jump: 1 }); toast('OpenRouter connected');
+    } else {
+      const app = q.get('app'), { on } = await ask('apps/check', {}), n = APPS[app]?.[0]; if (!on.includes(app)) throw new Problem(n ? `${n} was not connected.` : 'That app was not connected.');
+      home.apps = on; feel({ jump: 1 }); toast(`${n} connected. Go on, ask something!`);
+    }
+  } catch (e) { oops(e); }
+  S.first ? setup(1) : refresh();
+}
+const soon = (test, ms = 15e3) => new Promise((yes, no) => { const end = Date.now() + ms, look = () => test() ? yes() : Date.now() > end ? no(new Problem(`${V('robot_name')} is offline. Try again when it’s back.`)) : setTimeout(look, 100); look(); });
+
+// Dialogs
+const D = (t, p, b = '', a = '<button class="btn" data-do="close">Done</button>') => `<div class="dlg"><div><h1>${t}</h1>${p ? `<p class="soft">${p}</p>` : ''}</div>${b}<div class="acts">${a}</div></div>`, Q = t => `<button class="btn q" data-do="close">${t}</button>`;
+const pick = (k, l) => `<div class="card" role="radiogroup">${l.map(([v, n, ...s]) => `<button class="row" role="radio" aria-checked="${V(k) === v}" data-set="${k}" data-v="${esc(v)}"><div>${n}${s.map(x => `<p>${x}</p>`).join('')}</div>${V(k) === v ? W(k) : ''}${I('yes', 'tick')}</button>`).join('')}</div>`;
+const steps = l => `<ul class="can">${l.map(([ic, t]) => `<li>${X(ic)}<span>${t}</span></li>`).join('')}</ul>`;
+const paints = (k, t) => { const v = V(k), own = !(v in COLOURS); return `<section><h2>${t}${W(k)}</h2><div class="paints" role="radiogroup" aria-label="${t}">${Object.entries(COLOURS).map(([c, n]) => `<button role="radio" aria-checked="${v === c}" aria-label="${n}" title="${n}" style="--c:${c}" class="${contrast(c, '#ffffff') < 1.6 ? 'pale' : ''}" data-set="${k}" data-v="${c}"></button>`).join('')}<label class="own" title="Another colour" ${own ? `data-on style="--c:${esc(v)}"` : ''}>${I('plus')}<input type="color" value="${esc(v)}" data-paint="${k}" aria-label="Another colour for the ${t.toLowerCase()}"></label></div></section>`; };
+const L = {
+  which: () => D('Your Yampers', '', `<div class="card" role="radiogroup">${[...home.yampers.values()].map(y => `<button class="row" role="radio" aria-checked="${y.id === S.id}" data-yamper="${esc(y.id)}"><div>${esc(y.s.robot_name || 'Yamper')}<p>${y.leaving ? 'Saying goodbye' : y.online ? 'Online' : `Offline, last seen ${ago(y.seen)}`}</p></div>${I('yes', 'tick')}</button>`).join('')}</div>`, `<button class="btn q" data-do="add">Add another</button><button class="btn" data-do="close">Done</button>`),
+  brain: () => real('ai') ? D('Choose a brain', 'You can switch whenever you like.', pick('brain', Object.entries(BRAINS).map(([k, b]) => [k, b[0], b[1], `${b[3]}, ${b[2]}`]))) : L.login(),
+  login: () => D(`${name()} needs a brain`, 'Log in to OpenRouter once. Normal use costs about $1 a month, and you set the limit. The key goes straight to Yamper, not to this website.', '', Q('Not now') + `<button class="btn" data-do="login" ${away() ? 'disabled' : ''}>Connect</button>`),
+  account: () => D(`${money(real('used'))} of $${V('monthly_limit')} used`, `You pay OpenRouter for what you use. At $${V('monthly_limit')}, chatting stops until next month. Timers and alarms keep working.`, '', '<button class="btn q" data-dlg="limit">Change limit</button><button class="btn" data-do="close">Done</button>'),
+  limit: () => D('Stop at how much?', 'For one month. OpenRouter can be a few cents behind.', pick('monthly_limit', [...new Set([...LIMITS, V('monthly_limit')])].sort((a, b) => a - b).map(v => [v, `$${v} a month`]))),
+  name: () => D('What’s its name?', '', `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, Q('Cancel') + '<button class="btn" data-do="rename">Save</button>'),
+  colours: () => D('Colours', 'Pick the colours you printed. This only changes the picture on this website, for everyone at home.', paints('case_color', 'Case') + paints('dial_color', 'Dial')),
+  wake: () => D('Wake word', 'Call it from across the room. This only works while it’s charging, and the microphone is then always on.', pick('wake_word', [['hey yamper', 'Hey Yamper'], ['hey jarvis', 'Hey Jarvis'], ['off', 'Off', 'Only the button starts a chat']])),
+  sleep: () => D('Falls asleep after', 'Its eyes turn off to save the battery.', pick('idle_sleep_seconds', [[60, NAPS[60]], [300, NAPS[300]], [1800, NAPS[1800]], [0, NAPS[0]]])),
+  wifi: () => D(esc(real('wifi')) || 'WiFi', `${away() ? 'It’s offline right now.' : `The signal is ${['weak', 'weak', 'good', 'strong'][real('bars')]}.`} Taking it somewhere else? Turn it on there and pick “Yamper Setup” in your phone’s WiFi list.`),
+  update: () => { const u = UPDATES[real('update')] || UPDATES.ok; return D(u[0], `${u[1] ? `${u[1]} ` : ''}New versions install at night while it charges. If one fails, it goes back to the old one by itself.${real('version') ? ` This is version ${esc(real('version'))}.` : ''}`); },
+  give: () => D(`Give ${name()} away?`, `This wipes what it knows about you, your apps, your AI and your WiFi. You can’t undo it.${away() ? ` ${name()} is offline, so it happens as soon as it’s back.` : ''}`, '', `<button class="btn bad" data-do="wipe">Wipe it</button><button class="btn" data-do="close">Keep it</button>`),
+  fix: () => D('What’s wrong?', '', `<div class="card">${[['deaf', 'It doesn’t hear me'], ['quiet', 'I can’t hear it'], ['strange', 'It says something strange'], ['else', 'Something else']].map(([k, t]) => `<button class="row" data-dlg="${k}"><div>${t}</div>${GO}</button>`).join('')}</div>`, Q('Close')),
+  deaf: () => D('It doesn’t hear me', '', steps([['ear', 'Hold the button on top while you talk. The light in it must be on.'], ['snd', 'Talk to its face, from less than two metres.'], ['tool', 'Look at the three small dots on its face. They must be open.'], ...(V('wake_word') === 'off' ? [] : [['bat', `“${WAKES[V('wake_word')] || esc(V('wake_word'))}” only works while it’s charging.`]])])),
+  quiet: () => V('muted') ? D('It’s muted', 'Press the dial on top, or do it here.', '', Q('Close') + '<button class="btn" data-do="louder">Turn the sound on</button>') : V('volume') < 30 ? D('It’s very quiet', `The volume is ${V('volume')}%. Turn the dial on top to the right, or do it here.`, '', Q('Close') + '<button class="btn" data-do="louder">Make it louder</button>') : D('I can’t hear it', '', steps([['snd', 'Let it say something. Do its eyes move?'], ['wifi', 'Its eyes move, but you hear nothing? Then a wire of the speaker can be loose.']]), Q('Close') + `<button class="btn" data-do="hello" ${away() ? 'disabled' : ''}>Say something</button>`),
+  strange: () => D('It says something strange', '', steps([['spark', 'It’s an AI, so it can be wrong. Check things that matter.'], ['smile', 'Does it know something wrong about you? Let it forget that, under Character.'], ['card', 'A smarter brain makes fewer mistakes. You find it under Connect.']])),
+  else: () => D('Something else', '', steps([['up', 'Turn it off and on: hold the button on top for ten seconds, and then use the power button on its back.'], ['up', 'Then wait a minute. It starts by itself.'], ['tool', real('version') ? `Still wrong? Tell the person who built it. This is version ${esc(real('version'))}.` : 'Still wrong? Tell the person who built it.']])),
+  help: () => D('Let’s find it', '', steps([['up', 'Is it on? Press its power button briefly, then hold it.'], ['card', 'Still dark? Charge it for ten minutes.'], ['wifi', 'New WiFi? Pick “Yamper Setup” in your phone’s WiFi list.']])),
+};
+const appDlg = id => { const a = APPS[id], c = home.apps.includes(id); return D(a[0], `Then you can ask ${a[2]}`, `<ul class="can"><li>${I('yes')}<span>${a[3]}</span></li><li>${I('no')}<span>Never send or delete anything</span></li><li>${I('ppl')}<span>Answers anyone in the room</span></li></ul>`, c ? `<button class="btn bad" data-link="${id}">Disconnect</button><button class="btn" data-do="close">Keep</button>` : Q('Not now') + `<button class="btn" data-link="${id}">Connect</button>`); };
+const personDlg = p => { const at = houses.find(h => h.people.includes(p)); return D(esc(p), 'Which household is this person in?', `<div class="card" role="radiogroup">${houses.map(h => `<button class="row" role="radio" aria-checked="${h === at}" data-move="${h.id}" data-who="${esc(p)}"><div>${esc(h.name)}</div>${I('yes', 'tick')}</button>`).join('')}</div>`, `<button class="btn bad" data-remove="${esc(p)}">Remove</button><button class="btn" data-do="close">Done</button>`); };
+const dialog = k => k.startsWith('app:') ? appDlg(k.slice(4)) : k.startsWith('person:') ? personDlg(k.slice(7)) : L[k]();
+// A name that someone is typing must not change under their hands, so that dialog stays as it is.
+const show = k => { dlg.innerHTML = dialog(k); dlg.dataset.live = k === 'name' ? '' : k; if (!dlg.open) dlg.showModal(); };
+let toastEnd, undo; function toast(t, u, ms) { undo = u; const e = $('#toast'); e.innerHTML = `<span>${t}</span>${u ? '<button data-do="undo">Undo</button>' : ''}`; e.classList.add('on'); clearTimeout(toastEnd); toastEnd = setTimeout(() => e.classList.remove('on'), ms || (u ? 5000 : 2600)); }
+
+const act = (n, data) => home.act(S.id, n, data).catch(oops), hush = () => $('#toast').classList.remove('on');
+const undone = () => home.act(S.id, 'undo').catch(oops);
+const DO = {
+  close: () => dlg.close(), undo() { hush(); undo?.(); },
+  add() { dlg.close(); S.step = 0; setup(); }, stay() { finish(); }, again() { S.step = -1; setup(); }, login(b) { busy(b, 'Opening OpenRouter'); login(); },
+  mute() { save('muted', !V('muted')); feel({ view: DIALVIEW }, 1400); }, louder() { dlg.close(); home.set(S.id, { muted: false, volume: Math.max(V('volume'), 60) }); },
+  nap: () => act(real('asleep') ? 'wake' : 'sleep'), find: () => act('find'), hello() { dlg.close(); act('hello'); },
+  rename() { const v = $('#nm', dlg).value.trim(); dlg.close(); if (v) save('robot_name', v); },
+  wipe() { dlg.close(); act('wipe'); },
+  async logout() { await ask('logout', {}).catch(() => { }); location.href = '/'; },
+  next() {
+    if (S.step === 1) { const v = $('#nm').value.trim(); if (v && v !== V('robot_name')) home.set(S.id, { robot_name: v }); if (!real('timezone')) home.set(S.id, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }); feel({ jump: 1 }); }
+    if (S.step === 3) { finish(); soon(() => !away(), 8e3).then(() => act('hello'), () => { }); return; } S.step++; setup();
+  },
+};
+const NOW = { help: () => show('help'), brain: () => show('login'), hush: () => act('hush'), wake: () => act('wake') };
+async function admin(data, text) { try { houses = (await ask('admin', data)).households; if (text) toast(text); } catch (e) { oops(e); } if (dlg.open) dlg.close(); refresh(); }
+
+document.addEventListener('click', async e => {
+  if (e.target === dlg) return dlg.close(); const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { if (location.hash.slice(1) !== d.tab) location.hash = d.tab; else main.scrollTo({ top: 0, behavior: calmly() ? 'auto' : 'smooth' }); return; }
+  if (d.now) return NOW[d.now](); if (d.dlg) return show(d.dlg); if (d.do) return DO[d.do](b);
+  if (d.sw) { save(d.sw, !V(d.sw)); if (d.sw !== 'learn_from_chat' && V(d.sw) && !away()) feel({ jump: 1 }); return refresh(); }
+  if (d.voice) { if (away()) return save('tts_voice', d.voice); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x === b)); return act('voice', { v: d.voice }); }
+  if (d.set) { const v = typeof DEFAULTS[d.set] === 'number' ? +d.v : d.v; if (v !== V(d.set)) save(d.set, v); return refresh(); }
+  if (d.yamper) { choose(d.yamper); dlg.close(); return go(S.page); }
+  if (d.forget) { b.disabled = true; try { await home.secretly(S.id, 'forget', { id: d.forget }); toast('Forgotten', undone); } catch (x) { b.disabled = false; oops(x); } return; }
+  if (d.timer) { const down = real('timers').find(t => t[0] == d.timer)?.[3]; b.disabled = true; try { await home.act(S.id, 'untimer', { timer: +d.timer }); toast(down ? 'Timer stopped' : 'Alarm removed', undone); } catch (x) { b.disabled = false; oops(x); } return; }
+  if (d.drop) return admin({ do: 'drop', household: d.drop }, 'Removed'); if (d.move) return admin({ do: 'let_in', email: d.who, household: d.move }, 'Moved'); if (d.remove) return admin({ do: 'remove', email: d.remove }, 'Removed. They are logged out everywhere.');
+  if (d.link) {
+    const id = d.link, n = APPS[id][0]; if (home.apps.includes(id)) { busy(b, 'Disconnecting'); try { await ask('apps/disconnect', { app: id }); toast(`${n} disconnected`); } catch (x) { oops(x); } return dlg.close(); }
+    busy(b, 'Connecting'); try { const { url } = await ask('apps/connect', { app: id }), to = new URL(url); if (to.protocol !== 'https:' && !me.local) throw new Problem('That did not work. Try again.'); remember({ id: S.id, first: S.first }); location.href = to.href; } catch (x) { dlg.close(); oops(x); }
+  }
+});
+document.addEventListener('input', e => {
+  const i = e.target, d = i.dataset;
+  if (d.r) {
+    const v = S.held[d.r] = +i.value; S.sliding = i; S.dimming = d.r === 'brightness'; i.parentNode.style.setProperty('--v', (v - i.min) / (100 - i.min) * 100); i.parentNode.classList.toggle('hi', v > 80); i.parentNode.classList.remove('none'); i.nextElementSibling.textContent = v + '%';
+    if (d.r === 'volume' && V('muted')) save('muted', false); home.slide(S.id, d.r, v); feel({ view: d.r === 'volume' ? DIALVIEW : { ...VIEWS.character, yaw: 0 } }, 1300);
+  }
+  if (d.paint) home.slide(S.id, d.paint, i.value);
+  if (d.code) { const f = [...main.querySelectorAll('[data-code]')], v = i.value.replace(/[^a-z0-9]/gi, '').toUpperCase(); let at = +d.code; i.value = ''; [...v].forEach(c => { if (f[at]) f[at++].value = c; }); if (v) f[Math.min(at, 3)].focus(); pair(); }
+});
+document.addEventListener('change', e => { const { r, paint: p } = e.target.dataset; if (r) { S.sliding = null; setTimeout(() => { S.dimming = false; }, 1500); save(r, +e.target.value); refresh(); } if (p) { save(p, e.target.value); refresh(); } });
+document.addEventListener('keydown', e => { const c = e.target.dataset?.code; if (e.key === 'Backspace' && c > 0 && !e.target.value) { const p = $(`[data-code="${c - 1}"]`); p.value = ''; p.focus(); e.preventDefault(); } if (e.key === 'Enter' && e.target.id === 'nm') (dlg.open ? DO.rename : DO.next)(); });
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, i = $('input', f), v = i.value.trim(), b = $('button', f); if (!v) return i.focus();
+  if (f.id === 'email') { busy(b, 'Sending'); S.email = v; try { S.local = (await ask('login', { email: v })).code || ''; S.step = -2; setup(); } catch (x) { setup(1); hint(x.message, 1); } return; }
+  if (f.id === 'code') { busy(b, 'One moment'); try { await ask('login/check', { email: S.email, code: v }); await start(); } catch (x) { setup(1); hint(x.message, 1); } return; }
+  if (f.id === 'house') { i.value = ''; return admin({ do: 'house', name: v }, 'Household added'); } if (f.dataset.let) { i.value = ''; return admin({ do: 'let_in', email: v, household: f.dataset.let }, 'They can log in now'); }
+  i.value = ''; try { await home.secretly(S.id, 'say', { text: v }); } catch (x) { if (!i.value) i.value = v; oops(x); }
+});
+let rest; document.addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; const r = $('#view').getBoundingClientRect(), x = (e.clientX - r.x - r.width / 2) / innerWidth, y = (e.clientY - r.y - r.height * .4) / innerHeight, c = v => Math.max(-1, Math.min(1, v)); face.follow = { x: c(x * 2.4), y: c(y * 2) }; if (model) { model.tilt = { x: c(x * 1.6), y: c(y * 1.6) }; model.dirty = Math.max(model.dirty, 2); } clearTimeout(rest); rest = setTimeout(() => face.follow = { x: 0, y: 0 }, 2500); });
+setInterval(() => document.querySelectorAll('[data-end]').forEach(e => { e.textContent = left(+e.dataset.end); }), 1000); setInterval(() => { if (home && away()) stage(); }, 30e3);
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (PAGES[h] && !S.first) go(h); }); dark.addEventListener('change', () => { shade = ''; stage(); });
+
+function changed(kind, id, news) {
+  if (kind === 'refused') toast(esc(news.no)); if (kind === 'left' && id === S.id) { S.id = null; toast('It’s wiped, and ready for someone else'); if (dlg.open) dlg.close(); }
+  if (!Y() && !(S.first && S.step === 0)) { const next = home.yampers.keys().next().value; if (next) { choose(next); if (!S.first) return go(S.page); } else if (home.ready) { S.step = 0; return setup(); } }
+  if (kind === 'all' && S.first && S.step < 0) return; if (Y() && !S.first && main.classList.contains('sk') && S.page !== 'people') return go(S.page); refresh();
+}
+/** After logging in, or when someone was still logged in. */
+async function start() {
+  try { me = await ask('me'); } catch (e) { if (e.status === 401) { S.step = -1; return setup(); } hint(e.message, 1); return setTimeout(start, 5000); }
+  const { pathname, searchParams, hash } = new URL(location.href), page = hash.slice(1); S.first = false; S.step = -1; S.page = PAGES[page] ? page : 'home';
+  if (!pathname.startsWith('/back/')) { if (pathname !== '/') history.replaceState(null, '', '/' + hash); go(S.page); } home?.stop(); home = new Home(changed);
+  if (pathname.startsWith('/back/')) { history.replaceState(null, '', '/#connect'); await soon(() => home.ready).catch(() => { }); cameBack(pathname, searchParams); }
+  if (globalThis.yamper) globalThis.yamper.home = home;
+}
+$('#tabs').insertAdjacentHTML('beforeend', TABS.map(t => `<button data-tab="${t[0]}">${I(t[2])}${t[1]}</button>`).join('')); globalThis.yamper = { S, face, home, model }; start();
+import('./model.js').then(({ Model }) => {
+  model = new Model($('#view'), face, { body: real('case_color'), dial: real('dial_color') }); globalThis.yamper.model = model; shade = '';
+  let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); act('pet'); };
+}).catch(() => { const v = $('#view'); v.replaceChildren(...face.canvases); v.classList.add('flat'); const t0 = performance.now(); setInterval(() => face.frame((performance.now() - t0) / 1000), 50); }).finally(() => { $('#boot').classList.add('gone'); stage(); });

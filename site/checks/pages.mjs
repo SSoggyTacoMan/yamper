@@ -1,0 +1,29 @@
+// Checks that need no browser: the colours on every background, and the eyes of page and robot.
+import { readFileSync as read } from 'node:fs';
+import { contrast, distance, stage } from '../web/colour.js';
+import { REPO, SITE } from './world.mjs';
+
+let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', what, more); };
+const css = read(`${SITE}web/style.css`, 'utf8'), app = read(`${SITE}web/app.js`, 'utf8'), face = read(`${SITE}web/face.js`, 'utf8'), python = read(`${REPO}software/yamper/face.py`, 'utf8'), config = read(`${REPO}software/yamper/config.py`, 'utf8');
+const tones = [...css.matchAll(/(?:\[data-tone=(\w+)\]|:root)\{[^}]*?--stage:(#\w+);--stage-ink:(#\w+)/g)].map(m => [m[1] || 'normal', m[2], m[3]]);
+ok('all backgrounds are found, light and dark', tones.length === 18, tones.length);
+
+// Every colour that can be picked, and a grid of everything in between.
+const steps = ['00', '40', '80', 'c0', 'ff'], grid = steps.flatMap(r => steps.flatMap(g => steps.map(b => `#${r}${g}${b}`))), named = [...app.match(/const COLOURS = \{(.*?)\};/)[1].matchAll(/#\w{6}/g)].map(m => m[0]);
+let near = [], unread = [], dialNear = 0, count = 0;
+for (const [tone, wanted, ink] of tones) for (const body of tone === 'off' ? ['#98999b'] : [...named, ...grid]) for (const dial of named) {
+  const { colour, ink: text } = stage(wanted, ink, body, dial); count++; if (distance(colour, body) < .15) near.push([tone, body, colour]); if (contrast(colour, text) < 4.5) unread.push([tone, body, colour, text]); if (distance(colour, dial) < .05) dialNear++;
+}
+ok(`the case is visible on every background (${count} combinations)`, !near.length, near.slice(0, 3).join(' | ')); ok('the words are readable on every background', !unread.length, unread.slice(0, 3).join(' | ')); ok('the dial is visible too', dialNear < count / 100, `${dialNear} close`);
+ok('the approved colours do not move', tones.every(([, wanted, ink]) => { const s = stage(wanted, ink, '#ec5a22', '#f6ead2'); return s.colour === wanted && s.ink === ink; }));
+
+const keys = (text, name) => { const from = text.indexOf(name), open = text.indexOf('{', from); let depth = 0, end = open; do { depth += { '{': 1, '}': -1 }[text[end]] || 0; end++; } while (depth); return text.slice(open + 1, end - 1); };
+const names = (text, name) => [...keys(text, name).matchAll(/^ {2}(?:(\w+)[:(])|, (\w+): look\(/gm)].map(m => m[1] || m[2]).sort().join(), py = name => [...keys(python, name).matchAll(/^ {4}"(\w+)":/gm)].map(m => m[1]).sort().join();
+ok('the page knows every feeling of the robot', names(face, 'const MOODS =') === py('EMOTIONS:'), names(face, 'const MOODS ='));
+ok('the page knows every state of the eyes', names(face, 'const STATES =') === py('STATES:'), py('STATES:'));
+const screens = python.match(/SCREENS = frozenset\(\s+"""([^"]+)"""/)[1].split(/\s+/).filter(Boolean).concat('off').sort().join(); ok('the page knows every screen', names(face, 'const SCREENS =') === screens, screens);
+const brains = [...keys(config, 'BRAINS =').matchAll(/"(\w+)": "([^"]+)"/g)], shown = keys(app, 'const BRAINS ='); ok('the brains have the same names', brains.every(([, k, model]) => shown.includes(`${k}: [`) && (k === 'free' || shown.toLowerCase().includes(model.split('/')[1].replaceAll('-', ' ')))), brains.map(b => b[2]).join());
+const server = read(`${SITE}src/apps.ts`, 'utf8'), tools = t => [...new Set([...t.matchAll(/^ {2,4}"?(\w+_(?:read|add|find))"?: /gm)].map(m => m[1]))].sort().join(); ok('robot and server have the same tools', tools(server) === tools(read(`${REPO}software/yamper/apps.py`, 'utf8')), tools(server));
+const link = read(`${REPO}software/yamper/link.py`, 'utf8'), shared = [...link.match(/SHARED = \(([\s\S]*?)\n\)/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]).sort().join(), settings = [...keys(read(`${SITE}src/protocol.ts`, 'utf8'), 'SETTINGS: Record<string, Check> =').matchAll(/^ {2}(\w+):/gm)].map(m => m[1]).sort().join(); ok('robot and server share the same settings', shared === settings, shared);
+ok('nothing pretends: no preview, no fake people or timers', !/Preview|K7M4|Bliksem|sam@example|Maaren/i.test(app + read(`${SITE}web/index.html`, 'utf8')));
+process.exit(bad ? 1 : 0);

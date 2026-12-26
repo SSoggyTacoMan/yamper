@@ -47,13 +47,13 @@ async function pair(env: Env, person: Person, value: unknown): Promise<Response>
   return json({ id });
 }
 
-async function api(env: Env, request: Request, url: URL): Promise<Response> {
+async function api(env: Env, ctx: ExecutionContext, request: Request, url: URL): Promise<Response> {
   const path = url.pathname.slice(5);
   if (path === "device") return device(env, request);
   if ((request.method !== "GET" || path === "live") && !fromHere(request)) throw new Refused("Not from here.", 403);
 
   if (path === "login" && request.method === "POST") {
-    return json({ ok: true, ...(await sendCode(env, request, (await body(request)).email)) });
+    return json({ ok: true, ...(await sendCode(env, ctx, request, (await body(request)).email)) });
   }
   if (path === "login/check" && request.method === "POST") {
     const { email, code } = await body(request);
@@ -91,10 +91,10 @@ async function api(env: Env, request: Request, url: URL): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     try {
-      return await api(env, request, url);
+      return await api(env, ctx, request, url);
     } catch (error) {
       if (error instanceof Refused) return json({ error: error.message }, error.status);
       // An error from an object arrives as a copy: only its name and message are left.

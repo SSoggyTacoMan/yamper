@@ -136,6 +136,13 @@ def test_network_does_not_open_hotspot_when_wifi_works_but_internet_does_not():
     assert not wifi.hotspot
 
 
+def test_network_looks_less_often_while_the_website_is_connected():
+    net = Network(FakeWifi(online=True), VirtualClock())
+    assert net.step() == config.WIFI_RETRY_INTERVAL
+    net.linked = lambda: True
+    assert net.step() == 60
+
+
 def test_network_opens_hotspot_on_request_and_handles_hotspot_failure():
     clock = VirtualClock()
     wifi = FakeWifi(online=True, name="Home")

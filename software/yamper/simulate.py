@@ -48,6 +48,7 @@ class MockAI:
         clock: Clock | None = None,
     ):
         self.account = Account()
+        self.refused = False
         self.brain: Any = lambda: "free"
         self.limit: Any = lambda: 5.0
         self.seconds = 0.0  # how long a spoken line takes; 0 is one short sound

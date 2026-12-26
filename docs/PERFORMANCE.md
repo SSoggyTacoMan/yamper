@@ -54,6 +54,19 @@ And on a laptop, which uses your API quota:
 cd software && python -m yamper --simulate --real-ai | tee /tmp/yamper.log
 ```
 
+## What goes over the internet to the website
+
+Counted with `python tools/measure_traffic.py` in `software`: the real robot software on a clock that jumps ahead, for one whole day. The last column adds what TLS, TCP and IP need for every message, which is an estimate.
+
+| One day | Sent by Yamper | Sent to Yamper | Messages | With TLS and TCP |
+|---|---|---|---|---|
+| Idle | 990 | 928 | 12 kB | 231 kB |
+| In use | 1184 | 1122 | 33 kB | 296 kB |
+
+"In use" is 40 questions, the website open three times for half an hour together, and sliders that move for half a minute. Most messages are heartbeats of one letter, every 90 seconds. Cloudflare answers those without waking the server, and does not charge for them.
+
+This has nothing to do with the sound and text that go to the AI services when you talk. That is much more: about 30 kB for every second that you speak, and the same for the answer.
+
 ## What makes it fast
 
 - The first sentence is spoken while the model is still writing the rest.

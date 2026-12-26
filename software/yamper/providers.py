@@ -52,6 +52,7 @@ class AI(Protocol):
     def unblock(self) -> None: ...
 
     account: Account
+    refused: bool  # the login of the chosen model does not work any more
     brain: Callable[[], str]
     limit: Callable[[], float]
 
@@ -72,6 +73,7 @@ class CloudAI:
         account: Account | None = None,
     ):
         self.account = account or Account()
+        self.refused = False
         self.brain: Callable[[], str] = lambda: config.BRAIN
         self.limit: Callable[[], float] = lambda: config.MONTHLY_LIMIT
         self._monotonic = monotonic
@@ -119,6 +121,7 @@ class CloudAI:
 
     def unblock(self) -> None:
         """Forget earlier failures, for example after the internet came back."""
+        self.refused = False
         self._blocked.clear()
 
     def _available(self, service: str) -> list[str]:
@@ -143,6 +146,8 @@ class CloudAI:
         error.service = f"{service}/{provider}"
         print(f"service problem: {error}")
         self._block(service, provider, error)
+        if (service, provider, error.kind) == ("llm", config.LLM_PROVIDER, errors.AUTH):
+            self.refused = True
         if self._on_error:
             self._on_error(error)
         return error

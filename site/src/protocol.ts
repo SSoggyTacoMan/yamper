@@ -88,7 +88,7 @@ export const ACTIONS: Record<string, Record<string, Check>> = {
   say: { x: sealed },
   forget: { x: sealed },
   voice: { v: text(40) },
-  untimer: { id: number(0, 1e9) },
+  untimer: { timer: number(0, 1e9) },
   login: { back: text(300) },
   key: { code: text(500), state: text(100) },
   ...Object.fromEntries(["hello", "hush", "find", "pet", "sleep", "wake", "undo", "wipe"].map((name) => [name, nothing])),

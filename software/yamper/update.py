@@ -213,7 +213,6 @@ class UpdateManager:
                 self._message = "Yamper is already up to date."
                 return True, self._message
             if undone_update() and undone_update() == self._commit(target):
-                self._failed = True
                 self._message = "The newest version did not work here, so I wait for the next one."
                 return True, self._message
             code, _, _ = self._git("merge", "--ff-only", target)

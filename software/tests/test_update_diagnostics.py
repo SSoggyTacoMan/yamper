@@ -161,6 +161,11 @@ def test_update_that_keeps_crashing_is_undone(repos, capsys):
     assert git(repos.robot, "rev-parse", "HEAD") == old
     assert updater.summary()["undone"]
     assert update.guard_start(updater) is False  # only once
+    assert updater.state == "ok" and updater.install()[0] is True
+    assert git(repos.robot, "rev-parse", "HEAD") == old  # not the same mistake every night
+    advance(repos, "Repaired release")
+    assert updater.install()[0] is True
+    assert git(repos.robot, "rev-parse", "HEAD") != old
 
 
 def test_update_that_stays_up_is_kept(repos):

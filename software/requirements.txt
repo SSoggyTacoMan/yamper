@@ -9,3 +9,6 @@ pydub>=0.25,<1.0
 SpeechRecognition>=3.10,<4.0
 gTTS>=2.5,<3.0
 sentry-sdk>=3.1,<4
+# The connection with the website, and sealing what its server must not read.
+websockets>=15.0,<18.0
+cryptography>=44.0,<52.0

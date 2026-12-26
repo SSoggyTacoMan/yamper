@@ -308,7 +308,7 @@ def test_stop_a_timer_and_undo(world):
     robot, link, site = world
     timer = robot.timers.add_countdown(600, label="Pasta")
     assert site.said("s") == []
-    do(robot, link, site, "untimer", id=timer.id)
+    do(robot, link, site, "untimer", timer=timer.id)
     assert robot.timers.pending == []
     do(robot, link, site, "undo")
     assert [t.label for t in robot.timers.pending] == ["Pasta"]
@@ -378,9 +378,11 @@ def test_code_expires_and_yamper_hangs_up(world):
 
 def test_a_paired_yamper_never_shows_a_code_by_itself(world):
     _, link, site = world
-    site.tell(t="code", code="K7M4", seconds=600)
-    link.visit()
-    assert link.code == "" and not link.paired
+    # Once can be a hiccup of the website. It is not a reason to leave home.
+    for number in range(1, module.STRANGE + 1):
+        site.tell(t="code", code="K7M4", seconds=600)
+        link.visit()
+        assert link.code == "" and link.paired is (number < module.STRANGE)
 
 
 def test_giving_away_wipes_everything(world, tmp_path):
@@ -392,6 +394,8 @@ def test_giving_away_wipes_everything(world, tmp_path):
     old = dict(link._identity)
     answer = do(robot, link, site, "wipe")
     assert answer == {"n": 9}
+    robot.net.step()
+    assert robot.net.online  # the website has to hear it first
     site.tell(t="gone")
     link.visit()
     robot.net.step()

@@ -174,7 +174,9 @@ def command(robot: Robot, line: str) -> None:
         if robot.updater:
             robot.updater.install_and_restart(lambda: robot.submit(robot.restart))
     elif name == ":state":
-        print("STATE " + json.dumps(state(robot)), flush=True)
+        # In one piece and on a line of its own, because other threads print too.
+        sys.stdout.write("\nSTATE " + json.dumps(state(robot)) + "\n")
+        sys.stdout.flush()
     elif name == ":quit":
         robot.stop()
     elif name:

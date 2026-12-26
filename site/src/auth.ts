@@ -32,19 +32,33 @@ async function mayEnter(env: Env, email: string): Promise<boolean> {
   return !!(await env.DB.prepare("SELECT 1 FROM people WHERE email = ?").bind(email).first());
 }
 
-/** The answer is the same for everyone, so it does not tell who has an account. */
-export async function sendCode(env: Env, request: Request, address: unknown): Promise<{ code?: string }> {
+/** The answer is the same for everyone, and just as fast, so it does not tell who has an account. */
+export async function sendCode(env: Env, ctx: ExecutionContext, request: Request, address: unknown): Promise<{ code?: string }> {
   const email = cleanEmail(address);
   const from = request.headers.get("CF-Connecting-IP") ?? "local";
   await limit(env.DB, `mail-ip:${from}`, 20, 3600, "Too many codes. Wait an hour and try again.");
   await limit(env.DB, `mail:${email}`, 5, 3600, "Too many codes. Wait an hour and try again.");
-  if (!(await mayEnter(env, email))) return {};
+  if (isLocal(env, request)) return { code: await makeCode(env, email) };
+  ctx.waitUntil(
+    mail(env, email).catch((error: unknown) => {
+      console.error({ message: "mail failed", error: error instanceof Error ? error.name : "?" });
+    }),
+  );
+  return {};
+}
 
+async function makeCode(env: Env, email: string): Promise<string | undefined> {
+  if (!(await mayEnter(env, email))) return undefined;
   const code = randomText("0123456789", 6);
   await env.DB.prepare("INSERT OR REPLACE INTO codes (email, hash, expires, tries) VALUES (?, ?, ?, 0)")
     .bind(email, await fingerprint(`${email} ${code}`), now() + CODE_MINUTES * 60_000)
     .run();
-  if (isLocal(env, request)) return { code };
+  return code;
+}
+
+async function mail(env: Env, email: string): Promise<void> {
+  const code = await makeCode(env, email);
+  if (!code) return;
   const words = `Your code for Yamper is ${code}. It works once, for ${CODE_MINUTES} minutes.`;
   await env.EMAIL.send({
     to: email,
@@ -53,7 +67,6 @@ export async function sendCode(env: Env, request: Request, address: unknown): Pr
     text: `${words}\n\nDidn't ask for it? Then you can ignore this mail.`,
     html: `<p style="font:16px sans-serif">Your code for Yamper is</p><p style="font:700 34px sans-serif;letter-spacing:4px">${code}</p><p style="font:16px sans-serif">It works once, for ${CODE_MINUTES} minutes. Didn't ask for it? Then you can ignore this mail.</p>`,
   });
-  return {};
 }
 
 export async function useCode(env: Env, address: unknown, value: unknown): Promise<string> {

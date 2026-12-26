@@ -33,7 +33,7 @@ Never use a screw longer than 8 mm: the next size comes out of the face.
 
 ## Printed parts
 
-About 95 g of PETG in total. Which file is which: [PRINTING.md](../hardware/docs/PRINTING.md).
+About 115 g of PETG in total. Which file is which: [PRINTING.md](../hardware/docs/PRINTING.md).
 
 | Part | Holds |
 |---|---|

@@ -46,6 +46,7 @@ RETRY = (2.0, 300.0)
 APP_SECONDS = 25.0
 UNDO_SECONDS = 30.0
 MAX_MESSAGE = 64 * 1024
+STRANGE = 5  # so often may the website not know this Yamper, before it believes that
 PING, PONG = "p", "o"
 
 # The settings that the website may see and change. The rest belongs to the .env file.
@@ -71,7 +72,7 @@ def open_socket(url: str, headers: dict[str, str]) -> Socket:
         user_agent_header="yamper",
         compression=None,  # the messages are too short for it
         open_timeout=15,
-        close_timeout=3,
+        close_timeout=1,
         ping_interval=None,  # our own heartbeat also tells the website that Yamper is there
         max_size=MAX_MESSAGE,
     )
@@ -128,6 +129,8 @@ class Link:
         self._code = ""
         self._code_until = 0.0
         self._code_wanted = not self.paired  # a new Yamper shows a code as soon as it is online
+        self._hurry = False
+        self._strange = 0
         self._waiting: dict[int, Future[Any]] = {}  # questions about apps
         self._number = 0
         self._undo: tuple[float, Callable[[], Any]] | None = None
@@ -198,6 +201,9 @@ class Link:
                 self.visit()
             except Exception as exc:  # whatever it is, Yamper itself must not notice
                 print(f"website: {type(exc).__name__}")
+            if self._hurry:  # the next connection is the one of the household
+                self._hurry, failures = False, 0
+                continue
             failures = 0 if self._monotonic() - started > 60 else failures + 1
             pause = min(RETRY[0] * 2 ** min(failures, 10), RETRY[1])
             self._stopped.wait(pause * random.uniform(0.5, 1.0))
@@ -225,6 +231,8 @@ class Link:
     def _talk(self, socket: Socket) -> None:
         last_sent, asked_at = self._monotonic(), None
         while not self._stopped.is_set():
+            if not self._robot.net.online:
+                return  # without internet this line is dead, also when nobody has noticed yet
             if self._code and not self.code:
                 self._code_wanted = False
                 return  # nobody typed the code
@@ -282,7 +290,7 @@ class Link:
                 [timer.id, timer.kind, round(timer.due), int(timer.countdown)]
                 for timer in robot.timers.pending
             ],
-            "ai": robot.ai.has_chat_key(),
+            "ai": robot.ai.has_chat_key() and not robot.ai.refused,
             "used": round(robot.ai.account.used(), 2),
             "update": robot.update_state(),
         }
@@ -380,19 +388,24 @@ class Link:
             if self._identity.get("wiped"):  # it said goodbye, but the connection broke
                 self._start_over()
                 return False
-            self._set_home(False)
-            if not self._code_wanted:
+            if self.paired:
+                self._strange += 1
+                print("website: it does not know this Yamper")
+                self._set_home(self._strange < STRANGE)
+            if not self._code_wanted or self.paired:
                 return False
             self._code = str(message.get("code", ""))[:4]
             self._code_until = self._monotonic() + float(message.get("seconds", 600))
         elif kind == "paired":
             self._code_wanted, self._code = False, ""
             self._set_home(True)
+            self._hurry = True
             self._robot.submit(self._robot.welcome)
-            return False  # the next connection is the one of the household
+            return False
         elif kind == "watch":
             self._watch(bool(message.get("on")))
         elif kind == "apps":
+            self._strange = 0
             self._robot.apps.connect(message.get("on") or ())
         elif kind == "set":
             self._set(message)
@@ -511,7 +524,7 @@ class Link:
 
     def _do_untimer(self, number: Any, message: dict[str, Any]) -> None:
         timers = self._robot.timers
-        timer = next((t for t in timers.pending if t.id == int(message["id"])), None)
+        timer = next((t for t in timers.pending if t.id == int(message["timer"])), None)
         if timer and timers.cancel_id(timer.id):
             self._remember_undo(lambda: timers.restore(timer))
         self._answer(number)

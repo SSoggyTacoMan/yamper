@@ -171,3 +171,15 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
   Maaren must print/measure on the real Pi. Do not mark hardware tasks done without real
   testing.
   *Pictures are renders; photos need a printed one.*
+
+
+## 8. Website, dial and one coherent whole (26 December 2026)
+
+- [x] **A real website** instead of the design with pretend data: everything on it is what a
+  Yamper reports, a change waits until Yamper confirms it. *Not online yet; `docs/WEBSITE.md`.*
+- [x] **Households and pairing**: login by mail, only the admin lets people in, a code that works
+  once, and a Yamper that must be given away before someone else can have it.
+- [x] **A small dial** with a spoken menu that needs no internet, in the case, wiring and guides.
+- [x] **WiFi setup without a sticker or QR code**, and text on the eyes of at least 2.5 mm.
+- [x] **OpenRouter login and a monthly limit**, and apps that can only read or add.
+- [~] **Tried with real accounts and on a real Pi.** *Only with stand-ins and simulated Yampers.*

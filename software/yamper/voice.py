@@ -144,7 +144,7 @@ class Voice:
         ``quick`` is for the dial: use the cache, or else the voice on the robot itself. It
         does not wait for the internet, so it also works without it.
         """
-        if self._gain() == 0.0:
+        if self._gain() == 0.0 or (cancel and cancel.is_set()):
             return True
         try:
             clip = None
