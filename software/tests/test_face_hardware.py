@@ -149,7 +149,7 @@ def test_eyes_background_thread_runs_and_stops():
     eyes.set_state("idle")
     eyes.start()
     deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline and not left.images:
+    while time.monotonic() < deadline and not right.images:  # drawn after the left one
         time.sleep(0.02)
     assert left.images and right.images
     assert eyes.fps > 0
