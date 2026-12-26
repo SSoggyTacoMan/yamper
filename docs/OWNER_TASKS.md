@@ -32,7 +32,7 @@ Only you can do these: they need the printer, the real parts or your keys. Nothi
 
 ## 4. Build it in
 
-- [ ] Follow [ASSEMBLY.md](../hardware/docs/ASSEMBLY.md). Take photos for `hardware/photos/`.
+- [ ] Follow [ASSEMBLY.md](../hardware/docs/ASSEMBLY.md). Take photos and put them in a new folder `photos` inside `hardware`.
 - [ ] The drawer slides in without force, and no wire is squeezed.
 - [ ] A USB-C cable clicks in completely, and the charge lights are visible.
 - [ ] The power button on the back clicks, and turns Yamper on (press briefly, then hold).

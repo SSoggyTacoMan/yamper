@@ -255,7 +255,13 @@ def _device(tmp_path):
     return Device()
 
 
-def test_diagnostics_run_checks_on_laptop(tmp_path):
+def test_diagnostics_run_checks_on_laptop(tmp_path, monkeypatch):
+    monkeypatch.setattr(diagnostics.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        diagnostics,
+        "check_wifi_permission",
+        lambda **_: diagnostics._check("wifi setup permission", "ok", ""),
+    )
     cfg = config.load_config({"LLM_PROVIDER": "mock", "AUDIO_PROVIDER": "free"})
     report = diagnostics.run_checks(cfg=cfg, net=FakeNet(), hardware=False)
     assert report["version"] == __version__
