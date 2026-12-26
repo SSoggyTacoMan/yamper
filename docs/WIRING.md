@@ -1,66 +1,85 @@
-# Wiring plan
+# Wiring
 
-These GPIO numbers match the defaults in `software/yamper/config.py` and `hardware/wiring-diagram-yamper.drawio.png`. The diagram does not show the button LED.
+![Wiring diagram](../hardware/wiring/diagram.svg)
 
-## OLED eyes
+The diagram, this page and the software use the same list: [`wires.py`](../hardware/wiring/wires.py). A test fails when they differ.
 
-Both OLED displays use I2C.
+**Work with the power off**: unplug USB-C and hold the PiSugar power button until its lights go out.
 
-| OLED pin | Raspberry Pi pin |
-|---|---|
-| VCC | 3.3V |
-| GND | GND |
-| SCL | GPIO 3 / SCL |
-| SDA | GPIO 2 / SDA |
+## Split wires
 
-Important: many cheap OLEDs use the same I2C address. Yamper needs `0x3C` (left) and `0x3D` (right), so move the address resistor on the back of the right screen.
+The header has too few pins for every part, so the wires on pins 1, 3, 5, 12 and 35 go to two parts. Make five Y-shaped wires: cut two jumper wires in half, solder one end to the two others, and cover the joint with heat-shrink tube.
 
-## INMP441 microphone
+## Wires
 
-| INMP441 pin | Raspberry Pi pin |
-|---|---|
-| VDD | 3.3V |
-| GND | GND |
-| SCK | GPIO 18 / pin 12 (I2S BCLK) |
-| WS | GPIO 19 / pin 35 (I2S LRCLK) |
-| SD | GPIO 20 / pin 38 (I2S data input) |
-| L/R | GND |
+### Left eye
 
-## MAX98357A amplifier
+| Pin on the OLED | Pi pin | Name |
+|---|---|---|
+| VCC | 1 | 3.3 V |
+| GND | 6 | GND |
+| SCL | 5 | GPIO 3 |
+| SDA | 3 | GPIO 2 |
 
-| MAX98357A pin | Raspberry Pi pin |
-|---|---|
-| VIN / VCC | 5V or 3.3V, depending on module |
-| GND | GND |
-| BCLK | GPIO 18 / pin 12 (I2S BCLK) |
-| LRC | GPIO 19 / pin 35 (I2S LRCLK) |
-| DIN | GPIO 21 / pin 40 (I2S data output) |
-| SD | leave unconnected |
-| Speaker + / - | speaker red / black |
+### Right eye
 
-## Button
+| Pin on the OLED | Pi pin | Name |
+|---|---|---|
+| VCC | 1 | 3.3 V |
+| GND | 14 | GND |
+| SCL | 5 | GPIO 3 |
+| SDA | 3 | GPIO 2 |
 
-The button has 2 parts:
+Left and right are what you see when you look Yamper in the eyes.
 
-1. the switch contacts
-2. the LED ring
+- `0x3C` is the left eye. OLEDs come with this address.
+- `0x3D` is the right eye. Move the small address resistor on the back of this one before you build it in. Mark it with a pen.
 
-| Button part | Raspberry Pi pin |
-|---|---|
-| Switch leg 1 | GPIO 17 / pin 11 |
-| Switch leg 2 | GND / pin 9 |
-| LED + | GPIO 27 / pin 13 |
-| LED - | GND |
+Some OLEDs have GND and VCC the other way around. Follow the text on the board, not the position.
 
-The code enables the internal pull-up on GPIO 17, so the switch needs no resistor.
+### Microphone
 
-The LED ring depends on the exact voltage version. If it is the 3 to 6 V version with a built-in resistor, GPIO 27 can drive it. A GPIO pin can supply about 16 mA at most, so use a transistor if the ring needs more. If it is the 12 to 24 V version, do not connect it directly.
+| Pin on the INMP441 | Pi pin | Name |
+|---|---|---|
+| VDD | 17 | 3.3 V |
+| GND | 25 | GND |
+| SCK | 12 | GPIO 18, I2S clock |
+| WS | 35 | GPIO 19, I2S left/right |
+| SD | 38 | GPIO 20, I2S in |
 
-## First power-on safety
+Join L/R to GND on the board itself with a drop of solder wire. Yamper listens to the left channel; without this the microphone is silent.
 
-Before plugging everything in:
+### Amplifier
 
-- check 5V and 3.3V lines
-- check GND is common
-- do not short speaker wires
-- do not power the LED ring if you are unsure about its voltage
+| Pin on the MAX98357A | Pi pin | Name |
+|---|---|---|
+| VIN | 2 | 5 V |
+| GND | 39 | GND |
+| BCLK | 12 | GPIO 18, I2S clock |
+| LRC | 35 | GPIO 19, I2S left/right |
+| DIN | 40 | GPIO 21, I2S out |
+
+Leave SD and GAIN unconnected. Cut the plug off the speaker wire, strip 5 mm, and put red in `+` and black in `-`. Never connect a speaker wire to GND.
+
+### Button
+
+| Contact on the button | Pi pin | Name |
+|---|---|---|
+| C | 9 | GND |
+| NO | 11 | GPIO 17 |
+| LED + | 13 | GPIO 27 |
+| LED - | 20 | GND |
+
+NC stays empty. C and NO may be swapped. The Pi has its own pull-up resistor for the button.
+
+A GPIO pin can give about 16 mA. A 3 to 6 V ring has a resistor inside and takes less at 3.3 V; measure it when you are not sure. Never connect a 12 or 24 V ring.
+
+## Power
+
+USB-C charges the PiSugar, and the PiSugar powers the Pi through the spring pins underneath. The Pi's own USB ports are closed off on purpose: use one supply only.
+
+## Before the first power-on
+
+1. Check with a multimeter that 5 V (pin 2), 3.3 V (pin 1) and GND (pin 6) are not connected to each other.
+2. Check that the only wire on pin 2 goes to the amplifier. 5 V on another part breaks it, and maybe the Pi.
+3. Lay everything on the table, connect it, and run `python3 tools/self_test.py` before you build it in.

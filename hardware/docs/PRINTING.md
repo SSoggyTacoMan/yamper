@@ -1,22 +1,60 @@
 # Printing
 
-## Front shell
+Made for a Bambu Lab A1 mini (180 x 180 mm) or bigger. No supports. All files are already turned the right way.
 
-- Front face flat on the bed
-- Inside facing upward
-- Layer height: 0.20 mm
-- Wall loops: 3
-- Infill: 15%
-- Supports: off first
+## 1. Print the fit test first
 
-## Back cover
+| File | Time | What it tells you |
+|---|---|---|
+| `yamper_v12_fit_test_face.stl` | 1 h 50 | It is the first 10 mm of the body, with every pocket in it |
 
-- Outside face flat on the bed
-- Standoffs facing upward
-- Layer height: 0.20 mm
-- Wall loops: 3
-- Infill: 15%
+Put the real parts in and fill in this list. Nothing has been printed yet, so please do not skip this.
 
-## Small parts
+| Check | Good when |
+|---|---|
+| OLED in its pocket | It drops in and moves less than 0.5 mm |
+| OLED window | With the eyes on, you see the whole picture and no edge of the glass |
+| OLED thickness, glass and board together | 2.6 to 3.2 mm |
+| Speaker in its pocket | It drops in; thickness 6.2 to 6.5 mm |
+| Microphone in its ring | It drops in; the sound hole is above the slot |
+| M3 x 8 screw in a post | It bites, and the face stays flat |
 
-Print the retainers flat.
+When something does not fit, change the number at the top of [`parts.py`](../cad/source/parts.py) and make the files again; see [DESIGN.md](DESIGN.md).
+
+## 2. Print the rest
+
+| File | What |
+|---|---|
+| `yamper_v12_plate_1_body.stl` | Body, 4 h 30, about 56 g |
+| `yamper_v12_plate_2_back_and_small_parts.stl` | Everything else, 2 h 50, about 34 g |
+
+The same parts as separate files:
+
+| File | Size on the printer (mm) |
+|---|---|
+| `yamper_v12_body.stl` | 94 x 90 x 50 |
+| `yamper_v12_back.stl` | 94 x 90 x 34 |
+| `yamper_v12_eye_clamp.stl` | 87 x 27 x 3.4 |
+| `yamper_v12_speaker_clamp.stl` | 53 x 21 x 3 |
+| `yamper_v12_mic_clamp.stl` | 9 x 24 x 3.6 |
+| `yamper_v12_amp_clamp.stl` | 28 x 9 x 3.4 |
+| `yamper_v12_keeper.stl` | 71 x 17 x 3.2 |
+
+The times come from Bambu Studio with the settings below. They are estimates, not measured prints.
+
+## Settings
+
+| Setting | Value |
+|---|---|
+| Material | PETG. Not PLA: the charging chip gets up to 80 °C and sits right under the Pi |
+| Layer height | 0.20 mm |
+| Walls | 3 |
+| Infill | 15 %, any pattern |
+| Supports | Off |
+| Brim | Off for the body and back; 3 mm for the small parts if they come loose |
+
+Other tips:
+
+- The face is printed on the plate, so the plate gives it its texture. Use a clean one.
+- A second colour for the small parts costs nothing, because nobody sees them.
+- The slots around the power button must be open. Press it gently a few times, and cut out what sticks.

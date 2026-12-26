@@ -1,0 +1,413 @@
+"""Yamper V12: the printed parts.
+
+Two big pieces and five small ones, all held by the same M3 x 8 screw:
+
+- body: face, walls, eyes, mouth, button. Printed on its face, without supports.
+- back: back panel with a tray for the Pi, battery and amplifier. It slides out as one
+  drawer, so everything can be reached without touching the face.
+- eye clamp, speaker clamp, mic clamp, amp clamp: press the parts against foam tape.
+- keeper: closes the front of the tray.
+"""
+
+from __future__ import annotations
+
+from math import sqrt
+
+from build123d import (
+    Axis,
+    Circle,
+    Cone,
+    FontStyle,
+    Part,
+    Plane,
+    Polygon,
+    Pos,
+    Rectangle,
+    RectangleRounded,
+    Rot,
+    SlotOverall,
+    Text,
+    chamfer,
+    extrude,
+)
+from parts import (
+    AMP_L,
+    AMP_T,
+    AMP_W,
+    AMP_X,
+    AMP_Z,
+    BOARD_L,
+    BOARD_W,
+    BUTTON_Y,
+    EYE_X,
+    EYE_Z,
+    FACE,
+    MIC_D,
+    MIC_T,
+    MIC_X,
+    MIC_Z,
+    MOUTH_Z,
+    OLED_H,
+    OLED_PINS_TO_PICTURE,
+    OLED_W,
+    SPEAKER,
+    STACK_Y,
+    STACK_Z,
+    box,
+    rod,
+)
+
+W, H, D = 94.0, 90.0, 53.0
+WALL = 2.6
+RADIUS = 14.0
+PANEL = 3.0
+RIM = D - PANEL  # where the back panel starts
+FIT = 0.3  # space around a part that has to slide in
+
+SCREW = 2.5  # hole that an M3 self-tapping screw bites into
+CLEAR = 3.4  # hole that an M3 screw falls through
+HEAD = 6.4  # room for its head
+BOSS = 7.0
+SCREW_LENGTH = 8.0
+
+WINDOW = (23.2, 12.4)  # a little bigger than the picture
+EYE_CLAMP_Y = FACE + 3.6  # OLED of at most 3.2 mm plus squeezed foam
+SPEAKER_CLAMP_Y = FACE + SPEAKER[2] + 0.5  # 6.2 to 6.5 mm plus squeezed foam
+MIC_CLAMP_Y = FACE + 2.0 + MIC_T - 0.2
+
+COLUMN_X, COLUMN_LOW, COLUMN_HIGH = W / 2 - WALL - 3.8, WALL + 3.8, H - WALL - 3.8
+EYE_SCREWS = ((0.0, EYE_Z), (39.3, EYE_Z), (-39.3, EYE_Z))
+SPEAKER_SCREWS = ((-22.5, 19.0), (22.5, 19.0))
+MIC_SCREW = (MIC_X, MIC_Z - 12.6)
+KEEPER_SCREWS = ((-32.2, 12.0), (32.2, 12.0))
+AMP_SCREW = (AMP_X + AMP_W / 2 + 5.4, AMP_Z - 0.2)
+
+FRONT = Plane.XZ  # sketch x is X, sketch y is Z, extruding goes towards -Y
+
+
+def slab(sketch, y) -> Part:
+    """Extrude a sketch drawn in X and Z from y[0] to y[1]."""
+    return Pos(0, y[1], 0) * extrude(FRONT * sketch, y[1] - y[0])
+
+
+def outline(inset: float = 0.0):
+    return Pos(0, H / 2) * RectangleRounded(W - 2 * inset, H - 2 * inset, max(RADIUS - inset, 0.5))
+
+
+def pill(x: float, z: float, width: float, height: float):
+    if height <= width + 0.05:
+        return Pos(x, z) * Circle(width / 2)
+    return Pos(x, z) * Rot(0, 0, 90) * SlotOverall(height, width)
+
+
+def mouth():
+    """A smile made of nine slots."""
+    slots = None
+    for index in range(-4, 5):
+        x = index * 3.5
+        height = 15.5 * sqrt(1 - (x / 16.5) ** 2)
+        slot = pill(x, MOUTH_Z - 1.5 + 4.0 * (x / 14) ** 2, 1.9, height)
+        slots = slot if slots is None else slots + slot
+    return slots
+
+
+def body() -> Part:
+    shell = slab(outline(), (0, RIM))
+    shell = chamfer(shell.faces().sort_by(Axis.Y)[0].edges(), 3.0)
+    part = shell - slab(outline(WALL), (FACE, RIM + 1))
+
+    # The screws of the back panel bite into four columns in the corners.
+    inside = slab(outline(WALL - 0.01), (FACE - 0.01, RIM))
+    for x in (-COLUMN_X, COLUMN_X):
+        for z in (COLUMN_LOW, COLUMN_HIGH):
+            side, end = (1 if x > 0 else -1), (1 if z > H / 2 else -1)
+            corner = rod(7.6, (FACE, RIM), x, z)
+            corner += box(
+                sorted((x, x + side * 12)), (FACE, RIM), sorted((z - end * 3.8, z + end * 12))
+            )
+            corner += box(
+                sorted((x - side * 3.8, x + side * 12)), (FACE, RIM), sorted((z, z + end * 12))
+            )
+            part += corner & inside
+            part -= rod(SCREW, (RIM - 12, RIM + 1), x, z)
+
+    for side in (-1, 1):
+        part = _eye(part, side * EYE_X)
+    for x, z in EYE_SCREWS:
+        part += rod(BOSS, (FACE - 0.01, EYE_CLAMP_Y), x, z)
+        part -= rod(SCREW, (1.4, EYE_CLAMP_Y + 1), x, z)
+
+    # Mouth and speaker.
+    w, h, _ = SPEAKER
+    rim_w, rim_h = w + 2 * FIT, h + 2 * FIT
+    pocket = Pos(0, MOUTH_Z) * (Rectangle(rim_w + 3, rim_h + 3) - Rectangle(rim_w, rim_h))
+    pocket -= Pos(0, MOUTH_Z + rim_h / 2) * Rectangle(12, 6)  # for the wire
+    part += slab(pocket, (FACE - 0.01, FACE + 4))
+    for x, z in SPEAKER_SCREWS:
+        part += rod(BOSS, (FACE - 0.01, SPEAKER_CLAMP_Y), x, z) - box(
+            (-rim_w / 2, rim_w / 2), (0, 20), (0, H)
+        )
+        part -= rod(SCREW, (FACE + 0.6, SPEAKER_CLAMP_Y + 1), x, z)
+    part -= slab(mouth(), (-1, FACE + 0.01))
+
+    part = _microphone(part)
+
+    # Button in the top, and four shallow places for rubber feet.
+    part -= Pos(0, BUTTON_Y, H - WALL - 1) * extrude(Circle(8.15), WALL + 2)
+    for x in (-29, 29):
+        for y in (12, RIM - 9):
+            part -= Pos(x, y, -0.01) * extrude(Circle(4.3), 0.7)
+    return part
+
+
+def _eye(part: Part, x: float) -> Part:
+    top = EYE_Z + OLED_PINS_TO_PICTURE
+    middle = top - OLED_H / 2
+    w, h = OLED_W + 2 * FIT, OLED_H + 2 * FIT
+    frame = Pos(x, middle) * (Rectangle(w + 3, h + 3) - Rectangle(w, h))
+    frame -= Pos(x, top) * Rectangle(16, 8)  # pins
+    frame -= Pos(x, top - OLED_H) * Rectangle(18, 8)  # the ribbon that folds around the board
+    part += slab(frame, (FACE - 0.01, FACE + 2.4))
+    # Solder joints of the pins stick out on the glass side.
+    part -= box((x - 6.5, x + 6.5), (FACE - 0.8, FACE + 0.01), (top - 3.6, top + 0.3))
+    # The window follows the picture. It opens up to the outside like an eye socket.
+    window = slab(Pos(x, EYE_Z) * RectangleRounded(*WINDOW, 2.0), (-1, FACE + 0.01))
+    socket = extrude(FRONT * Pos(x, EYE_Z) * RectangleRounded(*WINDOW, 2.0), 2.4, taper=-45)
+    return part - window - Pos(0, 2.4, 0) * socket
+
+
+def _microphone(part: Part) -> Part:
+    seat = FACE + 1.5  # plus 1 mm of foam, squeezed to half
+    ring = Pos(MIC_X, MIC_Z) * (Circle(MIC_D / 2 + FIT + 1.5) - Circle(MIC_D / 2 + FIT))
+    ring -= Pos(MIC_X, MIC_Z - 8) * Rectangle(6, 8)
+    part += slab(ring, (FACE - 0.01, FACE + 3.2))
+    funnel = pill(MIC_X, MIC_Z, 5.0, 7.6)
+    part += slab(funnel, (FACE - 0.01, seat))
+    for z in (MIC_Z - 6.4, MIC_Z + 6.4):
+        part += box((MIC_X - 2, MIC_X + 2), (FACE - 0.01, FACE + 2), (z - 0.6, z + 0.6))
+    part -= slab(pill(MIC_X, MIC_Z, 3.0, 5.6), (FACE - 1.2, seat + 0.01))
+    for z in (-1.9, 0, 1.9):
+        part -= rod(1.3, (-1, FACE), MIC_X, MIC_Z + z)
+    x, z = MIC_SCREW
+    part += rod(BOSS, (FACE - 0.01, MIC_CLAMP_Y), x, z)
+    part -= rod(SCREW, (1.4, MIC_CLAMP_Y + 1), x, z)
+    return part
+
+
+# --- The drawer ---
+
+TRAY_IN = BOARD_L / 2 + FIT
+TRAY_OUT = TRAY_IN + 2.6
+SHELF = (WALL + 0.4, WALL + 2.8)
+TRAY_FRONT = STACK_Y - 0.1  # the keeper touches this plane, just in front of the boards
+USB_X, USB_Z = BOARD_L / 2 - 53.0, STACK_Z + 1.66
+POWER_X, POWER_Z = BOARD_L / 2 - 10.55, STACK_Z + 2.0
+
+
+def back() -> Part:
+    panel = slab(outline(), (RIM, D))
+    panel = chamfer(panel.faces().sort_by(Axis.Y)[-1].edges(), 1.6)
+    part = panel
+    for x in (-COLUMN_X, COLUMN_X):
+        for z in (COLUMN_LOW, COLUMN_HIGH):
+            part -= rod(CLEAR, (RIM - 1, D + 1), x, z)
+            # A cone instead of a step: the head sinks in and it prints without support.
+            cone = Rot(-90, 0, 0) * Cone(CLEAR / 2, HEAD / 2, 1.5)
+            part -= Pos(x, D - 0.75 + 0.01, z) * cone
+
+    # Edges that guide the panel into the body.
+    inner_w, inner_h = W / 2 - WALL - FIT, H - WALL - FIT
+    part += box((-25, 25), (RIM - 3, RIM + 0.01), (inner_h - 1.6, inner_h))
+    for side in (-1, 1):
+        part += box(
+            sorted((side * inner_w, side * (inner_w - 1.6))), (RIM - 3, RIM + 0.01), (32, 68)
+        )
+
+    part = _tray(part)
+    part = _power_side(part)
+    part = _amplifier(part)
+
+    # Warm air leaves at the top and cool air enters next to the battery.
+    for x in range(-2, 39, 5):
+        height = 26 if x < 34 else 20
+        part -= slab(pill(x, 60, 2.2, height), (RIM - 5, D + 1))
+    name = Plane((AMP_X, D - 0.4, AMP_Z), x_dir=(-1, 0, 0), z_dir=(0, 1, 0)) * Text(
+        "yamper", font_size=9, font_style=FontStyle.BOLD
+    )
+    part -= extrude(name, 1)
+    for x in range(-12, 13, 6):
+        part -= slab(Pos(x, 10) * SlotOverall(4.6, 2.2), (RIM - 1, D + 1))
+    return part
+
+
+def _tray(part: Part) -> Part:
+    length = (TRAY_FRONT, RIM + 0.01)
+    part += box((-TRAY_OUT, TRAY_OUT), length, SHELF)
+    under, over = STACK_Z + 3.0, STACK_Z + 4.0  # the PiSugar circuit board
+    for side in (-1, 1):
+
+        def span(a: float, b: float, side: int = side):
+            return sorted((side * a, side * b))
+
+        part += box(span(TRAY_IN, TRAY_OUT), length, (SHELF[0], STACK_Z + 5.2))
+        # A narrow lip above the board; between the boards there is only 1.5 mm.
+        part += box(span(31.9, TRAY_OUT), (STACK_Y + 8, STACK_Y + 22), (over + 0.2, STACK_Z + 5.2))
+        # Ledges below it, with sloping undersides and a gap for the battery wires.
+        for low, high in ((0.4, 9.0), (19.0, 30.7)):
+            ledge = Polygon(
+                (side * TRAY_OUT, STACK_Y + low),
+                (side * 30.2, STACK_Y + low),
+                (side * 30.2, STACK_Y + high - 2.6),
+                (side * TRAY_IN, STACK_Y + high),
+                (side * TRAY_OUT, STACK_Y + high),
+                align=None,
+            )
+            part += Pos(0, 0, under - 2.2) * extrude(ledge, 2.1, dir=(0, 0, 1))
+    for x, z in KEEPER_SCREWS:
+        side = 1 if x > 0 else -1
+        boss = box(
+            sorted((x - side * 2.9, side * TRAY_OUT)),
+            (TRAY_FRONT, TRAY_FRONT + 9),
+            (z - 3.5, z + 3.5),
+        )
+        end = TRAY_FRONT + 8.99  # below it a slope, so the printer needs no support
+        slope = Polygon(
+            (side * TRAY_OUT, end), (x - side * 2.9, end), (side * TRAY_OUT, end + 6), align=None
+        )
+        part += boss + extrude(Pos(0, 0, z - 3.5) * slope, 7, dir=(0, 0, 1))
+        part -= rod(SCREW, (TRAY_FRONT - 1, TRAY_FRONT + 8), x, z)
+    # The board rests against two ribs, and a hook between both boards keeps it down.
+    for x in (-28.5, 28.5):
+        part += box((x - 1.5, x + 1.5), (RIM - 0.5, RIM + 0.01), (under - 0.4, over))
+    part += box((-2.5, 3.5), (RIM - 2.4, RIM + 0.01), (over + 0.15, STACK_Z + 5.3))
+    # Cable tie around the wire bundle.
+    for z in (15, 20):
+        part -= box((TRAY_OUT - 4, TRAY_OUT + 1), (STACK_Y + 11, STACK_Y + 14.5), (z - 1, z + 1))
+    return part
+
+
+def _power_side(part: Part) -> Part:
+    # Charging port: the whole plug fits in, so it always clicks home.
+    port = Pos(USB_X, USB_Z) * RectangleRounded(13.0, 7.2, 3.0)
+    part -= slab(port, (RIM - 0.6, D + 1))
+    part -= Pos(0, D - 1.0, 0) * extrude(FRONT * port, -1.01, taper=-45)
+    # The unused USB ports of the Pi stick out a little.
+    part -= box((-26, -4.8), (RIM - 1, RIM + 1.2), (STACK_Z + 6.7, STACK_Z + 9.9))
+
+    # Power button: a springy tongue cut out of the panel, with a nub that reaches the switch.
+    free, root, half = POWER_X - 2.9, TRAY_IN - 1.0, 4.2
+    tongue = box((free, root), (RIM - 1, RIM + 1.8), (POWER_Z - half, POWER_Z + half))
+    part -= tongue
+    gap = 0.6
+    for low, high in ((-half - gap, -half), (half, half + gap)):
+        part -= box((free - gap, root), (RIM - 1, D + 1), (POWER_Z + low, POWER_Z + high))
+    part -= box((free - gap, free), (RIM - 1, D + 1), (POWER_Z - half - gap, POWER_Z + half + gap))
+    part += rod(3.6, (STACK_Y + BOARD_W + 0.35, RIM + 1.9), POWER_X, POWER_Z)
+    symbol = Circle(2.3) - Circle(1.6) - Pos(0, 2) * Rectangle(2.0, 2.4)
+    symbol += Pos(0, 1.7) * Rectangle(0.7, 2.6)
+    part -= slab(Pos(POWER_X, POWER_Z) * symbol, (D - 0.4, D + 1))
+    # The four charge lights.
+    for b in (15.4, 17.3, 19.3, 21.5):
+        part -= rod(1.4, (RIM - 1, D + 1), BOARD_L / 2 - b, STACK_Z + 2.7)
+    return part
+
+
+def _amplifier(part: Part) -> Part:
+    w, length = AMP_W + 2 * FIT, AMP_L + 2 * FIT
+    walls = Pos(AMP_X, AMP_Z) * (Rectangle(w + 3, length + 3) - Rectangle(w, length))
+    walls -= Pos(AMP_X, AMP_Z + length / 2) * Rectangle(30, 9)
+    walls -= Pos(AMP_X, AMP_Z - length / 2) * Rectangle(13, 6)
+    part += slab(walls, (RIM - 2.5 - AMP_T, RIM + 0.01))
+    for side in (-1, 1):
+        x = AMP_X + side * (w / 2 - 0.6)
+        part += box((x - 0.7, x + 0.7), (RIM - 2.5, RIM + 0.01), (AMP_Z - 9, AMP_Z + 5))
+    x, z = AMP_SCREW
+    boss_top = RIM - 2.5 - AMP_T + 0.2
+    part += rod(BOSS, (boss_top, RIM + 0.01), x, z) - box(
+        (AMP_X - w / 2, AMP_X + w / 2), (0, D), (0, H)
+    )
+    part -= rod(SCREW, (boss_top - 1, D - 1.4), x, z)
+    return part
+
+
+# --- Small parts ---
+
+
+def eye_clamp() -> Part:
+    y = (EYE_CLAMP_Y, EYE_CLAMP_Y + 2.4)
+    top = EYE_Z + OLED_PINS_TO_PICTURE
+    middle = top - OLED_H / 2
+    sketch = Pos(0, middle) * RectangleRounded(2 * (EYE_X + OLED_W / 2), OLED_H - 0.6, 3)
+    for x, z in EYE_SCREWS:
+        sketch += Pos(x, z) * Circle(4.3)
+    for side in (-1, 1):
+        x = side * EYE_X
+        sketch += Pos(side * 36, EYE_Z) * Rectangle(8, 8.6)
+        sketch -= Pos(x, middle - 0.5) * RectangleRounded(20.5, 20, 2)
+        sketch -= Pos(x, top) * Rectangle(14, 14)
+    part = slab(sketch, y)
+    # Thicker around the screws: otherwise an 8 mm screw would reach the face.
+    for x, z in EYE_SCREWS:
+        part += rod(8.6, (y[0], y[0] + 3.4), x, z)
+        part -= rod(CLEAR, (0, 20), x, z)
+    return part
+
+
+def speaker_clamp() -> Part:
+    sketch = Pos(0, 19) * RectangleRounded(53, 9, 4.4)
+    sketch += Pos(0, 25) * RectangleRounded(22, 21, 3)
+    part = slab(sketch, (SPEAKER_CLAMP_Y, SPEAKER_CLAMP_Y + 3))
+    for x, z in SPEAKER_SCREWS:
+        part -= rod(CLEAR, (0, 20), x, z)
+    return part
+
+
+def mic_clamp() -> Part:
+    x, z = MIC_SCREW
+    y = MIC_CLAMP_Y
+    sketch = Pos(x, z) * Circle(4.3)
+    sketch += Pos(x, (z + MIC_Z + 6.6) / 2) * Rectangle(4.2, MIC_Z + 6.6 - z)
+    part = slab(sketch, (y, y + 3.6))
+    part -= box((x - 5, x + 5), (y - 1, y + 1.4), (MIC_Z - 4.6, MIC_Z + 4.6))  # over the chip
+    return part - rod(CLEAR, (0, 20), x, z)
+
+
+def amp_clamp() -> Part:
+    x, z = AMP_SCREW
+    y = RIM - 2.5 - AMP_T
+    left = AMP_X - AMP_W / 2
+    sketch = Pos(x, z) * Circle(4.3)
+    sketch += Pos((x + left) / 2, z) * Rectangle(x - left, 5)
+    part = slab(sketch, (y - 3.4, y))
+    part -= box((left + 1.6, AMP_X + AMP_W / 2 - 1.6), (y - 1.5, y + 1), (z - 5, z + 5))
+    return part - rod(CLEAR, (0, D), x, z)
+
+
+def keeper() -> Part:
+    y = (TRAY_FRONT - 3.2, TRAY_FRONT)
+    low, high = 8.4, STACK_Z + 6.8
+    sketch = Pos(0, (low + high) / 2) * RectangleRounded(2 * TRAY_OUT, high - low, 3)
+    sketch -= Pos(0, 13.2) * RectangleRounded(50, 5, 2)
+    part = slab(sketch, y)
+    for x, z in KEEPER_SCREWS:
+        part -= rod(CLEAR, (0, 40), x, z)
+    return part
+
+
+def fit_test() -> Part:
+    """The first 10 mm of the body: the whole face in a quarter of the time."""
+    return body() & box((-W, W), (-1, 10), (-1, H + 1))
+
+
+# Name, function, and how to turn it so that the flat side is on the printer.
+FACE_DOWN = Rot(90, 0, 0)  # -Y becomes down
+BACK_DOWN = Rot(-90, 0, 0)  # +Y becomes down
+PARTS = {
+    "body": (body, FACE_DOWN),
+    "back": (back, BACK_DOWN),
+    "eye_clamp": (eye_clamp, FACE_DOWN),
+    "speaker_clamp": (speaker_clamp, FACE_DOWN),
+    "mic_clamp": (mic_clamp, BACK_DOWN),
+    "amp_clamp": (amp_clamp, FACE_DOWN),
+    "keeper": (keeper, FACE_DOWN),
+}

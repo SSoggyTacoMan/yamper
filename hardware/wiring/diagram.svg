@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" font-family="system-ui, sans-serif" font-size="15">
+<rect width="1200" height="760" fill="#fff"/>
+<text x="600" y="36" text-anchor="middle" font-size="24" font-weight="700">Yamper wiring</text>
+<text x="600" y="62" text-anchor="middle" fill="#4b5563">Pi header seen from above, SD card at the top. A ring means: this wire splits in two.</text>
+<rect x="520" y="76" width="160" height="610" rx="10" fill="#14532d"/>
+<circle cx="560" cy="96" r="11" fill="#fde68a"/>
+<circle cx="560" cy="96" r="14" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="560" y="100" text-anchor="middle" font-size="11" fill="#111">1</text>
+<circle cx="640" cy="96" r="11" fill="#fde68a"/>
+<text x="640" y="100" text-anchor="middle" font-size="11" fill="#111">2</text>
+<circle cx="560" cy="126" r="11" fill="#fde68a"/>
+<circle cx="560" cy="126" r="14" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="560" y="130" text-anchor="middle" font-size="11" fill="#111">3</text>
+<circle cx="640" cy="126" r="11" fill="#4b7a5c"/>
+<text x="640" y="130" text-anchor="middle" font-size="11" fill="#cfe3d6">4</text>
+<circle cx="560" cy="156" r="11" fill="#fde68a"/>
+<circle cx="560" cy="156" r="14" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="560" y="160" text-anchor="middle" font-size="11" fill="#111">5</text>
+<circle cx="640" cy="156" r="11" fill="#fde68a"/>
+<text x="640" y="160" text-anchor="middle" font-size="11" fill="#111">6</text>
+<circle cx="560" cy="186" r="11" fill="#4b7a5c"/>
+<text x="560" y="190" text-anchor="middle" font-size="11" fill="#cfe3d6">7</text>
+<circle cx="640" cy="186" r="11" fill="#4b7a5c"/>
+<text x="640" y="190" text-anchor="middle" font-size="11" fill="#cfe3d6">8</text>
+<circle cx="560" cy="216" r="11" fill="#fde68a"/>
+<text x="560" y="220" text-anchor="middle" font-size="11" fill="#111">9</text>
+<circle cx="640" cy="216" r="11" fill="#4b7a5c"/>
+<text x="640" y="220" text-anchor="middle" font-size="11" fill="#cfe3d6">10</text>
+<circle cx="560" cy="246" r="11" fill="#fde68a"/>
+<text x="560" y="250" text-anchor="middle" font-size="11" fill="#111">11</text>
+<circle cx="640" cy="246" r="11" fill="#fde68a"/>
+<circle cx="640" cy="246" r="14" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="640" y="250" text-anchor="middle" font-size="11" fill="#111">12</text>
+<circle cx="560" cy="276" r="11" fill="#fde68a"/>
+<text x="560" y="280" text-anchor="middle" font-size="11" fill="#111">13</text>
+<circle cx="640" cy="276" r="11" fill="#fde68a"/>
+<text x="640" y="280" text-anchor="middle" font-size="11" fill="#111">14</text>
+<circle cx="560" cy="306" r="11" fill="#4b7a5c"/>
+<text x="560" y="310" text-anchor="middle" font-size="11" fill="#cfe3d6">15</text>
+<circle cx="640" cy="306" r="11" fill="#4b7a5c"/>
+<text x="640" y="310" text-anchor="middle" font-size="11" fill="#cfe3d6">16</text>
+<circle cx="560" cy="336" r="11" fill="#fde68a"/>
+<text x="560" y="340" text-anchor="middle" font-size="11" fill="#111">17</text>
+<circle cx="640" cy="336" r="11" fill="#4b7a5c"/>
+<text x="640" y="340" text-anchor="middle" font-size="11" fill="#cfe3d6">18</text>
+<circle cx="560" cy="366" r="11" fill="#4b7a5c"/>
+<text x="560" y="370" text-anchor="middle" font-size="11" fill="#cfe3d6">19</text>
+<circle cx="640" cy="366" r="11" fill="#fde68a"/>
+<text x="640" y="370" text-anchor="middle" font-size="11" fill="#111">20</text>
+<circle cx="560" cy="396" r="11" fill="#4b7a5c"/>
+<text x="560" y="400" text-anchor="middle" font-size="11" fill="#cfe3d6">21</text>
+<circle cx="640" cy="396" r="11" fill="#4b7a5c"/>
+<text x="640" y="400" text-anchor="middle" font-size="11" fill="#cfe3d6">22</text>
+<circle cx="560" cy="426" r="11" fill="#4b7a5c"/>
+<text x="560" y="430" text-anchor="middle" font-size="11" fill="#cfe3d6">23</text>
+<circle cx="640" cy="426" r="11" fill="#4b7a5c"/>
+<text x="640" y="430" text-anchor="middle" font-size="11" fill="#cfe3d6">24</text>
+<circle cx="560" cy="456" r="11" fill="#fde68a"/>
+<text x="560" y="460" text-anchor="middle" font-size="11" fill="#111">25</text>
+<circle cx="640" cy="456" r="11" fill="#4b7a5c"/>
+<text x="640" y="460" text-anchor="middle" font-size="11" fill="#cfe3d6">26</text>
+<circle cx="560" cy="486" r="11" fill="#4b7a5c"/>
+<text x="560" y="490" text-anchor="middle" font-size="11" fill="#cfe3d6">27</text>
+<circle cx="640" cy="486" r="11" fill="#4b7a5c"/>
+<text x="640" y="490" text-anchor="middle" font-size="11" fill="#cfe3d6">28</text>
+<circle cx="560" cy="516" r="11" fill="#4b7a5c"/>
+<text x="560" y="520" text-anchor="middle" font-size="11" fill="#cfe3d6">29</text>
+<circle cx="640" cy="516" r="11" fill="#4b7a5c"/>
+<text x="640" y="520" text-anchor="middle" font-size="11" fill="#cfe3d6">30</text>
+<circle cx="560" cy="546" r="11" fill="#4b7a5c"/>
+<text x="560" y="550" text-anchor="middle" font-size="11" fill="#cfe3d6">31</text>
+<circle cx="640" cy="546" r="11" fill="#4b7a5c"/>
+<text x="640" y="550" text-anchor="middle" font-size="11" fill="#cfe3d6">32</text>
+<circle cx="560" cy="576" r="11" fill="#4b7a5c"/>
+<text x="560" y="580" text-anchor="middle" font-size="11" fill="#cfe3d6">33</text>
+<circle cx="640" cy="576" r="11" fill="#4b7a5c"/>
+<text x="640" y="580" text-anchor="middle" font-size="11" fill="#cfe3d6">34</text>
+<circle cx="560" cy="606" r="11" fill="#fde68a"/>
+<circle cx="560" cy="606" r="14" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="560" y="610" text-anchor="middle" font-size="11" fill="#111">35</text>
+<circle cx="640" cy="606" r="11" fill="#4b7a5c"/>
+<text x="640" y="610" text-anchor="middle" font-size="11" fill="#cfe3d6">36</text>
+<circle cx="560" cy="636" r="11" fill="#4b7a5c"/>
+<text x="560" y="640" text-anchor="middle" font-size="11" fill="#cfe3d6">37</text>
+<circle cx="640" cy="636" r="11" fill="#fde68a"/>
+<text x="640" y="640" text-anchor="middle" font-size="11" fill="#111">38</text>
+<circle cx="560" cy="666" r="11" fill="#fde68a"/>
+<text x="560" y="670" text-anchor="middle" font-size="11" fill="#111">39</text>
+<circle cx="640" cy="666" r="11" fill="#fde68a"/>
+<text x="640" y="670" text-anchor="middle" font-size="11" fill="#111">40</text>
+<rect x="40" y="84" width="220" height="130" rx="10" fill="#f8f5ee" stroke="#9ca3af"/>
+<text x="52" y="106" font-weight="700">Left eye</text>
+<text x="40" y="230" font-size="12" fill="#4b5563">0.96 inch OLED, address 0x3C</text>
+<text x="248" y="133" text-anchor="end">VCC<tspan fill="#6b7280" font-size="12"> · pin 1</tspan></text>
+<path d="M260 128 H284 V96 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 128 H284 V96 H549" fill="none" stroke="#c2410c" stroke-width="2.5"/>
+<text x="248" y="157" text-anchor="end">GND<tspan fill="#6b7280" font-size="12"> · pin 6</tspan></text>
+<path d="M260 152 H299 V141 H640 V145" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 152 H299 V141 H640 V145" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<text x="248" y="181" text-anchor="end">SCL<tspan fill="#6b7280" font-size="12"> · pin 5</tspan></text>
+<path d="M260 176 H314 V156 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 176 H314 V156 H549" fill="none" stroke="#1d6fb8" stroke-width="2.5"/>
+<text x="248" y="205" text-anchor="end">SDA<tspan fill="#6b7280" font-size="12"> · pin 3</tspan></text>
+<path d="M260 200 H329 V126 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 200 H329 V126 H549" fill="none" stroke="#1d6fb8" stroke-width="2.5"/>
+<rect x="40" y="250" width="220" height="130" rx="10" fill="#f8f5ee" stroke="#9ca3af"/>
+<text x="52" y="272" font-weight="700">Right eye</text>
+<text x="40" y="396" font-size="12" fill="#4b5563">0.96 inch OLED, address 0x3D</text>
+<text x="248" y="299" text-anchor="end">VCC<tspan fill="#6b7280" font-size="12"> · pin 1</tspan></text>
+<path d="M260 294 H344 V96 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 294 H344 V96 H549" fill="none" stroke="#c2410c" stroke-width="2.5"/>
+<text x="248" y="323" text-anchor="end">GND<tspan fill="#6b7280" font-size="12"> · pin 14</tspan></text>
+<path d="M260 318 H359 V261 H640 V265" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 318 H359 V261 H640 V265" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<text x="248" y="347" text-anchor="end">SCL<tspan fill="#6b7280" font-size="12"> · pin 5</tspan></text>
+<path d="M260 342 H374 V156 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 342 H374 V156 H549" fill="none" stroke="#1d6fb8" stroke-width="2.5"/>
+<text x="248" y="371" text-anchor="end">SDA<tspan fill="#6b7280" font-size="12"> · pin 3</tspan></text>
+<path d="M260 366 H389 V126 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 366 H389 V126 H549" fill="none" stroke="#1d6fb8" stroke-width="2.5"/>
+<rect x="40" y="416" width="220" height="130" rx="10" fill="#f8f5ee" stroke="#9ca3af"/>
+<text x="52" y="438" font-weight="700">Button</text>
+<text x="40" y="562" font-size="12" fill="#4b5563">16 mm, ring for 3 to 6 V</text>
+<text x="248" y="465" text-anchor="end">C<tspan fill="#6b7280" font-size="12"> · pin 9</tspan></text>
+<path d="M260 460 H404 V216 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 460 H404 V216 H549" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<text x="248" y="489" text-anchor="end">NO<tspan fill="#6b7280" font-size="12"> · pin 11</tspan></text>
+<path d="M260 484 H419 V246 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 484 H419 V246 H549" fill="none" stroke="#a16207" stroke-width="2.5"/>
+<text x="248" y="513" text-anchor="end">LED +<tspan fill="#6b7280" font-size="12"> · pin 13</tspan></text>
+<path d="M260 508 H434 V276 H549" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 508 H434 V276 H549" fill="none" stroke="#a16207" stroke-width="2.5"/>
+<text x="248" y="537" text-anchor="end">LED -<tspan fill="#6b7280" font-size="12"> · pin 20</tspan></text>
+<path d="M260 532 H449 V351 H640 V355" fill="none" stroke="#fff" stroke-width="5"/><path d="M260 532 H449 V351 H640 V355" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<rect x="940" y="150" width="220" height="154" rx="10" fill="#f8f5ee" stroke="#9ca3af"/>
+<text x="952" y="172" font-weight="700">Microphone</text>
+<text x="940" y="320" font-size="12" fill="#4b5563">INMP441. Join L/R to GND on the board</text>
+<text x="952" y="199" text-anchor="start">VDD<tspan fill="#6b7280" font-size="12"> · pin 17</tspan></text>
+<path d="M940 194 H916 V321 H560 V325" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 194 H916 V321 H560 V325" fill="none" stroke="#c2410c" stroke-width="2.5"/>
+<text x="952" y="223" text-anchor="start">GND<tspan fill="#6b7280" font-size="12"> · pin 25</tspan></text>
+<path d="M940 218 H898 V441 H560 V445" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 218 H898 V441 H560 V445" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<text x="952" y="247" text-anchor="start">SCK<tspan fill="#6b7280" font-size="12"> · pin 12</tspan></text>
+<path d="M940 242 H880 V246 H651" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 242 H880 V246 H651" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<text x="952" y="271" text-anchor="start">WS<tspan fill="#6b7280" font-size="12"> · pin 35</tspan></text>
+<path d="M940 266 H862 V591 H560 V595" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 266 H862 V591 H560 V595" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<text x="952" y="295" text-anchor="start">SD<tspan fill="#6b7280" font-size="12"> · pin 38</tspan></text>
+<path d="M940 290 H844 V636 H651" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 290 H844 V636 H651" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<rect x="940" y="400" width="220" height="154" rx="10" fill="#f8f5ee" stroke="#9ca3af"/>
+<text x="952" y="422" font-weight="700">Amplifier</text>
+<text x="940" y="570" font-size="12" fill="#4b5563">MAX98357A. Speaker on the screws</text>
+<text x="952" y="449" text-anchor="start">VIN<tspan fill="#6b7280" font-size="12"> · pin 2</tspan></text>
+<path d="M940 444 H826 V96 H651" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 444 H826 V96 H651" fill="none" stroke="#b91c1c" stroke-width="2.5"/>
+<text x="952" y="473" text-anchor="start">GND<tspan fill="#6b7280" font-size="12"> · pin 39</tspan></text>
+<path d="M940 468 H808 V651 H560 V655" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 468 H808 V651 H560 V655" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+<text x="952" y="497" text-anchor="start">BCLK<tspan fill="#6b7280" font-size="12"> · pin 12</tspan></text>
+<path d="M940 492 H790 V246 H651" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 492 H790 V246 H651" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<text x="952" y="521" text-anchor="start">LRC<tspan fill="#6b7280" font-size="12"> · pin 35</tspan></text>
+<path d="M940 516 H772 V591 H560 V595" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 516 H772 V591 H560 V595" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<text x="952" y="545" text-anchor="start">DIN<tspan fill="#6b7280" font-size="12"> · pin 40</tspan></text>
+<path d="M940 540 H754 V666 H651" fill="none" stroke="#fff" stroke-width="5"/><path d="M940 540 H754 V666 H651" fill="none" stroke="#15803d" stroke-width="2.5"/>
+<g transform="translate(40 640)"><text font-weight="700">Colours</text><rect x="0" y="14" width="14" height="14" fill="#c2410c"/><text x="20" y="26">3.3 V</text><rect x="110" y="14" width="14" height="14" fill="#b91c1c"/><text x="130" y="26">5 V</text><rect x="220" y="14" width="14" height="14" fill="#1f2937"/><text x="240" y="26">GND</text><rect x="0" y="42" width="14" height="14" fill="#1d6fb8"/><text x="20" y="54">eyes</text><rect x="110" y="42" width="14" height="14" fill="#15803d"/><text x="130" y="54">sound</text><rect x="220" y="42" width="14" height="14" fill="#a16207"/><text x="240" y="54">button</text></g></svg>

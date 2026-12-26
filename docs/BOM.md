@@ -1,21 +1,45 @@
-# Bill of materials
+# Parts
 
-## Main parts
+Everything that goes into one Yamper. The case is made for exactly these sizes, so check the last column before you order.
 
-| Part | Version / type | Notes |
+## Electronics
+
+| Count | Part | Check before buying |
 |---|---|---|
-| Computer | Raspberry Pi Zero 2 WH | WH means GPIO header is already soldered |
-| Battery | PiSugar 3 1200mAh Raspberry Pi Zero Battery | Clean portable power |
-| Displays | 2x 0.96 inch SSD1306 I2C OLED, white | Used as eyes |
-| Microphone | INMP441 I2S MEMS mic | Round MH-ET LIVE style module |
-| Amplifier | MAX98357A I2S 3W Class D amp | Drives the speaker |
-| Speaker | 3525 4 ohm 3W cavity speaker | 25 x 35 mm body |
-| Button | 16 mm momentary illuminated metal button | Single color LED is easiest |
-| Wires | 20 cm female-to-female Dupont kit | Can be split into loose wires |
-| Screws | M3 x 8 self-tapping | For the printed case, not for Pi mounting |
+| 1 | Raspberry Pi Zero 2 **WH** | WH: the pins are already on it |
+| 1 | PiSugar 3, 1200 mAh | Not the Plus or Air. Its 4 small screws are in the box |
+| 1 | microSD card, 32 GB | A known brand; this is what usually breaks first |
+| 2 | OLED 0.96 inch, SSD1306, I2C, 4 pins | Board of about 27.5 x 27.8 mm. The back must have a resistor to choose address `0x3D` |
+| 1 | INMP441 microphone, round, 14 mm | With **loose pins**, because they have to be soldered on the other side than usual |
+| 1 | MAX98357A amplifier | About 18 x 19 mm, with a screw block for the speaker |
+| 1 | Speaker 3525, 4 ohm, 3 W | A closed box of 35 x 25 mm, 6.2 to 6.5 mm thick |
+| 1 | Metal push button, 16 mm, momentary, with light ring | Ring for **3 to 6 V**. Not a latching one |
+| 1 | USB-C charger and cable | 5 V, 2 A or more |
 
-## Notes
+## Small things
 
-- Use M3 screws for the case.
-- The Pi and PiSugar usually use their own small hardware.
-- If the speaker has a small connector, cut it off, strip the wires, and put red/black into the MAX98357A screw terminal.
+| Count | Part | For |
+|---|---|---|
+| 13 | M3 x 8 self-tapping screw for plastic | The whole case: 4 back, 3 eye clamp, 2 speaker clamp, 2 keeper, 1 mic clamp, 1 amp clamp |
+| 22 | Jumper wire, female to female, 20 cm | See [WIRING.md](WIRING.md); buy a pack of 40 |
+| 1 roll | Double-sided or soft foam tape, 1 mm thick | Eyes, microphone and speaker |
+| 1 strip | Soft foam, 2 to 3 mm | Under the battery |
+| 4 | Rubber feet, 8 mm wide, about 2 mm thick | Bottom |
+| 1 | Small cable tie, up to 2.5 mm wide | Wires on the drawer |
+| some | Heat-shrink tube and solder | 5 split wires, the button and the microphone pins |
+
+Never use a screw longer than 8 mm: the next size comes out of the face.
+
+## Printed parts
+
+About 90 g of PETG in total. Which file is which: [PRINTING.md](../hardware/docs/PRINTING.md).
+
+| Part | Holds |
+|---|---|
+| Body | Eyes, mouth, microphone, button |
+| Back | Pi, PiSugar and amplifier; charging port and power button |
+| Eye clamp | Both OLEDs |
+| Speaker clamp | Speaker |
+| Mic clamp | Microphone |
+| Amp clamp | Amplifier |
+| Keeper | Closes the tray with the Pi |
