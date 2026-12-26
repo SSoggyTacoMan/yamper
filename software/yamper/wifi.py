@@ -5,6 +5,7 @@ Output of a failed command is never printed when it could contain the WiFi passw
 
 from __future__ import annotations
 
+import socket
 import subprocess
 from dataclasses import dataclass
 
@@ -32,16 +33,12 @@ def _nmcli(*args: str, timeout: float | None = None) -> str:
 
 
 def internet_ok() -> bool:
-    timeout = config.WIFI_CHECK_TIMEOUT
+    """Open a normal web connection. Not ping: many schools and offices block that."""
+    address = (config.WIFI_CHECK_HOST, 443)
     try:
-        subprocess.run(
-            ["ping", "-c", "1", "-W", str(timeout), config.WIFI_CHECK_HOST],
-            capture_output=True,
-            check=True,
-            timeout=timeout + 2,
-        )
-        return True
-    except (OSError, subprocess.SubprocessError):
+        with socket.create_connection(address, timeout=config.WIFI_CHECK_TIMEOUT):
+            return True
+    except OSError:
         return False
 
 

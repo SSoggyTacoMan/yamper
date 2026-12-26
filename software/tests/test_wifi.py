@@ -1,3 +1,4 @@
+import socket
 import subprocess
 
 import pytest
@@ -72,5 +73,25 @@ def test_current_network_ignores_the_own_hotspot(nmcli):
     assert wifi.current_network() is None
     outputs["show"] = "802-11-wireless:Home: 5G\n"
     assert wifi.current_network() == "Home: 5G"
-    outputs["ping"] = subprocess.TimeoutExpired("ping", 5)
+
+
+def test_internet_check_is_a_normal_connection(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        asked = []
+        connect = socket.create_connection
+
+        def local(address, timeout):
+            asked.append(address)
+            return connect(("127.0.0.1", port), timeout=timeout)
+
+        monkeypatch.setattr(wifi.socket, "create_connection", local)
+        assert wifi.internet_ok() is True
+        assert asked == [(config.WIFI_CHECK_HOST, 443)]
+    assert wifi.internet_ok() is False  # nobody answers any more
+
+    def no_dns(*_arguments, **_options):
+        raise socket.gaierror("name not known")
+
+    monkeypatch.setattr(wifi.socket, "create_connection", no_dns)
     assert wifi.internet_ok() is False

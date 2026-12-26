@@ -38,7 +38,7 @@ say "Programs"
 sudo apt-get update
 sudo apt-get install -y \
   python3-venv python3-dev build-essential libopenblas-dev libasound2-dev portaudio19-dev \
-  alsa-utils i2c-tools ffmpeg flac espeak-ng dnsmasq-base netcat-openbsd wget git
+  alsa-utils i2c-tools ffmpeg flac espeak-ng dnsmasq-base netcat-openbsd curl wget git
 
 say "Screens and sound"
 sudo raspi-config nonint do_i2c 0

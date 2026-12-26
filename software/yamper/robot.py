@@ -270,7 +270,9 @@ class Robot:
         """
         phrase = self.settings.wake_word
         if phrase != wake.OFF and self.charging and self.net.online and not self._hot:
-            self.ears.open(phrase)
+            if self.ears.ready:
+                self.light.set(WAITING)  # before the microphone opens, never after
+                self.ears.open(phrase)
         else:
             self.ears.close()
         if self.ears.listening:

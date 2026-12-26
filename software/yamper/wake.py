@@ -77,9 +77,15 @@ class Ears:
     def listening(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    @property
+    def ready(self) -> bool:
+        """Whether ``open`` would open the microphone now."""
+        waiting = self._monotonic() < self._retry_at
+        return not (self.listening or self._called.is_set() or waiting)
+
     def open(self, phrase: str) -> None:
         """Start listening, unless it already does or something just went wrong."""
-        if self.listening or self._called.is_set() or self._monotonic() < self._retry_at:
+        if not self.ready:
             return
         self._stop = threading.Event()
         self._thread = threading.Thread(

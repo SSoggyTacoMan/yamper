@@ -122,6 +122,28 @@ def test_calling_starts_a_conversation_without_the_button(robot):
     assert robot.stats.summary()["totals"]["wake_words"] == 1
 
 
+def test_light_blinks_before_the_microphone_opens(robot):
+    microphone = robot.conversation.microphone
+    seen = []
+    listen = microphone.listen
+
+    def watching(keep_going):
+        seen.append(robot.light.pattern)
+        return listen(keep_going)
+
+    microphone.listen = watching
+    opened = robot.ears.open
+
+    def slow_open(phrase):
+        opened(phrase)
+        assert until(lambda: seen)  # the microphone is open before the caller goes on
+
+    robot.ears.open = slow_open
+    robot.settings.set("wake_word", "alexa")
+    robot._open_ears()
+    assert seen == ["waiting"]
+
+
 def test_false_alarm_ends_without_a_word(robot):
     robot.conversation.microphone.on_chunk = lambda _number: robot.test.clock.advance(0.1)
     robot.on_call()
