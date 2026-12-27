@@ -44,12 +44,13 @@ class Reports:
         self._clock = clock or Clock()
         self._lock = threading.Lock()
         stored = self._store.load()
-        self._last = int(stored.get("last") or 0)
+        items = stored.get("items")
         self.items: list[dict[str, Any]] = [
-            item
-            for item in stored.get("items") or []
-            if isinstance(item, dict) and isinstance(item.get("text"), str)
+            item for item in (items if isinstance(items, list) else []) if _whole(item)
         ]
+        last = stored.get("last")
+        numbers = [item["id"] for item in self.items]
+        self._last = max([last if type(last) is int else 0, *numbers])
 
     def add(self, title: str, text: str, sources: list[list[str]]) -> dict[str, Any]:
         with self._lock:
@@ -80,6 +81,21 @@ class Reports:
 
     def _save(self) -> None:
         self._store.save({"last": self._last, "items": self.items})
+
+
+def _whole(item: Any) -> bool:
+    """A damaged or hand-edited file must not stop Yamper, or the page that shows it."""
+    kinds = {"id": int, "at": int, "title": str, "text": str, "sources": list}
+    return (
+        isinstance(item, dict)
+        and all(type(item.get(name)) is kind for name, kind in kinds.items())
+        and all(
+            isinstance(source, list)
+            and len(source) == 2
+            and all(isinstance(s, str) for s in source)
+            for source in item["sources"]
+        )
+    )
 
 
 def own_tools(robot: Robot) -> dict[str, OwnTool]:

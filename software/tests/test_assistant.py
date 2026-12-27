@@ -8,6 +8,7 @@ from yamper import robot as robot_module
 from yamper.apps import ToolCall
 from yamper.face import EMOTIONS, SCREENS, STATES, Face
 from yamper.persona import EMOTIONS as SPOKEN
+from yamper.state import JsonFile
 from yamper.timers import REMINDER, TIMER
 from yamper.toolbox import MAX_REPORTS, Reports
 
@@ -110,6 +111,21 @@ def test_old_reports_make_room():
     reports.remove(last)
     assert reports.get(last) is None
     assert reports.add("New", "x", [])["id"] > last  # an id is never used twice
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"items": 5, "last": "x"},
+        {"items": [1, {"id": 1}, {"id": "1", "at": 1, "title": "t", "text": "x", "sources": []}]},
+        {"items": [{"id": 1, "at": 1, "title": "t", "text": "x", "sources": [["only one"]]}]},
+    ],
+)
+def test_a_damaged_file_with_reports_is_no_problem(stored, tmp_path):
+    store = JsonFile(tmp_path / "reports.json")
+    store.save(stored)
+    reports = Reports(store=store)
+    assert reports.items == [] and reports.add("New", "x", [])["id"] == 1
 
 
 # --- Timers and remembering, when the model asks ---
