@@ -7,13 +7,14 @@ such a jump, an alarm ("at 7:30") must be: ``tick`` tells the two apart.
 
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
 
 from .clock import Clock
-from .state import JsonFile, state_dir
+from .state import JsonFile, as_list, state_dir
 
 TIMER, ALARM, REMINDER = "timer", "alarm", "reminder"
 MAX_TIMERS = 20
@@ -70,7 +71,7 @@ class Timers:
     def _load(self) -> list[Timer]:
         timers: list[Timer] = []
         oldest = self._clock.time() - MISSED_SECONDS
-        for item in self._store.load().get("timers") or []:
+        for item in as_list(self._store.load().get("timers")):
             timer = self._parse(item)
             if timer and timer.due >= oldest:
                 timers.append(timer)
@@ -86,9 +87,10 @@ class Timers:
                 label=str(item.get("label", "")),
                 seconds=float(item.get("seconds", 0)),
             )
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             return None
-        return timer if timer.kind in (TIMER, ALARM, REMINDER) else None
+        usable = math.isfinite(timer.due) and math.isfinite(timer.seconds)
+        return timer if usable and timer.kind in (TIMER, ALARM, REMINDER) else None
 
     def _save(self) -> None:
         self._store.save({"timers": [asdict(timer) for timer in self._timers]})

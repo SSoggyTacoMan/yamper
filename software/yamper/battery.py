@@ -63,6 +63,9 @@ def parse_plugged(response: str) -> bool:
 
 
 def _exchange(connection: socket.socket, command: str) -> str:
+    """Ask one question. Done as soon as the answer is there, because the main loop waits."""
+    name = command.removeprefix("get ").encode("ascii")
+    answered = re.compile(rb"(?:^|\n)" + re.escape(name) + rb":[^\n]*\n")
     connection.settimeout(1.0)
     connection.sendall((command + "\n").encode("utf-8"))
     try:
@@ -78,7 +81,8 @@ def _exchange(connection: socket.socket, command: str) -> str:
         if not chunk:
             break
         chunks.append(chunk)
-        if sum(len(part) for part in chunks) > 4096:
+        received = b"".join(chunks)
+        if answered.search(received) or len(received) > 4096:
             break
     return b"".join(chunks).decode("utf-8", errors="replace")
 

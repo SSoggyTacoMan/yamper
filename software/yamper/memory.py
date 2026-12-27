@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from .clock import Clock
-from .state import JsonFile, state_dir
+from .state import JsonFile, as_list, as_number, state_dir
 
 VERSION = 1
 MAX_FACTS = 50
@@ -28,11 +28,28 @@ _STOPWORDS = frozenset(
     really very much many yes okay hey hello""".split()
 )
 
+# Only a sentence that starts with the fact itself: "my sister thinks I like trains" and
+# "what if I hate school" say nothing about the speaker.
+_LEAD = (
+    r"^(?:(?:hey|hi|hello|oh|well|so|yes|yeah|no|and|but|also|actually|yamper|by the way|"
+    r"guess what|you know(?: what)?|i think|because),? )*"
+)
 _LIKE = re.compile(
-    r"\bi (?:really |absolutely |also )*(like|love|hate|don't like|do not like) "
+    _LEAD + r"i (?:really |absolutely |also )*(like|love|hate|don't like|do not like) "
     r"([a-z][a-z' -]{1,40}?)(?: (?:and i|but|because|so|very much|a lot)\b.*)?$"
 )
-_FAVOURITE = re.compile(r"\bmy favou?rite ([a-z ]{2,24}?) is ([a-z0-9][a-z0-9' -]{0,40})$")
+_FAVOURITE = re.compile(_LEAD + r"my favou?rite ([a-z ]{2,24}?) is ([a-z0-9][a-z0-9' -]{0,40})$")
+# To tell "I like Alice and you" from "I am seven and you have two eyes".
+_CLAUSE = frozenset({"", "that", "because", "if", "when", "so"})
+_JOINING = frozenset({"and", "or", "but"})
+_AFTER_OBJECT = frozenset(
+    """and or but because so if when that too both all most best more a the very to for with in on
+    at from""".split()
+)
+_BETWEEN = frozenset(
+    """really also always still never just only often usually sometimes actually probably
+    definitely""".split()
+)
 _VAGUE = frozenset({"it", "that", "this", "you", "them", "him", "her", "to", "when", "what", "how"})
 
 
@@ -54,15 +71,32 @@ def from_speaker(text: str) -> str:
         "i'm": "you're",
         "i've": "you've",
         "i'll": "you'll",
-        "am": "are",
         "my": "your",
         "mine": "yours",
+        "yours": "mine",
+        "yourself": "myself",
+        "you're": "I'm",
+        "you've": "I've",
+        "you'll": "I'll",
         "me": "you",
         "myself": "yourself",
         "your": "my",
         "you": "me",
     }
-    words = [swaps.get(word.lower(), word) for word in text.split()]
+    verbs = {("i", "am"): "are", ("i", "was"): "were", ("you", "are"): "am", ("you", "were"): "was"}
+    said = text.split()
+    words = []
+    before = subject = ""
+    for word, after in zip(said, [*said[1:], "and"], strict=False):
+        lowered = word.lower()
+        starts = before in _CLAUSE or (before in _JOINING and after.lower() not in _AFTER_OBJECT)
+        if lowered == "you" and starts:
+            words.append("I")  # "you have two eyes", but "I like you"
+        else:
+            words.append(verbs.get((subject, lowered)) or swaps.get(lowered, word))
+        if lowered not in _BETWEEN:
+            subject = lowered  # "I really am" is still about "I"
+        before = lowered
     return " ".join(words)
 
 
@@ -71,12 +105,13 @@ def learnable_fact(text: str) -> str | None:
     lowered = text.lower().replace("’", "'").strip(" .!")
     if "?" in text:
         return None
-    if match := _FAVOURITE.search(lowered):
-        return f"my favourite {match.group(1)} is {match.group(2)}"
-    if match := _LIKE.search(lowered):
-        thing = match.group(2).strip()
-        if thing.split()[0] not in _VAGUE:
-            return f"I {match.group(1)} {thing}"
+    for sentence in re.split(r"[.!;] +", lowered):
+        if match := _FAVOURITE.search(sentence):
+            return f"my favourite {match.group(1)} is {match.group(2)}"
+        if match := _LIKE.search(sentence):
+            thing = match.group(2).strip()
+            if thing.split()[0] not in _VAGUE:
+                return f"I {match.group(1)} {thing}"
     return None
 
 
@@ -100,15 +135,15 @@ class Memory:
         """Accept files from older versions and hand-edited files."""
 
         def number(value: Any) -> float:
-            return value if isinstance(value, (int, float)) and value >= 0 else 0
+            return max(as_number(value), 0)
 
         facts = []
-        for item in raw.get("facts") or []:
+        for item in as_list(raw.get("facts")):
             text = item.get("text") if isinstance(item, dict) else item
             if isinstance(text, str) and tidy(text):
                 added = item.get("added") if isinstance(item, dict) else 0
                 facts.append({"text": tidy(text), "added": number(added)})
-        topics = [tidy(t) for t in raw.get("topics") or [] if isinstance(t, str) and tidy(t)]
+        topics = [tidy(t) for t in as_list(raw.get("topics")) if isinstance(t, str) and tidy(t)]
         return {
             "version": VERSION,
             "first_met": number(raw.get("first_met")),
@@ -159,7 +194,7 @@ class Memory:
                     facts.append(facts.pop(index))
                     self._save()
                     return False
-                if _contains(key, known_key) or _same_favourite(known_key, key):
+                if _contains(key, known_key) or _same_subject(known_key, key):
                     facts.pop(index)
                     break
             facts.append({"text": fact, "added": self._clock.time()})
@@ -229,11 +264,16 @@ def _words(text: str) -> set[str]:
     return set(normalise(text).split())
 
 
-def _same_favourite(old: str, new: str) -> bool:
-    """A new favourite colour replaces the old one."""
-    pattern = r"(?:my|your) favourite ([a-z ]+?) is "
-    before, after = re.match(pattern, old), re.match(pattern, new)
-    return bool(before and after and before.group(1) == after.group(1))
+def _same_subject(old: str, new: str) -> bool:
+    """A new favourite colour replaces the old one, and "I hate peas" replaces "I like peas"."""
+    for pattern in (
+        r"(?:my|your) favourite ([a-z ]+?) is ",
+        r"i (?:really |also )*(?:like|love|hate|don t like|do not like) (.+)$",
+    ):
+        before, after = re.match(pattern, old), re.match(pattern, new)
+        if before and after and before.group(1) == after.group(1):
+            return True
+    return False
 
 
 def spoken_list(items: Iterable[str]) -> str:

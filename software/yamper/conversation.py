@@ -254,7 +254,13 @@ class Conversation:
         reply = self.skills.handle(text)
         self.memory.note_interaction("" if reply else text)
         if reply is not None:
-            return self._perform(reply)
+            try:
+                return self._perform(reply)
+            except Interrupted:
+                # Yamper already promised it, so a press may only cut the sentence short.
+                if reply.action != "forget_everything":
+                    raise
+                return Turn("local", reply.action)
         self._chat(text)
         return Turn("ok", listen=True)
 
@@ -560,6 +566,8 @@ class Conversation:
             self._remember_exchange(text, reader.text)
         if problems and not reader.spoken:
             raise classify(problems[0], "llm")
+        if not reader.spoken:
+            raise ServiceError(errors.EMPTY, "llm")
         if problems and not first_sound.is_set():
             raise classify(problems[0], "tts")
         if problems:
