@@ -132,6 +132,15 @@ def _definitions(cfg: config.Config) -> list[Setting]:
             help="Which model of the ChatGPT plan answers. Empty takes the first one.",
         ),
         Setting(
+            "thinking",
+            "Thinking",
+            str,
+            "auto",
+            "AI",
+            choices=("auto", "quick", "deep"),
+            help="Automatic answers quickly, and takes a smarter model or more time when needed.",
+        ),
+        Setting(
             "monthly_limit",
             "Monthly limit in dollars",
             float,

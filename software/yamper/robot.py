@@ -201,6 +201,7 @@ class Robot:
         ai.brain = lambda: self.settings.brain
         ai.limit = lambda: self.settings.monthly_limit
         ai.gpt_model = lambda: self.settings.gpt_model
+        ai.thinking = lambda: self.settings.thinking
 
     # --- What the skills and the website may ask (DeviceInfo) ---
 

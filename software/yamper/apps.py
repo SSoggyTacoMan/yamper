@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 MAX_ROUNDS = 3  # how often the model may look something up for one answer
+THINK = "think_harder"
 MAX_RESULT = 6000  # characters of an answer that go to the model
 
 
@@ -53,6 +54,18 @@ class Tool:
             },
         }
 
+
+# Not a real tool: it hands the question to a stronger model, or to more thinking.
+THINK_TOOL = Tool(
+    "",
+    "Hand this question to a slower and smarter version of you. Only for what is really hard: "
+    "maths or logic with several steps, weighing a big decision, planning with many conditions, "
+    "tricky code, or when someone asks you to think hard. Never for small talk, simple facts, or "
+    "anything another tool answers. Call it before you say a word.",
+    {},
+    {},
+    "thinking",
+)
 
 _DAY = "Local date and time, like 2026-12-26T15:00"
 # The website has the same names in site/src/apps.ts. A test compares them.

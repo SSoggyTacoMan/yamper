@@ -370,7 +370,7 @@ def test_cloud_ai_stream_falls_back_before_first_word_only(monkeypatch):
     ai = providers.CloudAI()
     ai._available = lambda service: ["openrouter", "hackclub"]
 
-    def broken(provider, messages, tools):
+    def broken(provider, messages, tools, deep):
         if provider == "openrouter":
             raise errors.ServiceError(errors.UNAVAILABLE, "llm")
         yield "hello"
@@ -378,7 +378,7 @@ def test_cloud_ai_stream_falls_back_before_first_word_only(monkeypatch):
     ai._stream = broken
     assert list(ai.stream([{"role": "user", "content": "x"}])) == ["hello"]
 
-    def half_broken(provider, messages, tools):
+    def half_broken(provider, messages, tools, deep):
         yield "first"
         raise errors.ServiceError(errors.TIMEOUT, "llm")
 
@@ -389,7 +389,7 @@ def test_cloud_ai_stream_falls_back_before_first_word_only(monkeypatch):
     with pytest.raises(errors.ServiceError):
         next(stream)
 
-    def empty(provider, messages, tools):
+    def empty(provider, messages, tools, deep):
         if False:
             yield ""
 

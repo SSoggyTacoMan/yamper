@@ -189,7 +189,7 @@ class SlowAI(MockAI):
         self.waiting = threading.Event()
         self.release = threading.Event()
 
-    def stream(self, messages, tools=None):
+    def stream(self, messages, tools=None, *, deep=False):
         self.waiting.set()
         self.release.wait(5)
         yield from super().stream(messages)
@@ -246,7 +246,7 @@ def test_first_sentence_is_spoken_while_the_rest_is_still_written():
     class Streaming(MockAI):
         in_time = False
 
-        def stream(self, messages, tools=None):
+        def stream(self, messages, tools=None, *, deep=False):
             yield "[happy] The first sentence is ready. "
             self.in_time = first_spoken.wait(3)
             yield "And this is the second one."

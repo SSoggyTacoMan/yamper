@@ -32,8 +32,11 @@ ENDPOINTS: dict[str, tuple[str, str | None]] = {
     "hackclub": ("HACKCLUB_API_KEY", "https://ai.hackclub.com/proxy/v1"),
     "openai": ("OPENAI_API_KEY", None),
 }
-MAX_REPLY_TOKENS = 700
-SEARCH_SECONDS, RESEARCH_SECONDS = 25.0, 90.0
+# Thinking counts too, so this is far more than what is said. The prompt keeps answers short.
+MAX_REPLY_TOKENS, MAX_DEEP_TOKENS = 2000, 6000
+# Someone is waiting for the first word. Models think at "medium" when nobody says anything.
+QUICK, DEEP = "low", "medium"
+SEARCH_SECONDS, RESEARCH_SECONDS, DEEP_SECONDS = 25.0, 90.0, 60.0
 ESPEAK = "espeak-ng"
 GTTS_ACCENTS = ("com", "co.uk", "com.au", "ca", "co.in", "ie", "co.za")
 VOICE_STYLE = "Speak like a sharp, warm friend: natural, relaxed, a hint of a smile, never salesy."
@@ -46,7 +49,11 @@ class AI(Protocol):
 
     def transcribe(self, wav: bytes) -> str: ...
     def stream(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        *,
+        deep: bool = False,
     ) -> Iterator[str | ToolCall]: ...
     def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip: ...
     def prewarm(self) -> None: ...
@@ -54,6 +61,7 @@ class AI(Protocol):
     def has_key(self) -> bool: ...
     def unblock(self) -> None: ...
     def can_search(self) -> bool: ...
+    def can_think(self) -> bool: ...
     def search(
         self, question: str, instructions: str, *, deep: bool = False
     ) -> tuple[str, list[list[str]]]: ...
@@ -65,6 +73,7 @@ class AI(Protocol):
     brain: Callable[[], str]
     limit: Callable[[], float]
     gpt_model: Callable[[], str]
+    thinking: Callable[[], str]
 
 
 def has_key(provider: str) -> bool:
@@ -87,6 +96,7 @@ class CloudAI:
         self.gpt = gpt or ChatGPT()
         self.refused = self.plan_full = False
         self.gpt_model: Callable[[], str] = lambda: ""
+        self.thinking: Callable[[], str] = lambda: "auto"
         self._no_effort: set[str] = set()  # models that do not want to hear how hard to think
         self.brain: Callable[[], str] = lambda: config.BRAIN
         self.limit: Callable[[], float] = lambda: config.MONTHLY_LIMIT
@@ -275,8 +285,26 @@ class CloudAI:
 
     # --- Language model ---
 
+    def can_think(self) -> bool:
+        """Is there a smarter model, or more thinking, for a hard question?
+
+        Never with the free brain: a hard question must not start to cost money.
+        """
+        if self.brain() == config.CHATGPT:
+            return self.gpt.connected
+        return (
+            self.order("llm")[:1] == ["openrouter"]
+            and self.brain() != "free"
+            and not config.CHAT_MODEL
+            and not self.account.over(self.limit())
+        )
+
     def stream(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        *,
+        deep: bool = False,
     ) -> Iterator[str | ToolCall]:
         """Yield the reply in pieces. Falls back only while nothing was said yet.
 
@@ -287,7 +315,7 @@ class CloudAI:
             for number in range(config.RETRY_ATTEMPTS):
                 started = False
                 try:
-                    for piece in self._stream(provider, messages, tools):
+                    for piece in self._stream(provider, messages, tools, deep):
                         started = True
                         yield piece
                     if started:
@@ -304,31 +332,44 @@ class CloudAI:
         assert first is not None
         raise first
 
-    def _model(self, provider: str) -> str:
+    def _model(self, provider: str, deep: bool = False) -> str:
         if provider == config.LLM_PROVIDER and config.CHAT_MODEL:
             return config.CHAT_MODEL
         if provider == "openrouter":
-            return config.BRAINS.get(self.brain(), config.BRAINS["free"])
+            brain = "smart" if deep and self.brain() != "free" else self.brain()
+            return config.BRAINS.get(brain, config.BRAINS["free"])
         return config.DEFAULT_CHAT_MODELS[provider]
 
+    def _effort(self, provider: str, effort: str) -> dict[str, Any]:
+        """Only for the models that Yamper chose itself; others may not know it."""
+        if provider != "openrouter" or config.CHAT_MODEL or self.brain() == "free":
+            return {}
+        return {"extra_body": {"reasoning": {"effort": effort}}}
+
     def _stream(
-        self, provider: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+        self,
+        provider: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        deep: bool,
     ) -> Iterator[str | ToolCall]:
+        effort, seconds = (DEEP, DEEP_SECONDS) if deep else (QUICK, config.LLM_TIMEOUT)
         if provider == "mock":
             yield f"[happy] You said: {messages[-1]['content']}"
             return
         if provider == config.CHATGPT:
             body = responses.request(messages, tools)
-            yield from responses.read(self._ask_chatgpt(body, config.LLM_TIMEOUT))
+            yield from responses.read(self._ask_chatgpt(body, seconds, effort))
             self.plan_full = False
             return
         # Current OpenAI models reject max_tokens; the other providers document it.
         limit = "max_completion_tokens" if provider == "openai" else "max_tokens"
-        options: dict[str, Any] = {limit: MAX_REPLY_TOKENS}
+        options: dict[str, Any] = {limit: MAX_DEEP_TOKENS if deep else MAX_REPLY_TOKENS}
+        options |= self._effort(provider, effort)
         if tools:
             options["tools"] = tools
-        stream = self._client(provider, config.LLM_TIMEOUT).chat.completions.create(
-            model=self._model(provider), messages=messages, stream=True, **options
+        stream = self._client(provider, seconds).chat.completions.create(
+            model=self._model(provider, deep), messages=messages, stream=True, **options
         )
         calls: dict[int, list[str]] = {}
         try:
@@ -353,13 +394,12 @@ class CloudAI:
                 values = {}
             yield ToolCall(number, name, values if isinstance(values, dict) else {})
 
-    def _ask_chatgpt(self, body: dict[str, Any], timeout: float) -> Any:
+    def _ask_chatgpt(self, body: dict[str, Any], timeout: float, wanted: str) -> Any:
         """Start an answer. Logs in again once, and leaves out what the model does not know."""
         body = {**body, "model": self.gpt.model(self.gpt_model())}
         renewed = False
         while True:
-            # Someone is waiting for the first word, so it should not think for long.
-            effort = {} if body["model"] in self._no_effort else {"reasoning": {"effort": "low"}}
+            effort = {} if body["model"] in self._no_effort else {"reasoning": {"effort": wanted}}
             try:
                 return self._client(config.CHATGPT, timeout).responses.create(**body, **effort)
             except Exception as exc:
@@ -388,8 +428,9 @@ class CloudAI:
     ) -> tuple[str, list[list[str]]]:
         """Ask the web. Returns the answer and its sources as (title, address)."""
         seconds = RESEARCH_SECONDS if deep else SEARCH_SECONDS
+        effort = DEEP if deep and self.thinking() != "quick" else QUICK
         if self.brain() == config.CHATGPT:
-            return self._search_chatgpt(question, instructions, seconds, deep)
+            return self._search_chatgpt(question, instructions, seconds, deep, effort)
         parameters = {
             "engine": "parallel",
             "mode": "advanced" if deep else "fast",
@@ -399,13 +440,14 @@ class CloudAI:
         client = self._client("openrouter", seconds)
         try:
             answer = client.chat.completions.create(
-                model=self._model("openrouter"),
+                model=self._model("openrouter", deep and self.thinking() == "deep"),
                 messages=[
                     {"role": "system", "content": instructions},
                     {"role": "user", "content": question},
                 ],
                 tools=[{"type": "openrouter:web_search", "parameters": parameters}],
-                max_tokens=2000 if deep else 400,
+                max_tokens=MAX_DEEP_TOKENS if deep else MAX_REPLY_TOKENS,
+                **self._effort("openrouter", effort),
             )
         except Exception as exc:
             raise classify(exc, "search") from exc
@@ -422,7 +464,7 @@ class CloudAI:
         return text, [[title, address] for address, title in sources.items()]
 
     def _search_chatgpt(
-        self, question: str, instructions: str, seconds: float, deep: bool
+        self, question: str, instructions: str, seconds: float, deep: bool, effort: str
     ) -> tuple[str, list[list[str]]]:
         asked = [
             {"role": "system", "content": instructions},
@@ -432,7 +474,7 @@ class CloudAI:
         body["tools"] = [{"type": "web_search", "search_context_size": "high" if deep else "low"}]
         sources: dict[str, str] = {}
         try:
-            pieces = responses.read(self._ask_chatgpt(body, seconds), sources)
+            pieces = responses.read(self._ask_chatgpt(body, seconds, effort), sources)
             text = "".join(piece for piece in pieces if isinstance(piece, str)).strip()
         except Exception as exc:
             raise responses.translate(exc) from exc

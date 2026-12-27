@@ -22,7 +22,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import config, errors, persona
-from .apps import MAX_ROUNDS, Apps, ToolCall, assistant_message, tool_message
+from .apps import (
+    MAX_ROUNDS,
+    THINK,
+    THINK_TOOL,
+    Apps,
+    ToolCall,
+    assistant_message,
+    tool_message,
+)
 from .clock import Clock
 from .dsp import DONE, SILENT, Clip, VoiceDetector, decode, encode_wav, level, trim_silence
 from .errors import ServiceError, classify
@@ -566,9 +574,15 @@ class Conversation:
         def write() -> None:
             begin = self.clock.monotonic()
             try:
-                for number in range(MAX_ROUNDS + 1):
+                able = self.settings.thinking != "quick" and self.ai.can_think()
+                deep = able and self.settings.thinking == "deep"
+                number = 0
+                while True:
                     calls: list[ToolCall] = []
-                    for piece in self.ai.stream(messages, self.apps.schemas() or None):
+                    tools = self.apps.schemas()
+                    if able and not deep:
+                        tools.append(THINK_TOOL.schema(THINK))
+                    for piece in self.ai.stream(messages, tools or None, deep=deep):
                         if cancel.is_set() or reader.full:
                             break
                         if isinstance(piece, ToolCall):
@@ -576,8 +590,18 @@ class Conversation:
                             continue
                         for sentence in reader.feed(piece):
                             put(sentence)
+                    if able and not deep and any(call.name == THINK for call in calls):
+                        # The smarter one starts fresh, and does not see that it was asked for.
+                        deep = True
+                        calls = [call for call in calls if call.name != THINK]
+                        self.stats.count("deep")
+                        if not first_sound.is_set() and not cancel.is_set():
+                            self.eyes.set_emotion("determined")
+                        if not calls and not cancel.is_set() and not reader.full:
+                            continue
                     if not calls or number == MAX_ROUNDS or cancel.is_set() or reader.full:
                         break
+                    number += 1
                     messages.append(assistant_message(calls))
                     messages.extend(tool_message(call, use(call)) for call in calls)
                 for sentence in reader.finish():

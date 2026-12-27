@@ -57,7 +57,7 @@ SHARED = (
     *("learn_from_chat", "wake_word", "idle_sleep_seconds", "brain", "monthly_limit"),
     *("case_color", "dial_color", "timezone", "speech_rate", "sounds", "talk_mode", "talk_length"),
     *("follow_up_seconds", "led_effects", "idle_dim_seconds", "idle_shutdown_minutes", "web"),
-    *("when_docked", "gpt_model"),
+    *("when_docked", "gpt_model", "thinking"),
 )
 # These say something about a person, so they only travel sealed.
 PERSONAL = ("owner_name", "wishes")

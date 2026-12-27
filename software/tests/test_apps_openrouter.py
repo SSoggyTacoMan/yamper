@@ -89,7 +89,7 @@ def test_a_model_that_only_uses_tools_is_stopped():
     robot.apps.connect(["todoist"])
     asked = []
 
-    def stream(messages, tools=None):
+    def stream(messages, tools=None, *, deep=False):
         asked.append(1)
         yield ToolCall("1", "todo_read", {})
 

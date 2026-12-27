@@ -52,6 +52,9 @@ class MockAI:
         self.gpt = ChatGPT()
         self.refused = self.plan_full = False
         self.gpt_model: Any = lambda: ""
+        self.thinking: Any = lambda: "auto"
+        self.smarter = False  # is there a smarter model for hard questions?
+        self.deep: list[bool] = []  # which questions went to it
         self.searched: list[str] = []
         self.brain: Any = lambda: "free"
         self.limit: Any = lambda: 5.0
@@ -91,6 +94,9 @@ class MockAI:
     def can_search(self) -> bool:
         return True
 
+    def can_think(self) -> bool:
+        return self.smarter
+
     def search(
         self, question: str, instructions: str, *, deep: bool = False
     ) -> tuple[str, list[list[str]]]:
@@ -101,9 +107,14 @@ class MockAI:
         return text, [["Example weather", "https://example.com/weather"]]
 
     def stream(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        *,
+        deep: bool = False,
     ) -> Iterator[str | ToolCall]:
         self.messages.append(list(messages))
+        self.deep.append(deep)
         if self.llm_error:
             raise ServiceError(_error_kind(self.llm_error), "llm")
         if self._pending is not None:

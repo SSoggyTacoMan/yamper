@@ -385,6 +385,14 @@ def test_a_model_that_cannot_think_less_is_asked_without(ai, server):
     assert ["reasoning" in body for _, body, _ in server.seen] == [True, False, False]
 
 
+def test_a_hard_question_gets_more_thinking_from_the_same_model(ai, server, monkeypatch):
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "sk-or-this-costs-money")
+    server.answers = [(200, [*text("Hi."), DONE])]
+    assert ai.can_think() and list(ai.stream(ASKED, deep=True)) == ["Hi."]
+    body = server.seen[0][1]
+    assert body["model"] == "gpt-a" and body["reasoning"] == {"effort": "medium"}
+
+
 def test_searching_is_part_of_the_plan(ai, server):
     note = {"type": "url_citation", "url": "https://example.com/a", "title": "A"}
     note |= {"start_index": 0, "end_index": 1}
