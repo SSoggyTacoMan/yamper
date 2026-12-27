@@ -200,6 +200,14 @@ def test_docking_is_nice_and_leaving_is_cool(docked):
     assert docked.eyes.face.emotion == "cool"
 
 
+def test_the_dial_works_right_after_docking(robot):
+    robot.battery_watcher.battery.plugged = True
+    robot.test.clock.advance(60)
+    robot.dial._source.press()
+    robot.tick()
+    assert robot._menu_wanted
+
+
 def test_docked_it_is_a_clock_at_day_and_sleeps_at_night(docked):
     seen = set()
     for _ in range(100):

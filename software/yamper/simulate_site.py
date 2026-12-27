@@ -143,8 +143,13 @@ def command(robot: Robot, line: str) -> None:
     if name == ":dial":
         dial.turn(int(value))
     elif name in (":tap", ":hold"):
+        # A person keeps holding until something happens.
+        until = time.monotonic() + 10
         dial.press()
-        time.sleep(0.15 if name == ":tap" else 1.0)
+        while robot.dial._down_since is None and time.monotonic() < until:
+            time.sleep(0.02)
+        while name == ":hold" and not robot.dial._handled and time.monotonic() < until:
+            time.sleep(0.02)
         dial.release()
         time.sleep(0.05)
     elif name == ":button":

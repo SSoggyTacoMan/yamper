@@ -304,6 +304,13 @@ class Robot:
         self.watchdog.alive()
         self._read_dial()
 
+    def _pause(self, seconds: float) -> None:
+        """Leave a face on the eyes for a moment, without going deaf for the dial."""
+        until = self.clock.monotonic() + seconds
+        while self.clock.monotonic() < until and not self._menu_wanted:
+            self._pulse()
+            self.clock.sleep(0.02)
+
     # --- The loop ---
 
     def run(self) -> int:
@@ -625,7 +632,7 @@ class Robot:
         self._pets = [*(p for p in self._pets if now - p < 20), now]
         self.react("surprised", 0.5)
         self.voice.chirp("bark" if self.settings.playful else "listen")
-        self.clock.sleep(0.5)
+        self._pause(0.5)
         # More of it is too much of a good thing.
         self.react(("love", "shy", "laughing", "dizzy")[min(len(self._pets), 4) - 1], 1.8)
 
@@ -662,7 +669,7 @@ class Robot:
                     self.wake(quiet=True)
                 self.react("happy", 0.9)
                 self.voice.effect("charging")
-                self.clock.sleep(0.9)
+                self._pause(0.9)
                 self.show("charging", 4.0, percent=reading.percent)
             elif not self.asleep:
                 self.react("cool", 3.0)  # out into the world

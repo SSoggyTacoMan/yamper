@@ -93,7 +93,7 @@ class Portal:
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    timeout = 10
+    timeout = 60  # a slow phone opens a connection long before it asks something
     server: SetupServer
 
     def log_message(self, format: str, *args: Any) -> None:

@@ -183,3 +183,16 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
 - [x] **WiFi setup without a sticker or QR code**, and text on the eyes of at least 2.5 mm.
 - [x] **OpenRouter login and a monthly limit**, and apps that can only read or add.
 - [~] **Tried with real accounts and on a real Pi.** *Only with stand-ins and simulated Yampers.*
+
+
+## 9. A personal assistant to take along or to dock (27 December 2026)
+
+- [x] **A character for the model** that talks like a sharp, warm friend, with your own
+  instructions on top.
+- [x] **Web search and research reports**, within the monthly limit.
+- [x] **More personal tools**: Google Drive, GitHub, Linear and Spotify next to the first five.
+  Still nothing that can send, change or delete.
+- [x] **More faces** for what you do and what the AI does.
+- [x] **A dock**, and different behaviour in the dock and on the go.
+- [x] **A dashboard**: chat, timers, research and every setting, and a setup in which Yamper asks.
+- [~] **Tried with real accounts and on a real Pi.** *Only with stand-ins and simulated Yampers.*

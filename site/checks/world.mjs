@@ -2,13 +2,16 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { cpus, loadavg } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
 import { LOGINS } from './stand-ins.mjs';
 
 export const SITE = new URL('..', import.meta.url).pathname, REPO = new URL('../..', import.meta.url).pathname;
 export const PYTHON = [`${REPO}software/.venv/bin/python`, 'python3'].find(p => p === 'python3' || existsSync(p));
 const wrangler = `${SITE}node_modules/.bin/wrangler`;
-export async function until(test, what, ms = 60e3) { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) { const found = await test(); if (found) return found; } throw new Error(`waited too long for ${what}`); }
+/** On a computer that is busy with other things everything takes longer, and that is not a mistake. */
+export const patience = ms => ms * Math.min(Math.max(loadavg()[0] / cpus().length, 1), 8);
+export async function until(test, what, ms = 60e3) { for (const end = Date.now() + patience(ms); Date.now() < end; await wait(50)) { const found = await test(); if (found) return found; } throw new Error(`waited too long for ${what}`); }
 
 /** Is something on this port already, on either kind of localhost? */
 const taken = port => Promise.all(['127.0.0.1', '::1'].map(host => new Promise(done => { const s = connect({ port, host }); s.once('connect', () => { s.destroy(); done(true); }); s.once('error', () => done(false)); }))).then(all => all.includes(true));
@@ -43,13 +46,15 @@ export class Yamper {
   start() {
     if (this.updates) execFileSync(PYTHON, ['-m', 'yamper.preflight'], { ...this.options, stdio: 'pipe' }); this.starts += 1;
     this.process = spawn(PYTHON, ['-m', 'yamper', '--simulate', '--site', this.site], { ...this.options, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.process.stdin.on('error', () => { }); // it stopped while something was typed
     let rest = '';
     this.process.stdout.on('data', d => { this.log += d; const lines = (rest + d).split('\n'); rest = lines.pop(); for (const line of lines) if (line.startsWith('STATE ')) this.states.push(JSON.parse(line.slice(6))); });
     this.process.stderr.on('data', d => { this.log += d; });
     this.process.on('exit', code => { if (!this.stopping && code !== 0 && this.starts < 9) setTimeout(() => this.start(), 300); });
   }
-  do(...lines) { for (const line of lines) this.process.stdin.write(line + '\n'); }
-  async state() { const n = this.states.length; this.do(':state'); return until(() => this.states[n], 'the state of a Yamper'); }
+  do(...lines) { for (const line of lines) if (this.process.stdin.writable) this.process.stdin.write(line + '\n'); }
+  /** A question that arrives just when it restarts is lost, so ask again after a while. */
+  async state() { const n = this.states.length; let asked = 0; return until(() => { if (Date.now() - asked > 3000) { asked = Date.now(); this.do(':state'); } return this.states[n]; }, 'the state of a Yamper'); }
   until(test, what, ms) { return until(async () => { const s = await this.state().catch(() => null); return s && test(s) && s; }, what, ms); }
   async stop() { this.stopping = true; await end(this.process, 'SIGTERM'); }
 }
