@@ -39,6 +39,17 @@ _LIKE = re.compile(
     r"([a-z][a-z' -]{1,40}?)(?: (?:and i|but|because|so|very much|a lot)\b.*)?$"
 )
 _FAVOURITE = re.compile(_LEAD + r"my favou?rite ([a-z ]{2,24}?) is ([a-z0-9][a-z0-9' -]{0,40})$")
+# To tell "I like Alice and you" from "I am seven and you have two eyes".
+_CLAUSE = frozenset({"", "that", "because", "if", "when", "so"})
+_JOINING = frozenset({"and", "or", "but"})
+_AFTER_OBJECT = frozenset(
+    """and or but because so if when that too both all most best more a the very to for with in on
+    at from""".split()
+)
+_BETWEEN = frozenset(
+    """really also always still never just only often usually sometimes actually probably
+    definitely""".split()
+)
 _VAGUE = frozenset({"it", "that", "this", "you", "them", "him", "her", "to", "when", "what", "how"})
 
 
@@ -73,15 +84,18 @@ def from_speaker(text: str) -> str:
         "you": "me",
     }
     verbs = {("i", "am"): "are", ("i", "was"): "were", ("you", "are"): "am", ("you", "were"): "was"}
-    starts = ("", "that", "and", "but", "because", "if", "when", "or", "so")
+    said = text.split()
     words = []
-    before = ""
-    for word in text.split():
+    before = subject = ""
+    for word, after in zip(said, [*said[1:], "and"], strict=False):
         lowered = word.lower()
-        if lowered == "you" and before in starts:
+        starts = before in _CLAUSE or (before in _JOINING and after.lower() not in _AFTER_OBJECT)
+        if lowered == "you" and starts:
             words.append("I")  # "you have two eyes", but "I like you"
         else:
-            words.append(verbs.get((before, lowered)) or swaps.get(lowered, word))
+            words.append(verbs.get((subject, lowered)) or swaps.get(lowered, word))
+        if lowered not in _BETWEEN:
+            subject = lowered  # "I really am" is still about "I"
         before = lowered
     return " ".join(words)
 

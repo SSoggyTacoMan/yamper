@@ -9,11 +9,12 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import TZPATH
 
 import numpy as np
 import pytest
 from dotenv import dotenv_values
-from yamper import battery, config, errors, resources, state
+from yamper import battery, clock, config, errors, resources, state
 from yamper.clock import VirtualClock
 from yamper.face import blank
 from yamper.hardware import OledDisplay
@@ -54,6 +55,7 @@ def robot():
         (Timers, {"timers": 5}),
         (Timers, {"timers": [{"id": 1, "kind": "alarm", "due": INFINITE}]}),
         (Mood, {"energy": NAN, "happiness": INFINITE, "updated": NAN}),
+        (Mood, {"energy": 10**400, "happiness": 10**400, "updated": 10**400}),
     ],
 )
 def test_damaged_state_files_do_not_stop_yamper(kind, data, tmp_path):
@@ -96,8 +98,27 @@ def test_leftovers_in_the_speech_cache_are_cleaned():
     for file in (leftover, speech):
         file.write_bytes(b"x")
         os.utime(file, (1, 1))
-    resources.clean_temporary_files()
+    assert resources.clean_temporary_files() == 1
     assert not leftover.exists() and speech.exists()
+
+
+def test_a_leftover_that_cannot_be_deleted_does_not_stop_the_start(monkeypatch):
+    folder = state.state_dir() / "cache" / "speech"
+    folder.mkdir(parents=True)
+    files = [folder / f".{name}.wav.x1y2z3w4" for name in ("stuck", "fine")]
+    for file in files:
+        file.write_bytes(b"x")
+        os.utime(file, (1, 1))
+    unlink = Path.unlink
+
+    def refuse(self, *args, **kwargs):
+        if self == files[0]:
+            raise PermissionError
+        unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert resources.clean_temporary_files() == 1
+    assert [file.exists() for file in files] == [True, False]
 
 
 # --- Memory ---
@@ -143,6 +164,12 @@ def test_a_changed_opinion_replaces_the_old_one():
         ("I was born in May", "you were born in May"),
         ("the red ball is yours", "the red ball is mine"),
         ("I like you", "you like me"),
+        ("", ""),
+        ("I like Alice and you", "you like Alice and me"),
+        ("I like you and you like me", "you like me and I like you"),
+        ("I like Alice and you because you are kind", "you like Alice and me because I am kind"),
+        ("I really am happy", "you really are happy"),
+        ("I wake up at 7 am", "you wake up at 7 am"),
         ("I am seven and you have two eyes", "you are seven and I have two eyes"),
     ],
 )
@@ -225,6 +252,39 @@ def test_alarm_after_the_clocks_change_is_on_time(monkeypatch):
     now = VirtualClock(start=evening.timestamp()).now()
     alarm = parse_clock("7:30 am", now)
     assert alarm.timestamp() == datetime.fromisoformat("2026-03-29T07:30:00+02:00").timestamp()
+
+
+@pytest.fixture
+def system_timezone(monkeypatch, tmp_path):
+    """A computer in Amsterdam without TZ; returns the path of its timezone file."""
+    file = tmp_path / "localtime"
+    source = next(Path(p) / "Europe/Amsterdam" for p in TZPATH if Path(p).is_dir())
+    file.write_bytes(source.read_bytes())
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setattr(clock, "LOCALTIME", file)
+    clock._system_timezone.cache_clear()
+    yield file
+    clock._system_timezone.cache_clear()
+
+
+def test_an_empty_tz_is_utc_and_a_missing_one_is_the_computer(system_timezone, monkeypatch):
+    summer = datetime.fromisoformat("2026-07-01T12:00:00+00:00").timestamp()
+    assert VirtualClock(start=summer).now().hour == 14
+    try:
+        monkeypatch.setenv("TZ", "")
+        time.tzset()
+        assert VirtualClock(start=summer).now().hour == 12
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_a_cut_off_timezone_file_does_not_stop_or_hang_yamper(system_timezone):
+    whole = system_timezone.read_bytes()
+    for size in (0, 3, 30, 60, len(whole) // 2, len(whole) - 20, len(whole) - 1):
+        system_timezone.write_bytes(whole[:size])
+        clock._system_timezone.cache_clear()
+        assert VirtualClock().now().tzinfo is not None
 
 
 def test_battery_does_not_wait_for_a_server_that_keeps_the_line_open():

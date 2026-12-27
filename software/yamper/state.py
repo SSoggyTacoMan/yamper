@@ -63,7 +63,10 @@ def as_number(value: Any, default: float = 0.0) -> float:
     """A normal number. JSON files can also contain NaN and Infinity, which spread."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    return value if math.isfinite(value) else default
+    try:
+        return value if math.isfinite(value) else default
+    except OverflowError:  # a whole number too large to calculate with
+        return default
 
 
 class JsonFile:

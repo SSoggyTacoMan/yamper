@@ -95,6 +95,10 @@ def clean_temporary_files(older_than: float = 3600.0) -> int:
                 continue
     for folder in (state_dir(), state_dir() / "cache" / "speech"):
         for leftover in folder.glob(".*.??????*"):
-            if leftover.is_file() and leftover.stat().st_mtime < oldest:
-                leftover.unlink(missing_ok=True)
+            try:
+                if leftover.is_file() and leftover.stat().st_mtime < oldest:
+                    leftover.unlink()
+                    removed += 1
+            except OSError:
+                continue
     return removed
