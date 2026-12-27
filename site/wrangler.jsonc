@@ -21,7 +21,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Household", "Lobby"] }],
   // The id comes from "wrangler d1 create yamper", see docs/WEBSITE.md.
   "d1_databases": [
-    { "binding": "DB", "database_name": "yamper", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "yamper", "database_id": "bdce257b-44dc-4b5f-9a5c-fc19cfb60a37" }
   ],
   "send_email": [{ "name": "EMAIL" }],
   "vars": {

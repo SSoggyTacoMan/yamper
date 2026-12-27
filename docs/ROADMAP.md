@@ -193,7 +193,7 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
 ## 8. Website, dial and one coherent whole (26 December 2026)
 
 - [x] **A real website** instead of the design with pretend data: everything on it is what a
-  Yamper reports, a change waits until Yamper confirms it. *Not online yet; `docs/WEBSITE.md`.*
+  Yamper reports, a change waits until Yamper confirms it. *Online since 27 December 2026; `docs/WEBSITE.md`.*
 - [x] **Households and pairing**: login by mail, only the admin lets people in, a code that works
   once, and a Yamper that must be given away before someone else can have it.
 - [x] **A small dial** with a spoken menu that needs no internet, in the case, wiring and guides.

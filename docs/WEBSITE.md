@@ -1,6 +1,6 @@
 # The website
 
-`yamper.ssoggy.com` shows your Yamper as it is right now, and changes it. It is not online yet; what has to happen first is under **Putting it online**.
+`yamper.ssoggy.com` shows your Yamper as it is right now, and changes it. It has been online since 27 December 2026, without connected apps for now; how that was done is under **Putting it online**.
 
 ## Try it on your own computer
 
@@ -81,11 +81,11 @@ Sometimes it says that the local runtime of Cloudflare crashed. That is the prog
 
 ## Putting it online
 
-Ask yourself first whether you want it online: from then on it is live, and changes to it follow the rules for maintenance.
+The site is live, so changes to it follow the rules for maintenance. Steps 1 to 4 and 6 are done; the key for Composio is still a placeholder, so step 5 is open. These are the steps from the start:
 
 1. **Cloudflare.** Log in with `npx wrangler login`. The domain `ssoggy.com` must be in that account.
 2. **Database.** `npx wrangler d1 create yamper`, and put the id in `site/wrangler.jsonc`. Then `npx wrangler d1 migrations apply yamper --remote`.
-3. **Mail.** `npx wrangler email sending enable yamper.ssoggy.com`, and wait until it is verified.
+3. **Mail.** `npx wrangler email sending enable yamper.ssoggy.com`, and wait until it is verified. On the free plan of Cloudflare, mail only goes to addresses that are verified in your account under Email Routing, so add someone there before you let them in. Mail to any other address needs Workers Paid.
 4. **Secrets.** `npx wrangler secret put ADMIN_EMAIL` (the address you log in with) and `npx wrangler secret put COMPOSIO_API_KEY`.
 5. **Apps.** In [Composio](https://platform.composio.dev), make an auth config for every app you want. Spotify needs your own app from the [Spotify dashboard](https://developer.spotify.com/dashboard), and Premium to play music; the others work with the login of Composio. Put their ids (`ac_…`) in `COMPOSIO_AUTH` in `site/wrangler.jsonc`. An app without an id is not on the page.
-6. **Go.** `npm run deploy`. Open the site, log in, and pair a Yamper.
+6. **Go.** `npm run deploy`. A redirect rule in Cloudflare sends `http://yamper.ssoggy.com` to `https://`. Open the site, log in, and pair a Yamper.
