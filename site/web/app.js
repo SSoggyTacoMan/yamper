@@ -1,5 +1,6 @@
-import { contrast, isColour, stage as background, theme, THEMED } from './colour.js';
+import { contrast, icon, isColour, stage as background, theme, THEMED } from './colour.js';
 import { Face } from './face.js';
+import ICON from './icon.svg';
 import { GO, I, X } from './icons.js';
 import { ask, Home, Problem } from './net.js';
 
@@ -84,6 +85,7 @@ function paint(tone) {
   // What Yamper does has a background of its own; only the quiet one follows the case.
   root.dataset.tone = tone; const at = tone ? read() : look, found = background(at['--stage'], at['--stage-ink'], tone === 'off' ? '#98999b' : body, dial);
   for (const v of THEMED) root.style.setProperty(v, look[v]); root.style.setProperty('--stage', found.colour); root.style.setProperty('--stage-ink', found.ink);
+  const tab = $('link[rel=icon]'), drawn = 'data:image/svg+xml,' + encodeURIComponent(icon(ICON, body)); if (tab.href !== drawn) tab.href = drawn;
   $('meta[name=theme-color]').content = found.colour; model?.paint({ body, dial });
 }
 function pose(n) {

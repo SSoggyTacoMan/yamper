@@ -1,6 +1,6 @@
 // Checks that need no browser: the colours on every background, and the eyes of page and robot.
 import { readFileSync as read } from 'node:fs';
-import { contrast, distance, stage, theme, THEMED } from '../web/colour.js';
+import { contrast, distance, icon, stage, theme, THEMED } from '../web/colour.js';
 import { REPO, SITE } from './world.mjs';
 
 let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', what, more); };
@@ -16,6 +16,11 @@ for (const [tone, wanted, ink] of tones) for (const body of tone === 'off' ? ['#
 }
 ok(`the case is visible on every background (${count} combinations)`, !near.length, near.slice(0, 3).join(' | ')); ok('the words are readable on every background', !unread.length, unread.slice(0, 3).join(' | ')); ok('the dial is visible too', dialNear < count / 100, `${dialNear} close`);
 ok('the approved colours do not move', tones.every(([, wanted, ink]) => { const s = stage(wanted, ink, '#ec5a22', '#f6ead2'); return s.colour === wanted && s.ink === ink; }));
+
+// The icon in the tab.
+const svg = read(`${SITE}web/icon.svg`, 'utf8'), lines = body => icon(svg, body).match(/stroke="(#\w{6})"/)[1];
+ok('the icon follows the case, and orange keeps the approved one', icon(svg, '#ec5a22') === svg && [...named, ...grid].every(c => icon(svg, c).includes(`fill="${c}"`)));
+const lost = [...named, ...grid].filter(c => distance(lines(c), c) < .15); ok('its mouth is visible on every case', !lost.length, lost.slice(0, 3).join(' '));
 
 // The theme of the whole site, for every case, in light and dark.
 const [lightCss, darkCss] = [...css.matchAll(/:root\{([^}]*--accent:[^}]*)\}/g)].map(m => Object.fromEntries([...m[1].matchAll(/(--[\w-]+):(#\w+)/g)].map(x => [x[1], x[2].length === 4 ? '#' + [...x[2].slice(1)].map(c => c + c).join('') : x[2].slice(0, 7)]))), faint = []; let themes = 0;

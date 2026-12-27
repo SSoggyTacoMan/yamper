@@ -27,6 +27,13 @@ export function stage(wanted, ink, body, dial) {
   return { colour, ink: [ink, '#0b1a1f', '#ffffff'].find(i => contrast(i, colour) >= READ) || (contrast('#ffffff', colour) > contrast('#000000', colour) ? '#ffffff' : '#000000') };
 }
 
+/** The icon in the tab, in the colour of the case. The lines of the mouth are a darker shade, or a lighter one on a dark case. */
+export function icon(svg, body, approved = '#ec5a22') {
+  if (body === approved) return svg;
+  const [L, a, b] = lab(body), line = hex([L > .45 ? L * .55 : L + .25, a * .6, b * .6]);
+  return svg.replace(approved, body).replace('#7a2a0d', line);
+}
+
 /** The names in style.css that follow the case. */
 export const THEMED = ['--bg', '--card', '--raise', '--track', '--stage', '--stage-ink', '--accent', '--accent-text', '--on'];
 const over = (top, under, part) => { const a = rgb(top), b = rgb(under); return '#' + a.map((v, i) => Math.round(v * part + b[i] * (1 - part)).toString(16).padStart(2, '0')).join(''); };
