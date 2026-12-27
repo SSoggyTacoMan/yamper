@@ -28,12 +28,14 @@ const show = process.argv.includes('--show'), safari = await webkit.launch({ hea
 
 async function open(browser, name, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1512, height: 860 }, ...options }), p = await context.newPage(); p.setDefaultTimeout(patience(40e3)); p.name = name;
+  p.on('crash', () => console.log(`note the browser gave up on the page "${name}", which happens when the memory of this computer is full`));
   // The last clicks and messages, to understand a check that fails now and then.
   p.story = []; const note = t => { p.story.push(`${new Date().toISOString().slice(17, 23)} ${t}`.slice(0, 190)); if (p.story.length > 40) p.story.shift(); };
   p.on('websocket', w => { note('connected'); w.on('framesent', f => note(`> ${f.payload}`)); w.on('framereceived', f => note(`< ${f.payload}`)); w.on('close', () => note('connection closed')); });
   await context.exposeFunction('noteClick', note); await context.addInitScript(() => { for (const k of ['pointerdown', 'pointerup', 'click']) addEventListener(k, e => globalThis.noteClick(`${k} ${e.target.nodeName} #${e.target.id} .${e.target.className} "${(e.target.innerText || '').slice(0, 20)}" open=${document.querySelector('dialog')?.open}`), true); });
   p.on('pageerror', e => errors.push(`${name}: ${e}`)); p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/status of 40[134]|GPU stall|WebGL/.test(m.text()) && !(name === 'guest' && /apply a stylesheet/.test(m.text())) /* Playwright's own, for the pictures */) errors.push(`${name}: ${m.text()}`); }); return p;
 }
+let finished = false; for (const [n, b] of [['WebKit', safari], ['Chromium', chrome]]) b.on('disconnected', () => { if (!finished) console.log(`note ${n} itself stopped, for example because the memory of this computer is full`); });
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' };
 const picture = (p, n) => p.screenshot({ path: `${pictures}/${n}.png` }), title = p => p.innerText('#say h1').catch(() => ''), says = (p, t, ms) => p.waitForFunction(t => document.querySelector('#say')?.innerText.includes(t), t, { timeout: patience(ms || 40e3) }).then(() => true, () => false);
 const tab = async (p, t) => { await p.evaluate(() => document.querySelector('dialog').close()); await p.click(`#tabs [data-tab=${t}]`); await p.waitForFunction(t => location.hash === '#' + t && !document.querySelector('main.sk'), t); };
@@ -155,4 +157,4 @@ const crashes = site.log().split('The Workers runtime crashed unexpectedly').len
 if (crashes) console.log(`note the local runtime of Cloudflare crashed ${crashes} time(s) and was started again`);
 const wrong = errors.filter(e => !(crashes && LOST.test(e))), odd = site.log().split('\n').filter(l => /\[ERROR\]|ERROR|request failed|Uncaught/i.test(l) && !(crashes && (ITS_OWN.test(l) || /stack: [0-9a-f]{6,}/.test(l))));
 ok('no errors in the pages', !wrong.length, [...new Set(wrong)].join('\n     ')); ok('no errors on the server', !odd.length, odd.slice(0, 5).join('\n'));
-await Promise.all([safari.close(), chrome.close(), ...robots.map(r => r.stop())]); await site.close(); outside.close(); console.log(bad ? `\n${bad} problems` : '\nAll good'); process.exit(bad ? 1 : 0);
+finished = true; await Promise.all([safari.close(), chrome.close(), ...robots.map(r => r.stop())]); await site.close(); outside.close(); console.log(bad ? `\n${bad} problems` : '\nAll good'); process.exit(bad ? 1 : 0);
