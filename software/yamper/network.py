@@ -77,6 +77,7 @@ class Network:
         self.saved: list[str] = []  # names only, for the website
         self.problem = ""  # shown on the WiFi page after a failed attempt
         self.failed = ""  # the same in one word, for the eyes and the voice
+        self.tries = 0  # how many attempts failed
         self.networks: list[Any] = []
         self._since = self._clock.monotonic()
         self._misses = 0
@@ -240,6 +241,7 @@ class Network:
             self._become(ONLINE if self._wifi.internet_ok() else OFFLINE)
             return 1.0
         self.problem = PROBLEMS[self.failed].format(name)
+        self.tries += 1
         if came_from_setup:
             return self._open_hotspot()
         self._become(STARTING)  # NetworkManager goes back to the previous network

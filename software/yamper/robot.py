@@ -58,6 +58,18 @@ CLOCK_AFTER_SECONDS = 20.0
 SPIN_CLICKS, SPIN_SECONDS = 14, 1.2  # turning the dial like this makes anyone dizzy
 IDLE_LINE = "I'm going to turn off soon. Press my button to keep me awake."
 SHUTDOWN_FAILED_LINE = "I'm not allowed to turn myself off. Please check my setup."
+WIFI_TELL_SECONDS = 120.0  # after starting; a router that fails at night gets no speech
+FIRST_LINE = "Hi! I'm awake! First I need your WiFi."
+ONLINE_LINE = "It works, I'm online! Now look at my website."
+ONLINE_AGAIN_LINE = "It works, I'm online again!"
+NO_INTERNET_LINE = "I'm on the WiFi, but it has no internet."
+PRESS_LINE = "Found you! Press my dial."
+# Why joining a network failed: what the eyes show, and what Yamper says.
+WIFI_FAILED = {
+    "password": ("wrong password", "That password is not right. Pick Yamper Setup once more."),
+    "missing": ("WiFi not found", "I can't find that WiFi. Pick Yamper Setup once more."),
+    "failed": ("that did not work", "That did not work. Pick Yamper Setup once more."),
+}
 OFFLINE_LINES = (
     *(errors.SPOKEN[kind] for kind in (errors.OFFLINE, errors.UNAVAILABLE, errors.TIMEOUT)),
     *(errors.SPOKEN[kind] for kind in (errors.NO_KEY, errors.AUTH, errors.NO_SPEECH)),
@@ -66,6 +78,8 @@ OFFLINE_LINES = (
     IDLE_LINE,
     MIC_LINE,
     "Time's up!",
+    *(FIRST_LINE, ONLINE_LINE, ONLINE_AGAIN_LINE, NO_INTERNET_LINE, PRESS_LINE),
+    *(line for _, line in WIFI_FAILED.values()),
     *menu.LINES,
 )
 
@@ -165,6 +179,9 @@ class Robot:
         self._mood_at = 0.0
         self._resources_at = self.clock.monotonic()
         self._greeted = False
+        self.wifi_told = False  # how to join the hotspot, once until it is online
+        self._wifi_tries = 0
+        self._came_from_setup = False
         self._pressed = False
         self._confirmed = False
         self._quiet = False
@@ -274,7 +291,10 @@ class Robot:
             self._menu_wanted = True
             self._hush.set()  # its own sentence can wait, a conversation or an alarm cannot
         if moved.tapped:
-            self.settings.set("muted", not self.settings.muted)
+            if self.link and self.link.asking:
+                self.link.confirm()
+            else:
+                self.settings.set("muted", not self.settings.muted)
         if moved.clicks:
             now = self.clock.monotonic()
             self._spin = [s for s in self._spin if now - s[0] < SPIN_SECONDS]
@@ -625,6 +645,12 @@ class Robot:
         self.eyes.set_emotion("excited")
         self.voice.effect("success")
 
+    def cheer(self) -> None:
+        """Something was chosen during the setup."""
+        self.wake(quiet=True)
+        self.react("excited", 1.6)
+        self.voice.chirp("success")
+
     def pet(self) -> None:
         if self.asleep:
             self.wake()
@@ -767,8 +793,51 @@ class Robot:
                 self.portal.start()
         elif self.portal:
             self.portal.stop()
+        self._tell_about_setup()
         if self.link and self.link.code:
             self.touch()  # stay awake while someone may be reading the code
+
+    def _tell_about_setup(self) -> None:
+        """Say what to do when the hotspot opens, and how joining a network ended."""
+        net = self.net
+        if net.state == network.SETUP:
+            self._came_from_setup = True
+            if net.tries != self._wifi_tries and net.failed:
+                self._wifi_tries = net.tries
+                self.wifi_told = True
+                shown, line = WIFI_FAILED[net.failed]
+                self._tell(line, "wifi_error", text=shown)
+            elif not self.wifi_told and self._greeted:
+                self.wifi_told = True
+                if self.clock.monotonic() - self._started < WIFI_TELL_SECONDS:
+                    self._tell(menu.WIFI_LINE, *self._hotspot())
+        elif net.state == network.CONNECTING:
+            self.touch()
+        elif self._came_from_setup and net.state in (network.ONLINE, network.OFFLINE):
+            self._came_from_setup = self.wifi_told = False
+            if net.online:
+                self.wake(quiet=True)
+                self.say(ONLINE_AGAIN_LINE if self.has_home() else ONLINE_LINE, "excited")
+            elif net.name:
+                self._tell(NO_INTERNET_LINE, "wifi_error")
+
+    def _tell(self, line: str, state: str, data: dict[str, Any] | None = None, **more: Any) -> None:
+        """Say a line while the eyes show something else than a talking face."""
+        self.wake(quiet=True)
+        self.eyes.set_state(state, **(data or {}), **more)
+        self.speak(line, quick=not self.net.online)
+
+    @staticmethod
+    def _hotspot() -> tuple[str, dict[str, Any]]:
+        return "wifi_setup", {
+            "ssid": config.WIFI_SETUP_AP_SSID,
+            "password": config.WIFI_SETUP_AP_PASSWORD,
+        }
+
+    def ask_for_press(self) -> None:
+        """Someone on the website found this Yamper, and wants to know that it is this one."""
+        if self.link and self.link.asking:
+            self._tell(PRESS_LINE, "press_dial")
 
     def _greet(self, now: float) -> None:
         """Say hello once after starting, as soon as there is a voice to do it with."""
@@ -779,6 +848,9 @@ class Robot:
         if 0 <= self.clock.time() - last_seen < RECENTLY_SEEN_SECONDS:
             return  # only a restart; nobody wants a speech for that
         first_time = self.skills.first_time
+        if first_time and not self.net.online:
+            self.say(FIRST_LINE, "excited")
+            return  # the name comes later, on the website
         owner = self.settings.owner_name
         line = persona.greeting(
             owner,
@@ -896,10 +968,13 @@ class Robot:
         if self.updating:
             return "updating", {}
         if self.net.state == network.SETUP:
-            return "wifi_setup", {
-                "ssid": config.WIFI_SETUP_AP_SSID,
-                "password": config.WIFI_SETUP_AP_PASSWORD,
-            }
+            if self.net.failed and now % 8 < 4:
+                return "wifi_error", {"text": WIFI_FAILED[self.net.failed][0]}
+            return self._hotspot()
+        if self.net.state == network.CONNECTING:
+            return "wifi_try", {}
+        if self.link and self.link.asking:
+            return "press_dial", {}
         if self.link and (code := self.link.code):
             return "words", {"left": code[:2], "right": code[2:]}
         if self.net.state == network.STARTING and not self._greeted:

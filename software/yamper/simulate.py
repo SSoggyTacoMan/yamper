@@ -269,6 +269,8 @@ def render_frames(
         "goodbye",
         "wifi_error",
         "wifi_setup",
+        "wifi_try",
+        "press_dial",
         "setup_needed",
         "error",
         "low_battery",

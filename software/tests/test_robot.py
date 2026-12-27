@@ -3,7 +3,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from yamper import battery, service
+from yamper import battery, menu, network, service
 from yamper import robot as robot_module
 from yamper.simulate import SimBattery
 from yamper.timers import ALARM, REMINDER
@@ -178,7 +178,7 @@ def test_offline_and_missing_key_show_between_normal_eyes(robot):
         shown.add(robot.eyes.state)
     assert shown == {"idle", "setup_needed"}
 
-    robot.link = SimpleNamespace(code="K7M4", paired=False)
+    robot.link = SimpleNamespace(code="K7M4", paired=False, asking=False)
     robot.tick()
     assert robot.eyes.state == "words"
     assert robot.eyes.face.data == {"left": "K7", "right": "M4"}
@@ -190,6 +190,62 @@ def test_setup_hotspot_shows_how_to_connect(robot):
     robot.tick()
     assert robot.eyes.state == "wifi_setup"
     assert robot.eyes.face.data["ssid"] == "Yamper Setup"
+
+
+def test_a_new_yamper_asks_for_wifi_out_loud_and_follows_what_happens():
+    robot = make_robot(greeted=False, online=False)
+    net, eyes, spoken = robot.net, robot.eyes, []
+    speak = robot.speak  # a line that is said again comes from the cache
+    robot.speak = lambda line, **options: spoken.append(line) or speak(line, **options)
+    robot.test.clock.advance(21)
+    net.step()
+    robot.tick()
+    robot.tick()
+    assert spoken == ["Hi! I'm awake! First I need your WiFi.", menu.WIFI_LINE]
+    robot.tick()
+    assert len(spoken) == 2 and eyes.state == "wifi_setup"
+
+    for count in (1, 2):  # the same mistake twice is told twice
+        net.connect("Home", "wrong-password")
+        net.step()
+        robot.tick()
+        assert spoken[-1].startswith("That password is not right") and len(spoken) == 2 + count
+    shown = set()
+    for _ in range(8):
+        robot.test.clock.advance(1)
+        robot.tick()
+        shown.add((eyes.state, eyes.face.data.get("text")))
+    assert shown == {("wifi_error", "wrong password"), ("wifi_setup", None)}
+
+    net._become(network.CONNECTING)
+    robot.tick()
+    assert eyes.state == "wifi_try"
+    net._become(network.SETUP)
+    net.connect("Home", "good-password")
+    net.step()
+    robot.tick()
+    robot.tick()
+    assert spoken[-1] == "It works, I'm online! Now look at my website." and len(spoken) == 5
+    robot.light.close()
+
+
+def test_a_router_that_fails_later_gets_no_speech(robot):
+    robot.test.clock.advance(3600)
+    robot.net.open_setup()
+    robot.net.step()
+    robot.tick()
+    assert robot.ai.spoken == [] and robot.eyes.state == "wifi_setup"
+
+
+def test_wifi_without_internet_is_told(robot):
+    robot.net.open_setup()
+    robot.net.step()
+    robot.tick()
+    robot.net._wifi.internet_ok = lambda: False
+    robot.net.connect("Hotel", "")
+    robot.net.step()
+    robot.tick()
+    assert robot.ai.spoken[-1] == "I'm on the WiFi, but it has no internet."
 
 
 def test_forget_everything_leaves_no_trace(robot, tmp_path):

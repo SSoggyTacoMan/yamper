@@ -97,8 +97,8 @@ STATES: dict[str, Look] = {
 
 # Screens with a picture or text instead of eyes.
 SCREENS = frozenset(
-    """wifi_error wifi_setup setup_needed error low_battery battery charging clock timer alarm level
-    muted words menu power_off updating""".split()
+    """wifi_error wifi_setup wifi_try press_dial setup_needed error low_battery battery charging
+    clock timer alarm level muted words menu power_off updating""".split()
 )
 
 # One pixel of the picture is 0.17 mm. A capital of this size is 15 pixels, or 2.5 mm high,
@@ -488,11 +488,28 @@ class Face:
 
     def _draw_wifi_error(self, left: Any, right: Any, age: float) -> None:
         self._wifi(left, crossed=True)
-        _lines(right, "no internet")
+        _lines(right, str(self.data.get("text") or "no internet"))
+
+    def _draw_wifi_try(self, left: Any, right: Any, age: float) -> None:
+        """The sign fills up from below, over and over."""
+        self._wifi(left, arcs=int(age * 2.5) % 4)
+        _lines(right, "trying…")
+
+    def _draw_press_dial(self, left: Any, right: Any, age: float) -> None:
+        """The dial from the side, and an arrow that pushes it down."""
+        down = max(math.sin(age * 5), 0.0) * 5
+        left.rounded_rectangle(
+            [38 * S, (38 + down) * S, 90 * S, 60 * S], 5 * S, outline=1, width=int(4 * S)
+        )
+        left.line([28 * S, 61 * S, 100 * S, 61 * S], fill=1, width=int(4 * S))
+        left.line([CX, (3 + down) * S, CX, (20 + down) * S], fill=1, width=int(6 * S))
+        tip = [(52, 18 + down), (76, 18 + down), (64, 32 + down)]
+        left.polygon([(x * S, y * S) for x, y in tip], fill=1)
+        _lines(right, "Press my dial")
 
     @staticmethod
-    def _wifi(draw: Any, crossed: bool = False) -> None:
-        for radius in (32, 22, 12):
+    def _wifi(draw: Any, crossed: bool = False, arcs: int = 3) -> None:
+        for radius in (12, 22, 32)[:arcs]:
             box = [CX - radius * S, (46 - radius) * S, CX + radius * S, (46 + radius) * S]
             draw.arc(box, 225, 315, fill=1, width=int(4 * S))
         draw.ellipse([CX - 3 * S, 43 * S, CX + 3 * S, 49 * S], fill=1)

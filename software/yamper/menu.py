@@ -139,6 +139,7 @@ class Menu:
                 robot.ask_for_pairing()
                 self._finish(CODE_LINE)
         elif item == WIFI:
+            robot.wifi_told = True  # said here, so not once more when it opens
             if robot.net.state != network.SETUP:
                 robot.net.open_setup()
             self._finish(WIFI_LINE)

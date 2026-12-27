@@ -276,6 +276,7 @@ def test_holding_stops_a_sentence_and_opens_the_menu(robot):
 LONG = "Take the enormous pizza out of the oven"
 WORST = {
     "wifi_setup": [{"ssid": "Yamper Setup"}, {"ssid": "X" * 32, "password": "W" * 20}],
+    "wifi_error": [{}, {"text": "wrong password"}, {"text": "WiFi not found"}],
     "words": [{"left": "W8", "right": "M4"}, {"left": "yamper.", "right": "ssoggy.com"}],
     "menu": [{"left": item, "at": 0, "count": 6} for item in menu.ITEMS]
     + [{"left": "Wake word", "right": name} for _, name in menu.WAKE_WORDS],

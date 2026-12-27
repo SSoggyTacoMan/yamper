@@ -142,8 +142,8 @@ function battery(g, percent, bolt) {
   g.lineWidth = 3; g.beginPath(); g.roundRect(21.5, 15.5, 77, 33, 6); g.stroke(); g.fillRect(101, 25, 6, 14); g.fillRect(26, 20, 68 * clamp(percent, 0, 100) / 100, 24);
   if (bolt) { const p = [[66, 16], [50, 35], [60, 35], [54, 49], [72, 28], [61, 28]]; poly(g, p); g.strokeStyle = '#000'; g.lineWidth = 2; poly(g, p, 1); g.strokeStyle = '#fff'; }
 }
-function wifi(g) {
-  for (const r of [32, 22, 12]) arc(g, CX, 46, r, 225, 315, 4); dot(g, CX, 46, 3); g.strokeStyle = '#000'; line(g, CX - 26, 54, CX + 26, 8, 9); g.strokeStyle = '#fff'; line(g, CX - 26, 54, CX + 26, 8, 4);
+function wifi(g, arcs = 3, crossed = true) {
+  for (const r of [12, 22, 32].slice(0, arcs)) arc(g, CX, 46, r, 225, 315, 4); dot(g, CX, 46, 3); if (!crossed) return; g.strokeStyle = '#000'; line(g, CX - 26, 54, CX + 26, 8, 9); g.strokeStyle = '#fff'; line(g, CX - 26, 54, CX + 26, 8, 4);
 }
 function hourglass(g, age) {
   line(g, 44, 6, 84, 6, 4); line(g, 44, 56, 84, 56, 4); g.lineWidth = 1; poly(g, [[48, 9], [80, 9], [64, 32]], 1); poly(g, [[48, 54], [80, 54], [64, 32]], 1);
@@ -153,7 +153,12 @@ const two = n => String(n).padStart(2, '0');
 export const SCREENS = {
   off() {},
   error(l, r) { for (const g of [l, r]) { line(g, 47, 15, 81, 49, 5); line(g, 47, 49, 81, 15, 5); } },
-  wifi_error(l, r) { wifi(l); lines(r, 'no internet'); },
+  wifi_error(l, r, d) { wifi(l); lines(r, d.text || 'no internet'); },
+  wifi_try(l, r, d, age) { wifi(l, (age * 2.5 | 0) % 4, false); lines(r, 'trying…'); },
+  press_dial(l, r, d, age) {
+    const down = Math.max(Math.sin(age * 5), 0) * 5; l.lineWidth = 4; l.beginPath(); l.roundRect(40, 40 + down, 48, 20 - down, 4); l.stroke(); line(l, 28, 61, 100, 61, 4);
+    line(l, CX, 3 + down, CX, 20 + down, 6); poly(l, [[52, 18 + down], [76, 18 + down], [64, 32 + down]]); lines(r, 'Press my dial');
+  },
   wifi_setup(l, r) { lines(l, 'Join WiFi'); lines(r, 'Yamper Setup'); },
   setup_needed(l, r) { l.lineWidth = 5; l.beginPath(); l.arc(36, 32, 11.5, 0, TAU); l.stroke(); line(l, 50, 32, 100, 32, 5); for (const x of [82, 96]) line(l, x, 32, x, 45, 5); lines(r, 'No AI yet'); },
   words(l, r, d) { text(l, d.left ?? '', 32, 46); text(r, d.right ?? '', 32, 46); },
