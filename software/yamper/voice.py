@@ -34,6 +34,7 @@ class Voice:
         self.cache_dir = cache_dir or state_dir() / "cache" / "speech"
         self.on_level: Callable[[float], None] | None = None
         self.saying = ""  # the words that sound right now, for the website
+        self.silent = False  # someone types and wants to read the answer
         self._memory: OrderedDict[str, Clip] = OrderedDict()
         self._lock = threading.Lock()  # one sound at a time
         self._memory_lock = threading.Lock()
@@ -115,7 +116,7 @@ class Voice:
     # --- Playback ---
 
     def _gain(self) -> float:
-        return 0.0 if self.settings.muted else volume_gain(self.settings.volume)
+        return 0.0 if self.settings.muted or self.silent else volume_gain(self.settings.volume)
 
     def play(self, clip: Clip, cancel: threading.Event | None = None, text: str = "") -> bool:
         """Play a clip. Returns False when the speaker failed; cancelling is not a failure."""

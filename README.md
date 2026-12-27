@@ -1,6 +1,6 @@
 # Yamper
 
-A small talking robot pup you build yourself. It has two round OLED eyes, a mouth, one button, a small dial, and a battery that you charge with USB-C.
+A personal assistant in a small robot that you build yourself. Take it along in your bag, or put it in its dock and just talk to it. It has two expressive OLED eyes, one talk button, a small dial, and a battery that you charge with USB-C.
 
 ![Yamper](hardware/images/front.jpg)
 
@@ -9,12 +9,15 @@ A small talking robot pup you build yourself. It has two round OLED eyes, a mout
 ## What it does
 
 - **Talk.** Hold the button and speak, or tap it once and just speak. After an answer it listens for 8 more seconds, so you can go on without the button. Press while it talks to interrupt it.
+- **Finds things out.** It searches the web when it needs to, and when you say "research" it digs into a subject, tells you the result, and puts the whole report with its sources on the website.
+- **Knows your things**, if you connect them: Google Calendar, Todoist, Gmail, Notion, Slack, Google Drive, GitHub, Linear and Spotify. It can read, add an event or a to-do, and control the music. It can never send, change or delete.
+- **Shows what it does with its eyes.** A magnifying glass while it searches, sunglasses when you take it along, tears of laughter, a fly that it follows, and dizzy when you spin the dial.
+- **Is at home in two places.** In its dock it shows the time and stays awake during the day. On the go it saves its battery and can use the hotspot of your phone.
 - **Has a character.** Moods that change with the time, the battery and attention. It learns your name and remembers what you tell it, until you say "forget everything".
 - **Works without AI too.** Time, date, timers, alarms, reminders, volume, battery, jokes, dice and "what can you do" are answered on the robot itself.
 - **Can listen for "Hey Yamper"**, if you turn that on, and only while it is charging. Then you need no button. It is off by default.
 - **Has a dial.** Turn it for the volume, press it to mute, and hold it for a short menu that Yamper reads out loud.
-- **Has a website** that shows what your Yamper does right now: its eyes, battery, timers and what it knows about you. Change it from your phone and from your computer.
-- **Looks in your calendar and to-do list**, if you connect them. It can read and add, never send or delete.
+- **Has a dashboard** on the web, in the colour of your own Yamper. Chat with it, set timers, read its research, see what it knows, tell it in your own words how to be, and change everything else.
 - **Keeps private things private.** The light in the button is on while it records. Sound is never stored, conversations are never in the logs, and the website cannot read what Yamper knows.
 
 You need one AI service. The easiest is OpenRouter: log in on the website, and set how much it may cost in a month. A key for [Hack Club AI](https://ai.hackclub.com/dashboard), free for teenagers, or OpenAI works too. What you say goes to that service, and with the standard settings to Google to turn speech into text and back.

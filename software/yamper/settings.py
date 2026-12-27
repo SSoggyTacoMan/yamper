@@ -37,6 +37,7 @@ class Setting:
     choices: tuple[str, ...] | None = None
     help: str = ""
     kind_of: str = ""  # "color" for a text that must be a colour
+    longest: int = 60
 
 
 def _definitions(cfg: config.Config) -> list[Setting]:
@@ -67,6 +68,40 @@ def _definitions(cfg: config.Config) -> list[Setting]:
             cfg.learn_from_chat,
             "Personality",
             help='Remember simple facts such as "I like dinosaurs" without being asked.',
+        ),
+        Setting(
+            "wishes",
+            "How Yamper should be",
+            str,
+            "",
+            "Personality",
+            help="In your own words. It becomes part of the instructions for the AI.",
+            longest=600,
+        ),
+        Setting(
+            "talk_length",
+            "Length of answers",
+            str,
+            "normal",
+            "Personality",
+            choices=("short", "normal", "long"),
+        ),
+        Setting(
+            "web",
+            "Look things up on the web",
+            bool,
+            True,
+            "AI",
+            help="A search costs about a cent, and counts for the monthly limit.",
+        ),
+        Setting(
+            "when_docked",
+            "While charging",
+            str,
+            "clock",
+            "Eyes and light",
+            choices=("clock", "eyes", "sleep"),
+            help="Show the time, stay awake with open eyes, or sleep as usual. Not at night.",
         ),
         Setting("volume", "Volume", int, cfg.volume, "Sound", 0, 100),
         Setting("muted", "Muted", bool, False, "Sound"),
@@ -197,7 +232,7 @@ class Settings:
         if definition.kind is str:
             if not isinstance(value, str):
                 raise SettingError(f"{definition.label} must be text.")
-            text = " ".join(value.split())[:60]
+            text = " ".join(value.split())[: definition.longest]
             if definition.choices and text not in definition.choices:
                 raise SettingError(
                     f"{definition.label} must be one of: {', '.join(definition.choices)}."

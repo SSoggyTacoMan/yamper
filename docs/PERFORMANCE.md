@@ -61,7 +61,7 @@ Counted with `python tools/measure_traffic.py` in `software`: the real robot sof
 | One day | Sent by Yamper | Sent to Yamper | Messages | With TLS and TCP |
 |---|---|---|---|---|
 | Idle | 990 | 928 | 12 kB | 231 kB |
-| In use | 1184 | 1122 | 33 kB | 296 kB |
+| In use | 1184 | 1122 | 58 kB | 321 kB |
 
 "In use" is 40 questions, the website open three times for half an hour together, and sliders that move for half a minute. Most messages are heartbeats of one letter, every 90 seconds. Cloudflare answers those without waking the server, and does not charge for them.
 

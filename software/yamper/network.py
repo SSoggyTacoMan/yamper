@@ -31,6 +31,9 @@ class WifiCommands(Protocol):
     def connect(self, name: str, password: str) -> bool: ...
     def forget(self) -> None: ...
     def bars(self) -> int: ...
+    def saved_networks(self) -> set[str]: ...
+    def remember(self, name: str, password: str) -> bool: ...
+    def remove(self, name: str) -> None: ...
 
 
 class CredentialError(ValueError):
@@ -64,6 +67,7 @@ class Network:
         self.state = STARTING
         self.linked: Callable[[], bool] = lambda: False  # is the website connected?
         self.name: str | None = None
+        self.saved: list[str] = []  # names only, for the website
         self.problem = ""  # shown on the WiFi page after a failed attempt
         self.networks: list[Any] = []
         self._since = self._clock.monotonic()
@@ -95,6 +99,22 @@ class Network:
     def request_scan(self) -> None:
         self._scan_wanted = True
         self._wake.set()
+
+    def remember(self, name: Any, password: Any) -> bool:
+        """Save one more network, to use when it is in range. Yamper stays where it is."""
+        name, password = check_credentials(name, password)
+        done = self._wifi.remember(name, password)
+        self.look_at_saved()
+        return done
+
+    def remove(self, name: str) -> None:
+        """Forget one network, but never the one that is in use."""
+        if name != self.name:
+            self._wifi.remove(name)
+        self.look_at_saved()
+
+    def look_at_saved(self) -> None:
+        self.saved = sorted(self._wifi.saved_networks())
 
     def forget(self) -> None:
         """Forget every WiFi network, and wait for a new one."""

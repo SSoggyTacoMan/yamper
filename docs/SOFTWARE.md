@@ -17,7 +17,8 @@ Python 3.11 or newer. One process, one main loop.
 | `wake` | Listening for the wake word |
 | `dial`, `menu` | What someone does with the dial, and the menu behind a long press |
 | `link`, `sealed` | The one connection with the website, and what the server must not read |
-| `openrouter`, `apps` | The login and the monthly limit, and looking in calendar and to-dos |
+| `openrouter`, `apps` | The login and the monthly limit, and looking in the apps of the household |
+| `toolbox` | What the model may let Yamper do itself: search, research, timers, alarms and remembering |
 | `network`, `wifi` | When to open the hotspot, and the commands for it |
 | `portal`, `web/` | The WiFi page that phones open by themselves |
 | `update` | Updates that undo themselves |

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import queue
 import threading
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -113,6 +114,11 @@ class Conversation:
         self.clock = clock or Clock()
         self.on_tick = on_tick
         self.history: list[dict[str, str]] = []
+        # What was said, for the page of the household. Only in memory, never on the card.
+        self.lines: deque[list[Any]] = deque(maxlen=40)
+        self._line = 0
+        self.wanted: Callable[[], bool] = lambda: False  # does something else wait for Yamper?
+        self.place: Callable[[], str] = lambda: ""  # where Yamper is: docked or on the go
         self.linger = 0.0  # how long the last screen should stay visible
         self.last_reply = ""  # last answer, for the simulator's transcript
         self._last_used = self.clock.monotonic()
@@ -149,6 +155,8 @@ class Conversation:
                 wanted = turn.listen and self.settings.follow_up_seconds > 0
                 if not turn.must_listen and (not wanted or follow_ups >= config.MAX_FOLLOW_UPS):
                     return ""
+                if self.wanted():
+                    return ""
                 follow_ups += 1
                 trigger = FOLLOW_UP
         except ShutdownHeld:
@@ -165,10 +173,32 @@ class Conversation:
         """Stop this conversation. May be called from another thread."""
         self._hushed.set()
 
+    def note(self, who: str, text: str) -> list[Any]:
+        """Add a line to the conversation on the page. It can still grow afterwards."""
+        self._line += 1
+        line = [self._line, who, text, round(self.clock.time())]
+        self.lines.append(line)
+        return line
+
     def forget(self) -> None:
         self.history.clear()
+        self.lines.clear()
         self.skills.last_reply = ""
         self.last_reply = ""
+
+    def answer(self, text: str) -> str:
+        """The same for the website: the button and Stop can end it."""
+        self._hushed.clear()
+        try:
+            return self.run_text(text)
+        except ShutdownHeld:
+            return "shutdown"
+        except (Interrupted, Hushed):
+            return ""
+        finally:
+            self._cancel.set()
+            self.light.set("off")
+            self._last_used = self.clock.monotonic()
 
     def run_text(self, text: str) -> str:
         """Answer one typed sentence, as the simulator does. Returns an action or ""."""
@@ -184,6 +214,7 @@ class Conversation:
         action = ""
         try:
             self._log_transcript("user said:", text)
+            self.note("you", text)
             self.stats.note_conversation()
             self.mood.on_talk(text)
             reply = self.skills.handle(text)
@@ -263,6 +294,7 @@ class Conversation:
         if trigger == FOLLOW_UP and sounds_like(text, self.skills.last_reply):
             return Turn("echo")
         self._log_transcript("user said:", text)
+        self.note("you", text)
         self.stats.note_conversation()
         self.mood.on_talk(text)
 
@@ -312,6 +344,9 @@ class Conversation:
         def keep_going(chunk: Any | None) -> bool:
             self.on_tick()
             if self._hushed.is_set():
+                return False
+            if hands_free and not detector.heard_speech and self.wanted():
+                state["result"] = "cancelled"  # someone types; nobody was saying anything
                 return False
             if state["held"]:
                 duration = self.clock.monotonic() - started
@@ -440,6 +475,7 @@ class Conversation:
             self.eyes.set_state(error.eyes)
             self.voice.effect("error")
         self.last_reply = error.spoken
+        self.note("yamper", error.spoken)
         try:
             self._say(error.spoken)
         except ServiceError:
@@ -459,6 +495,7 @@ class Conversation:
             if not reply.listen:
                 self.skills.last_reply = reply.speech
             self.last_reply = reply.speech
+            self.note("yamper", reply.speech)
             self._say(reply.speech, common=reply.common)
         elif reply.show:
             self.clock.sleep(1.0)
@@ -480,6 +517,9 @@ class Conversation:
             memory_notes=self.memory.prompt_notes(),
             playful=settings.playful,
             apps=self.apps.prompt(),
+            length=settings.talk_length,
+            wishes=settings.wishes,
+            place=self.place(),
         )
         self.history = trim_history(self.history)
         return [
@@ -499,6 +539,23 @@ class Conversation:
         problems: list[Exception] = []
         started = self.clock.monotonic()
         first_sound = threading.Event()
+        line: list[Any] = []
+
+        def put(sentence: tuple[str, str | None]) -> None:
+            if line:
+                line[0][2] += f" {sentence[0]}"
+            else:
+                line.append(self.note("yamper", sentence[0]))
+            sentences.put(sentence)
+
+        def use(call: ToolCall) -> str:
+            if not first_sound.is_set() and not cancel.is_set():
+                self.eyes.set_state(self.apps.look(call))
+            try:
+                return self.apps.use(call)
+            finally:
+                if not first_sound.is_set() and not cancel.is_set():
+                    self.eyes.set_state("thinking")
 
         def write() -> None:
             begin = self.clock.monotonic()
@@ -512,13 +569,13 @@ class Conversation:
                             calls.append(piece)
                             continue
                         for sentence in reader.feed(piece):
-                            sentences.put(sentence)
+                            put(sentence)
                     if not calls or number == MAX_ROUNDS or cancel.is_set() or reader.full:
                         break
                     messages.append(assistant_message(calls))
-                    messages.extend(tool_message(call, self.apps.use(call)) for call in calls)
+                    messages.extend(tool_message(call, use(call)) for call in calls)
                 for sentence in reader.finish():
-                    sentences.put(sentence)
+                    put(sentence)
             except Exception as exc:
                 problems.append(exc)
             finally:
@@ -528,7 +585,7 @@ class Conversation:
         def synthesize() -> None:
             try:
                 while (item := sentences.get()) is not None and not cancel.is_set():
-                    if self.settings.muted:
+                    if self.settings.muted or self.voice.silent:
                         continue
                     begin = self.clock.monotonic()
                     clip = self.voice.synthesize(item[0])

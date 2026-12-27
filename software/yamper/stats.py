@@ -43,6 +43,9 @@ class Stats:
         with self._lock:
             self._totals[name] = self._totals.get(name, 0) + amount
 
+    def total(self, name: str) -> int:
+        return self._totals.get(name, 0)
+
     def note_conversation(self) -> None:
         self._since_start += 1
         self.count("conversations")

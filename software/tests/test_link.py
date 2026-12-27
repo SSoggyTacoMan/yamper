@@ -304,6 +304,53 @@ def test_forget_and_undo(world):
     assert "too long ago" in do(robot, link, site, "undo")["no"]
 
 
+def test_talking_from_the_page_and_reading_a_report(world):
+    robot, link, site = world
+    browser = paired_browser(link, site)
+    robot.ai.scripts = [{"reply": "It is Bliksem."}]
+    asked = {"text": "what is my bike called again", "aloud": False}
+    assert do(robot, link, site, "ask", x=browser.close(asked)) == {"n": 9}
+    site.tell(t="watch", on=True)
+    visit(link, site)
+    seen = {}
+    for sealed in site.said("p"):
+        seen |= browser.open(sealed)
+    assert [seen[f"c{n}"][1] for n in seen["lines"]] == [asked["text"], "It is Bliksem."]
+    assert "Bliksem" not in "".join(site.heard)
+    robot.reports.add("Best e-bike", "The long answer", [["A", "https://a.example"]])
+    sealed = do(robot, link, site, "report", report=1)["r"]["x"]
+    assert browser.open(sealed)["text"] == "The long answer"
+    do(robot, link, site, "unreport", report=1)
+    assert "gone" in do(robot, link, site, "report", report=1)["no"]
+    do(robot, link, site, "fresh")
+    assert not robot.conversation.lines
+
+
+def test_timers_facts_wishes_and_wifi_from_the_page(world):
+    robot, link, site = world
+    browser = paired_browser(link, site)
+    now = robot.test.clock.time()
+
+    def ask(action, **values):
+        return do(robot, link, site, action, x=browser.close(values))
+
+    ask("timer", seconds=600, label="Pasta")
+    ask("timer", at=now + 7200, label="")
+    assert [t.kind for t in robot.timers.pending] == ["timer", "alarm"]
+    assert "over" in ask("timer", at=now - 5)["no"]
+    ask("learn", text="my sister is called Noor")
+    assert robot.memory.facts == ["my sister is called Noor"]
+    ask("personal", owner_name="Maaren", wishes="Be direct", volume=1)
+    assert (robot.settings.owner_name, robot.settings.wishes) == ("Maaren", "Be direct")
+    assert robot.settings.volume != 1
+    assert "8 to 63" in ask("wifi", name="Phone", password="short")["no"]
+    assert ask("wifi", name="Phone", password="correct horse") == {"n": 9}
+    assert "Phone" in robot.net.saved
+    ask("unwifi", name="Phone")
+    assert "Phone" not in robot.net.saved
+    assert "correct horse" not in "".join(site.heard)
+
+
 def test_stop_a_timer_and_undo(world):
     robot, link, site = world
     timer = robot.timers.add_countdown(600, label="Pasta")

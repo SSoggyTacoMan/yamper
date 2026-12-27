@@ -54,6 +54,16 @@ class FakeWifi:
     def bars(self):
         return 2
 
+    def saved_networks(self):
+        return {"Home", *getattr(self, "extra", set())}
+
+    def remember(self, name, password):
+        self.extra = {*getattr(self, "extra", set()), name}
+        return True
+
+    def remove(self, name):
+        self.extra = getattr(self, "extra", set()) - {name}
+
     def connect(self, name, password):
         self.calls.append(("connect", name, password))
         if self.connect_ok:

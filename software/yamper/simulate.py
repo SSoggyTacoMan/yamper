@@ -49,6 +49,7 @@ class MockAI:
     ):
         self.account = Account()
         self.refused = False
+        self.searched: list[str] = []
         self.brain: Any = lambda: "free"
         self.limit: Any = lambda: 5.0
         self.seconds = 0.0  # how long a spoken line takes; 0 is one short sound
@@ -83,6 +84,18 @@ class MockAI:
             raise ServiceError(_error_kind(kind), "stt")
         self._pending = script
         return str(script.get("transcript", self.transcript))
+
+    def can_search(self) -> bool:
+        return True
+
+    def search(
+        self, question: str, instructions: str, *, deep: bool = False
+    ) -> tuple[str, list[list[str]]]:
+        self.searched.append(question)
+        text = "It is sunny, 21 degrees."
+        if deep:
+            text = f"# {question}\n\nThe short answer is yes.\n\n## Why\n\n- One good reason\n"
+        return text, [["Example weather", "https://example.com/weather"]]
 
     def stream(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
@@ -146,6 +159,10 @@ class SimWifi:
     def __init__(self, online: bool = True, name: str = "sim-wifi"):
         self.is_online = online
         self.name: str | None = name
+        self.saved = {name}
+
+    def saved_networks(self) -> set[str]:
+        return set(self.saved)
 
     def internet_ok(self) -> bool:
         return self.is_online
@@ -172,6 +189,13 @@ class SimWifi:
 
     def bars(self) -> int:
         return 3
+
+    def remember(self, name: str, password: str) -> bool:
+        self.saved.add(name)
+        return True
+
+    def remove(self, name: str) -> None:
+        self.saved.discard(name)
 
 
 class SimBattery:

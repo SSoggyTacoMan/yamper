@@ -30,6 +30,8 @@ def test_no_tool_can_send_change_or_delete():
     assert set(TOOLS) == {
         *("calendar_read", "calendar_add", "todo_read", "todo_add"),
         *("notes_find", "notes_read", "messages_read", "mail_read"),
+        *("files_find", "files_read", "github_read", "issues_read"),
+        *("music_read", "music_play", "music_control"),
     }
     text = json.dumps([tool.schema(name) for name, tool in TOOLS.items()])
     for word in ("attendee", "recipient", "guest", '"to"', "calendar_id"):
@@ -55,7 +57,7 @@ def test_an_app_that_fails_becomes_a_sentence(capsys):
 
     box = Apps(broken)
     box.connect(["gmail"])
-    assert "did not answer" in box.use(ToolCall("1", "mail_read", {"search": "private"}))
+    assert "did not work" in box.use(ToolCall("1", "mail_read", {"search": "private"}))
     out = capsys.readouterr().out
     assert "secret" not in out and "private" not in out
 

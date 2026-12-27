@@ -62,7 +62,27 @@ def saved_networks() -> set[str]:
     except (OSError, subprocess.SubprocessError):
         return set()
     lines = (line.partition(":") for line in output.splitlines())
-    return {name for kind, _, name in lines if kind == "802-11-wireless"}
+    return {name for kind, _, name in lines if kind == "802-11-wireless" and name != HOTSPOT}
+
+
+def remember(name: str, password: str) -> bool:
+    """Save a network without joining it now, such as the hotspot of a phone."""
+    _delete(name)
+    security = ("wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password) if password else ()
+    try:
+        _nmcli(
+            *("connection", "add", "type", "wifi", "ifname", INTERFACE, "con-name", name),
+            *("ssid", name, "connection.autoconnect", "yes", *security),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("could not save the WiFi:", type(exc).__name__)
+        return False
+    return True
+
+
+def remove(name: str) -> None:
+    if name != HOTSPOT:
+        _delete(name)
 
 
 def forget() -> None:

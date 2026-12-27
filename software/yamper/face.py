@@ -50,6 +50,7 @@ class Look:
     glance: float = 0.0  # how much the gaze wanders
     shape: str = "round"  # shape of the pupil
     bounce: float = 0.0
+    over: str = ""  # drawn instead of or over the eyes: "joy", "shades", "glass", "blush"
 
 
 EMOTIONS: dict[str, Look] = {
@@ -66,6 +67,13 @@ EMOTIONS: dict[str, Look] = {
     "angry": Look(replace(BASE, top=0.4, tilt=0.7, pupil=10), speed=16, glance=0.1),
     "proud": Look(replace(BASE, top=0.15, bottom=0.22, y=-0.1), glance=0.1),
     "silly": Look(replace(BASE, bottom=0.2, x=0.6, y=0.3), {"x": -0.6, "height": 22}, bounce=1),
+    "laughing": Look(blink=False, bounce=4, over="joy"),
+    "wink": Look(replace(BASE, bottom=0.2), {"top": 1.0}, blink=False),
+    "cool": Look(blink=False, over="shades"),
+    "shy": Look(replace(BASE, top=0.1, x=0.5, y=0.6, pupil=15), glance=0.1, over="blush"),
+    "determined": Look(replace(BASE, top=0.22, tilt=0.3, bottom=0.12, pupil=12), glance=0.1),
+    "bored": Look(replace(BASE, top=0.5, x=0.7, y=-0.1, height=25), speed=5, glance=0.2),
+    "dizzy": Look(blink=False, shape="spiral", bounce=1),
 }
 
 STATES: dict[str, Look] = {
@@ -75,6 +83,12 @@ STATES: dict[str, Look] = {
         replace(BASE, top=0.15, x=0.45, y=-0.45, pupil=11), {"top": 0.25}, glance=0.15
     ),
     "speaking": Look(glance=0.35),
+    "searching": Look(
+        replace(BASE, pupil=11), {"width": 30, "height": 30, "pupil": 17}, over="glass"
+    ),
+    "reading": Look(replace(BASE, top=0.28, y=0.1, pupil=11), blink=True),
+    "writing": Look(replace(BASE, top=0.35, y=0.6, pupil=12), speed=16),
+    "grooving": Look(replace(BASE, bottom=0.25, pupil=14), bounce=5, shape="note"),
     "asleep": Look(replace(BASE, top=1.0, height=20), speed=3, blink=False),
     "waking": Look(replace(BASE, height=30, pupil=12), speed=7),
     "boot": Look(speed=5, blink=False),
@@ -241,11 +255,18 @@ class Face:
             self._trick = None
             self._next_trick = now + self._rng.uniform(10, 30)
         if self._trick is None and now >= self._next_trick:
-            names = ["wink", "look_around", "squint", "twitch"]
+            names = ["wink", "look_around", "squint", "twitch", "fly", "roll", "sneeze"]
             if self.resting == "sleepy":
                 names += ["yawn", "yawn"]
             name = self._rng.choice(names)
-            seconds = {"wink": 0.35, "look_around": 2.4, "twitch": 0.5}.get(name, 1.6)
+            seconds = {
+                "wink": 0.35,
+                "look_around": 2.4,
+                "twitch": 0.5,
+                "fly": 3.6,
+                "roll": 1.2,
+                "sneeze": 1.0,
+            }.get(name, 1.6)
             self._trick = (name, now + seconds)
         return self._trick[0] if self._trick else ""
 
@@ -264,6 +285,7 @@ class Face:
         closed = self._blink(look, now)
         trick = self._idle_trick(now)
         left_ends = (self._trick[1] - now) if self._trick else 0.0
+        fly = (math.sin(left_ends * 2.3), math.sin(left_ends * 5.1) * 0.8)
         pictures = []
         for side in (0, 1):
             pose = self._poses[side]
@@ -285,15 +307,38 @@ class Face:
                 y_shift -= 3
             elif trick == "yawn":
                 lid = max(lid, 0.9)
+            elif trick == "fly":
+                x, y = fly[0] * 1.6 - (0.5 if side else -0.5), fly[1]
+            elif trick == "roll":
+                angle = left_ends / 1.2 * 2 * math.pi
+                x, y = math.sin(angle) * 0.9, -abs(math.cos(angle / 2)) * 0.9
+            elif trick == "sneeze":
+                # Slowly closing, and then one big shake.
+                lid = max(lid, min((1.0 - left_ends) * 1.6, 1.0) if left_ends > 0.3 else 0.0)
+                y_shift += 6 if 0.2 < left_ends <= 0.35 else 0
+            if self.state == "searching":
+                x, y = math.sin(age * 2.1) * 0.9, math.sin(age * 1.3) * 0.35
+            elif self.state == "reading":
+                x, y = age * 1.1 % 2 - 1, 0.1 + (int(age * 0.55) % 3) * 0.3
+            elif self.state == "writing":
+                x, y = age * 0.8 % 1.6 - 0.8 + math.sin(age * 23) * 0.12, 0.6
+            elif look.shape == "spiral":
+                x, y = math.cos(age * 5) * 0.3, math.sin(age * 5) * 0.3
             moved = replace(pose, height=height, x=x, y=y, top=lid)
-            pictures.append(self._eye(moved, side, look.shape, y_shift))
+            if look.over in ("joy", "shades"):
+                pictures.append(self._over(look.over, side, age, y_shift))
+                continue
+            pictures.append(self._eye(moved, side, look.shape, y_shift, age))
+            self._extra(pictures[-1], look.over, trick, side, age, fly)
         if self.state == "asleep":
             self._zzz(pictures[1], age)
         elif self.state == "thinking":
             self._dots(pictures[1], age)
         return pictures[0], pictures[1]
 
-    def _eye(self, pose: Pose, side: int, shape: str, y_shift: float) -> Image.Image:
+    def _eye(
+        self, pose: Pose, side: int, shape: str, y_shift: float, age: float = 0.0
+    ) -> Image.Image:
         image = blank()
         draw = ImageDraw.Draw(image)
         cy = CY + y_shift * S
@@ -311,7 +356,7 @@ class Face:
         reach_y = max(half_h - pose.pupil * S - 3, 0)
         px = CX + min(max(pose.x, -1), 1) * reach_x
         py = cy + min(max(pose.y, -1), 1) * reach_y
-        self._pupil(draw, px, py, pose.pupil * S, shape)
+        self._pupil(draw, px, py, pose.pupil * S, shape, age)
 
         if lid > 0.01 or abs(pose.tilt) > 0.02:
             edge = cy - half_h + lid * 2 * half_h
@@ -329,7 +374,25 @@ class Face:
         return image
 
     @staticmethod
-    def _pupil(draw: ImageDraw.ImageDraw, x: float, y: float, radius: float, shape: str) -> None:
+    def _pupil(
+        draw: ImageDraw.ImageDraw, x: float, y: float, radius: float, shape: str, age: float = 0.0
+    ) -> None:
+        if shape == "spiral":
+            points = []
+            for number in range(34):
+                angle, length = number * 0.45 - age * 6, number / 33 * radius * 1.5
+                points.append((x + math.cos(angle) * length, y + math.sin(angle) * length))
+            draw.line(points, fill=0, width=4)
+            return
+        if shape == "note":
+            r = radius * 0.42
+            for side in (-1, 1):
+                cx, cy = x + side * radius * 0.55, y + radius * 0.6
+                draw.ellipse([cx - r * 1.2, cy - r, cx + r * 1.2, cy + r], fill=0)
+                draw.line([cx + r, cy, cx + r, y - radius * 0.8], fill=0, width=3)
+            left, right = x - radius * 0.55 + r - 1, x + radius * 0.55 + r + 1
+            draw.line([left, y - radius * 0.8, right, y - radius * 0.8], fill=0, width=5)
+            return
         if shape == "heart":
             r = radius * 0.55
             draw.ellipse([x - 2 * r, y - 1.5 * r, x + 0.1 * r, y + 0.5 * r], fill=0)
@@ -348,6 +411,52 @@ class Face:
         shine = radius * 0.33
         sx, sy = x - radius * 0.35, y - radius * 0.4
         draw.ellipse([sx - shine, sy - shine, sx + shine, sy + shine], fill=1)
+
+    @staticmethod
+    def _over(kind: str, side: int, age: float, y_shift: float) -> Image.Image:
+        """Faces without an eyeball: squeezed shut from laughing, or behind sunglasses."""
+        image = blank()
+        draw = ImageDraw.Draw(image)
+        if kind == "joy":
+            y = CY + 10 + y_shift
+            draw.line([(CX - 25, y), (CX, y - 24), (CX + 25, y)], fill=1, width=7, joint="curve")
+            if side == 1 and age % 1.4 < 0.9:  # a tear of laughter
+                x, y = CX + 36, 26 + age % 1.4 * 26
+                draw.ellipse([x - 4, y, x + 4, y + 8], fill=1)
+                draw.polygon([(x - 3, y + 3), (x + 3, y + 3), (x, y - 5)], fill=1)
+            return image
+        down = max(0.0, 1 - age * 2.2) * -44  # the glasses slide down over the eyes
+        inner = (0, 26) if side == 1 else (102, 128)
+        draw.rectangle([inner[0], 16 + down, inner[1], 22 + down], fill=1)
+        draw.rounded_rectangle([20, 12 + down, 108, 52 + down], 14, fill=1)
+        draw.rectangle([20, 12 + down, 108, 22 + down], fill=1)
+        draw.rounded_rectangle([25, 17 + down, 103, 47 + down], 11, fill=0)
+        shine = 34 + max(age % 4 - 0.6, 0) * 90
+        for offset in (0, 12):
+            x = shine + offset
+            if x < 92:
+                draw.line([x, 42 + down, x + 12, 22 + down], fill=1, width=4)
+        return image
+
+    @staticmethod
+    def _extra(
+        image: Image.Image, over: str, trick: str, side: int, age: float, fly: tuple[float, float]
+    ) -> None:
+        draw = ImageDraw.Draw(image)
+        if over == "glass" and side == 1:
+            draw.ellipse([CX - 32, CY - 32, CX + 32, CY + 32], outline=1, width=3)
+            draw.line([CX + 23, CY + 22, CX + 44, 62], fill=1, width=7)
+        elif over == "blush":
+            for number in range(3):
+                x = CX - 12 + number * 12
+                draw.line([x - 3, 63, x + 3, 57], fill=1, width=2)
+        if trick == "fly":  # it sits between the eyes, so each one sees half of its flight
+            x, y = (CX + fly[0] * 90) - (64 if side else -64), 20 + fly[1] * 16
+            wing = 3 if int(age * 24) % 2 else 1
+            draw.ellipse([x - 5, y - 4, x + 5, y + 4], fill=0)
+            draw.ellipse([x - 3, y - 2, x + 3, y + 2], fill=1)
+            draw.line([x, y, x - 4, y - 2 - wing], fill=1, width=1)
+            draw.line([x, y, x + 4, y - 2 - wing], fill=1, width=1)
 
     @staticmethod
     def _zzz(image: Image.Image, age: float) -> None:
@@ -465,8 +574,10 @@ class Face:
 
     def _draw_clock(self, left: Any, right: Any, age: float) -> None:
         hours, _, minutes = str(self.data.get("text", "")).partition(":")
-        _text(left, hours, 32, 54)
-        _text(right, minutes, 32, 54)
+        # Every minute at another height, so that no digit burns into the screen.
+        y = 32 + (int(minutes or 0) * 5 % 11 - 5)
+        _text(left, hours, y, 54)
+        _text(right, minutes, y, 54)
 
     def _draw_timer(self, left: Any, right: Any, age: float) -> None:
         seconds = max(int(math.ceil(float(self.data.get("seconds", 0)) - age)), 0)

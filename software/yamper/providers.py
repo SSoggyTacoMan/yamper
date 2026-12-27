@@ -31,10 +31,11 @@ ENDPOINTS: dict[str, tuple[str, str | None]] = {
     "hackclub": ("HACKCLUB_API_KEY", "https://ai.hackclub.com/proxy/v1"),
     "openai": ("OPENAI_API_KEY", None),
 }
-MAX_REPLY_TOKENS = 400
+MAX_REPLY_TOKENS = 700
+SEARCH_SECONDS, RESEARCH_SECONDS = 25.0, 90.0
 ESPEAK = "espeak-ng"
 GTTS_ACCENTS = ("com", "co.uk", "com.au", "ca", "co.in", "ie", "co.za")
-VOICE_STYLE = "Speak like a cheerful, warm little robot puppy. Friendly, light and clear."
+VOICE_STYLE = "Speak like a sharp, warm friend: natural, relaxed, a hint of a smile, never salesy."
 # Whisper models invent these for noise without speech.
 _INVENTED = re.compile(r"(thanks|thank you) for watching|subscribe|subtitles by|^\W*$", re.I)
 
@@ -50,6 +51,10 @@ class AI(Protocol):
     def prewarm(self) -> None: ...
     def has_chat_key(self) -> bool: ...
     def unblock(self) -> None: ...
+    def can_search(self) -> bool: ...
+    def search(
+        self, question: str, instructions: str, *, deep: bool = False
+    ) -> tuple[str, list[list[str]]]: ...
 
     account: Account
     refused: bool  # the login of the chosen model does not work any more
@@ -319,6 +324,51 @@ class CloudAI:
             except ValueError:
                 values = {}
             yield ToolCall(number, name, values if isinstance(values, dict) else {})
+
+    # --- The web ---
+
+    def can_search(self) -> bool:
+        """Through OpenRouter only, and not with the free brain: every search costs money."""
+        return (
+            "openrouter" in self.order("llm")
+            and self.brain() != "free"
+            and not self.account.over(self.limit())
+        )
+
+    def search(
+        self, question: str, instructions: str, *, deep: bool = False
+    ) -> tuple[str, list[list[str]]]:
+        """Ask the web. Returns the answer and its sources as (title, address)."""
+        parameters = {
+            "engine": "parallel",
+            "mode": "advanced" if deep else "fast",
+            "max_uses": 6 if deep else 2,
+            "max_results": 6 if deep else 5,
+        }
+        client = self._client("openrouter", RESEARCH_SECONDS if deep else SEARCH_SECONDS)
+        try:
+            answer = client.chat.completions.create(
+                model=self._model("openrouter"),
+                messages=[
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": question},
+                ],
+                tools=[{"type": "openrouter:web_search", "parameters": parameters}],
+                max_tokens=2000 if deep else 400,
+            )
+        except Exception as exc:
+            raise classify(exc, "search") from exc
+        message = answer.choices[0].message
+        text = (message.content or "").strip()
+        if not text:
+            raise ServiceError(errors.EMPTY, "search")
+        sources: dict[str, str] = {}
+        for note in getattr(message, "annotations", None) or []:
+            cited = getattr(note, "url_citation", None)
+            address = str(getattr(cited, "url", "") or "")
+            if address.startswith("https://"):
+                sources.setdefault(address[:500], str(getattr(cited, "title", "") or address)[:160])
+        return text, [[title, address] for address, title in sources.items()]
 
     # --- Text to speech ---
 

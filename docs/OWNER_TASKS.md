@@ -21,7 +21,7 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 
 - [ ] Print `yamper_v12_fit_test_face.stl` and fill in the list in [PRINTING.md](../hardware/docs/PRINTING.md). Write down every size that is off.
 - [ ] Print the knob and push it on the shaft of the dial. It must hold, and come off by hand. Too tight or too loose: change the `0.05` in `knob()` in `case.py`.
-- [ ] Print the two plates.
+- [ ] Print plate 1 and 2. The dock on plate 3 can wait until the charging cable fits.
 - [ ] Check without any electronics: the back slides in and closes, all 13 screws bite, no screw shows on the outside, and the power button on the back moves.
 
 ## 3. On the table
@@ -41,6 +41,7 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] The dial turns and clicks without touching the case, and its nut is tight.
 - [ ] The drawer slides in without force, and no wire is squeezed.
 - [ ] A USB-C cable clicks in completely, and the charge lights are visible.
+- [ ] Yamper slides into the dock, charging starts, and it comes out without lifting the dock.
 - [ ] The power button on the back clicks, and turns Yamper on (press briefly, then hold).
 - [ ] The microphone hears you from 2 metres, and the speaker is loud enough. Tune `ttable.0.0` and `SILENCE_THRESHOLD` if needed.
 - [ ] After 15 minutes of talking while charging, `python3 -m yamper --doctor` shows less than 70 °C and the case is not soft or hot anywhere.
@@ -53,6 +54,8 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] Turn on the wake word (**Settings** on the website) and plug in the charger. Choose "hey yamper", say it 20 times from 2 metres, and count how often it reacts. Let someone else try too. Leave it on for an evening with the TV and count false alarms. `top` shows how much of the processor it takes; above 50 % of one core, try "hey jarvis" instead, and `--doctor` shows the temperature. Unplug the charger: the blinking stops.
 - [ ] Pair it with the website, open that on your phone and your Mac, and try every page. Turn the real dial and look at both.
 - [ ] Log in to OpenRouter from the website and have a conversation. Look at [openrouter.ai/activity](https://openrouter.ai/activity) whether the amount fits.
+- [ ] Ask something about today's news, and then "research" something. Check the answer and its sources, and what it cost.
+- [ ] Take it outside on the hotspot of your phone (**Settings, WiFi**), and have a conversation there.
 - [ ] Connect Google Calendar and Todoist, ask what is on today, and add something. Then ask it to delete that: it must say that it can't.
 - [ ] Read the text on the eyes from two metres: the code, the menu and a timer with a name.
 - [ ] Let it sleep (5 minutes) and wake it with a tap. Set a timer first, and check that it rings while asleep.

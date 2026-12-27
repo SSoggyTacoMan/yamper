@@ -31,6 +31,7 @@ from .settings import Settings
 from .skills import Reply, Skills
 from .stats import Stats
 from .timers import REMINDER, Timer, Timers
+from .toolbox import Reports, own_tools
 from .voice import Voice
 
 LOOP_SECONDS = 0.2
@@ -52,6 +53,9 @@ REACTIONS = {
 LEVEL_SECONDS = 1.3  # how long the eyes show a new volume
 UPDATE_HOURS = (3, 5)  # at night, when nobody needs Yamper
 UPDATE_IDLE_SECONDS = 1800.0
+DOCKED_HOURS = (7, 23)  # a docked Yamper sleeps at night
+CLOCK_AFTER_SECONDS = 20.0
+SPIN_CLICKS, SPIN_SECONDS = 14, 1.2  # turning the dial like this makes anyone dizzy
 IDLE_LINE = "I'm going to turn off soon. Press my button to keep me awake."
 SHUTDOWN_FAILED_LINE = "I'm not allowed to turn myself off. Please check my setup."
 OFFLINE_LINES = (
@@ -125,6 +129,8 @@ class Robot:
             clock=self.clock,
             rng=rng,
         )
+        self.reports = Reports(clock=self.clock)
+        self.apps.own = own_tools(self)
         self.conversation = Conversation(
             button=button,
             light=self.light,
@@ -141,6 +147,8 @@ class Robot:
             on_tick=self._pulse,
             apps=self.apps,
         )
+        self.conversation.place = self._place
+        self.conversation.wanted = lambda: not self._jobs.empty()
         self.ears = ears or wake.Ears(microphone)
         self.portal: Any = None  # the WiFi page, set by main; only open during WiFi setup
         self.link: Any = None  # the connection with the website, set by main
@@ -168,6 +176,8 @@ class Robot:
         self._own_words = False  # saying one of its own lines, outside a conversation
         self._menu_wanted = False
         self._updated_on = ""
+        self._spin: list[tuple[float, int]] = []
+        self._pets: list[float] = []
         self._started = self.clock.monotonic()
         self.settings.on_change(self._setting_changed)
         eyes.set_brightness(self.settings.brightness)
@@ -266,8 +276,14 @@ class Robot:
         if moved.tapped:
             self.settings.set("muted", not self.settings.muted)
         if moved.clicks:
+            now = self.clock.monotonic()
+            self._spin = [s for s in self._spin if now - s[0] < SPIN_SECONDS]
+            self._spin.append((now, abs(moved.clicks)))
             volume = min(max(self.settings.volume + moved.clicks * VOLUME_STEP, 0), 100)
             self.settings.update({"volume": volume, "muted": False})
+            if sum(clicks for _, clicks in self._spin) >= SPIN_CLICKS and not self._busy:
+                self._spin.clear()
+                self.react("dizzy", 2.4)
 
     def open_menu(self) -> None:
         self._menu_wanted = False
@@ -481,6 +497,32 @@ class Robot:
         elif action == "forget_everything":
             self.forget_everything()
 
+    def _place(self) -> str:
+        """Where Yamper is, for the model: it changes what is useful."""
+        reading = self.battery()
+        if reading is None:
+            return ""
+        if reading[1]:
+            return "You are docked and charging, probably at home or on a desk."
+        return f"You are on the go, on your own battery, which is at {reading[0]:.0f} percent."
+
+    def typed(self, text: str, aloud: bool) -> None:
+        """Answer what someone typed on the website, aloud or only on the page."""
+        self.ears.close()
+        self._greeted = True
+        self.wake(quiet=True)
+        self._busy, self.voice.silent = True, not aloud
+        action = ""
+        try:
+            self.eyes.set_state("thinking")
+            action = self.conversation.answer(text)
+        finally:
+            self._busy = self.voice.silent = False
+        self.touch()
+        self.check_usage()
+        self._screen_until = self.clock.monotonic() + self.conversation.linger
+        self.act(action)
+
     def power_off(self, command: Callable[[], bool] | None = None) -> bool:
         """Say goodbye and power off. When that is refused, Yamper keeps working."""
         self.save()
@@ -509,7 +551,8 @@ class Robot:
         self.conversation.forget()
         self.voice.clear_cache()
         self.timers.cancel(REMINDER, everything=True)
-        self.settings.set("owner_name", "")
+        self.reports.clear()
+        self.settings.update({"owner_name": "", "wishes": ""})
 
     def factory_reset(self) -> None:
         self.forget_everything()
@@ -578,10 +621,13 @@ class Robot:
         if self.asleep:
             self.wake()
             return
-        self.react("surprised", 0.7)
+        now = self.clock.monotonic()
+        self._pets = [*(p for p in self._pets if now - p < 20), now]
+        self.react("surprised", 0.5)
         self.voice.chirp("bark" if self.settings.playful else "listen")
-        self.clock.sleep(0.7)
-        self.react("love", 1.6)
+        self.clock.sleep(0.5)
+        # More of it is too much of a good thing.
+        self.react(("love", "shy", "laughing", "dizzy")[min(len(self._pets), 4) - 1], 1.8)
 
     def react(self, emotion: str, seconds: float) -> None:
         """Show a feeling for a moment, unless the eyes have something better to do."""
@@ -614,8 +660,13 @@ class Robot:
                 self.mood.on_charging()
                 if self.asleep:
                     self.wake(quiet=True)
-                self.show("charging", 5.0, percent=reading.percent)
+                self.react("happy", 0.9)
                 self.voice.effect("charging")
+                self.clock.sleep(0.9)
+                self.show("charging", 4.0, percent=reading.percent)
+            elif not self.asleep:
+                self.react("cool", 3.0)  # out into the world
+                self.voice.chirp("success")
             self.touch()
         if status == "low":
             self.wake(quiet=True)
@@ -753,7 +804,11 @@ class Robot:
         settings = self.settings
         idle = now - self._active_at
         if not self.asleep:
-            if settings.idle_sleep_seconds and idle >= settings.idle_sleep_seconds:
+            if (
+                settings.idle_sleep_seconds
+                and idle >= settings.idle_sleep_seconds
+                and not self.on_duty
+            ):
                 self.sleep()
             elif settings.idle_dim_seconds and idle >= settings.idle_dim_seconds:
                 self.eyes.set_power(DIM)
@@ -762,6 +817,15 @@ class Robot:
         limit = settings.idle_shutdown_minutes * 60
         if limit and idle >= limit and not self.charging and not self.timers.pending:
             self._idle_shutdown()
+
+    @property
+    def on_duty(self) -> bool:
+        """Docked at daytime: Yamper stays awake, with its eyes open or as a clock."""
+        return (
+            self.charging
+            and self.settings.when_docked != "sleep"
+            and DOCKED_HOURS[0] <= self.skills.now().hour < DOCKED_HOURS[1]
+        )
 
     def _idle_shutdown(self) -> None:
         self.wake(quiet=True)
@@ -856,6 +920,14 @@ class Robot:
                 if state == self.eyes.state:
                     return state, self.eyes.face.data
                 return state, data
+        # Now and then the eyes look around, also so that no digit burns in.
+        if (
+            self.on_duty
+            and self.settings.when_docked == "clock"
+            and now - self._active_at >= CLOCK_AFTER_SECONDS
+            and now % 60 < 50
+        ):
+            return "clock", {"text": f"{self.skills.now():%H:%M}"}
         return "idle", {}
 
 

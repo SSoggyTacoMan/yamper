@@ -95,6 +95,9 @@ class Busy:
             if state:
                 robot.eyes.set_state(state)
                 robot.voice.saying = "You are free until three." if state == "speaking" else ""
+                if state == "speaking":
+                    robot.conversation.note("you", "What does my afternoon look like?")
+                    robot.conversation.note("yamper", "You are free until three. " * 4)
                 self.until = seconds + length
         # 60 changes, of which 30 seconds of a moving slider at five times a second.
         if looking and seconds - self.changed >= (0.2 if self.number < 150 else 25):

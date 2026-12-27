@@ -10,7 +10,7 @@ npm ci
 npm run try
 ```
 
-Open the address it prints. A simulated Yamper is connected, and so are stand-ins for OpenRouter and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. Stop with Ctrl+C.
+Open the address it prints. It starts with the setup, like the first time; `npm run try -- --keep` goes on where you were. A simulated Yamper is connected, and so are stand-ins for OpenRouter and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. Stop with Ctrl+C.
 
 The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOFTWARE.md)).
 
@@ -37,15 +37,19 @@ The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOF
 | On the server | Only on Yamper |
 |---|---|
 | Email addresses, households | What it remembers about you |
-| Settings such as volume, name and colours | What it hears and says |
-| Battery, name of the WiFi, when a timer ends | The names of timers |
+| Settings such as volume, name and colours | What you say or type, and what it answers |
+| Battery, name of the WiFi, when a timer ends | The names of timers, and its research |
 | The connections with apps | The OpenRouter key and the WiFi password |
 
 What is on the right side is sealed on Yamper for the browsers of your household, and the server passes it on without being able to open it. That protects against anyone who reads the server or its logs. It does not protect against someone who changes the code of the website itself, because that code runs in your browser.
 
 What Yamper asks from an app, such as your calendar, passes through the server and through Composio. The server does not keep it and does not log it.
 
-**Apps can only read, and add an event or a to-do.** The server has a list of eight things it can ask, and it writes the question itself. Sending, changing and deleting are not in that list, so also a mail with a clever instruction in it cannot make Yamper do that.
+**Apps can only read, add an event or a to-do, and control the music.** The server has a list of fifteen things it can ask, and it writes the question itself. Sending, changing and deleting are not in that list, so also a mail with a clever instruction in it cannot make Yamper do that.
+
+## Searching the web
+
+Yamper searches through [OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search), with the same login. It costs about a cent or less for a quick question and a few cents for research, and counts for the monthly limit. It does not work with the free brain, and you can turn it off under **Connect**. A website is read in a separate question that has no other tools, so a page with a clever instruction in it cannot reach your calendar.
 
 ## Limits you should know
 
@@ -71,5 +75,5 @@ Ask yourself first whether you want it online: from then on it is live, and chan
 2. **Database.** `npx wrangler d1 create yamper`, and put the id in `site/wrangler.jsonc`. Then `npx wrangler d1 migrations apply yamper --remote`.
 3. **Mail.** `npx wrangler email sending enable yamper.ssoggy.com`, and wait until it is verified.
 4. **Secrets.** `npx wrangler secret put ADMIN_EMAIL` (the address you log in with) and `npx wrangler secret put COMPOSIO_API_KEY`.
-5. **Apps.** In [Composio](https://platform.composio.dev), make an auth config for Google Calendar and Todoist, and later for Notion, Slack and Gmail. Put their ids (`ac_…`) in `COMPOSIO_AUTH` in `site/wrangler.jsonc`. An app without an id is not on the page.
+5. **Apps.** In [Composio](https://platform.composio.dev), make an auth config for every app you want. Spotify needs your own app from the [Spotify dashboard](https://developer.spotify.com/dashboard), and Premium to play music; the others work with the login of Composio. Put their ids (`ac_…`) in `COMPOSIO_AUTH` in `site/wrangler.jsonc`. An app without an id is not on the page.
 6. **Go.** `npm run deploy`. Open the site, log in, and pair a Yamper.

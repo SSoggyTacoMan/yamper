@@ -25,15 +25,17 @@ import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from . import config
+from . import config, network
 from .eyes import OFF
 from .memory import from_speaker
 from .openrouter import LoginError
 from .sealed import Seal, SealError
 from .settings import SettingError
 from .state import JsonFile, state_dir
+from .timers import ALARM, REMINDER, TIMER
 
 if TYPE_CHECKING:
     from .robot import Robot
@@ -53,8 +55,12 @@ PING, PONG = "p", "o"
 SHARED = (
     *("robot_name", "volume", "muted", "brightness", "tts_voice", "playful", "moods"),
     *("learn_from_chat", "wake_word", "idle_sleep_seconds", "brain", "monthly_limit"),
-    *("case_color", "dial_color", "timezone"),
+    *("case_color", "dial_color", "timezone", "speech_rate", "sounds", "talk_mode", "talk_length"),
+    *("follow_up_seconds", "led_effects", "idle_dim_seconds", "idle_shutdown_minutes", "web"),
+    "when_docked",
 )
+# These say something about a person, so they only travel sealed.
+PERSONAL = ("owner_name", "wishes")
 
 
 class Socket(Protocol):
@@ -320,7 +326,16 @@ class Link:
         robot = self._robot
         name = robot.settings.owner_name
         facts = [[fact_id(fact), _sentence(from_speaker(fact))] for fact in robot.memory.facts]
+        memory = robot.memory.export()
         return {
+            # Every line apart, so a longer conversation does not make every message longer.
+            **{f"c{n}": [who, text, at] for n, who, text, at in list(robot.conversation.lines)},
+            "lines": [line[0] for line in list(robot.conversation.lines)],
+            "reports": [[r["id"], r["title"], r["at"]] for r in robot.reports.items[::-1]],
+            "wifis": robot.net.saved,
+            "owner_name": name,
+            "wishes": robot.settings.wishes,
+            "together": [round(memory["first_met"]), robot.stats.total("conversations")],
             "say": robot.voice.saying,
             "ring": str(robot.eyes.face.data.get("label", "")),
             "labels": {str(t.id): t.label for t in robot.timers.pending if t.label},
@@ -434,6 +449,7 @@ class Link:
             self._seal.renew()
         else:
             self._robot.check_usage()
+            threading.Thread(target=self._robot.net.look_at_saved, daemon=True).start()
 
     def _invite(self, message: dict[str, Any]) -> None:
         try:
@@ -494,6 +510,75 @@ class Link:
         text = " ".join(str(self._seal.open(message["x"])["text"]).split())[:120]
         if text:
             self._in_loop(number, lambda: self._robot.announce(text))
+
+    def _do_ask(self, number: Any, message: dict[str, Any]) -> None:
+        asked = self._seal.open(message["x"])
+        text = " ".join(str(asked["text"]).split())[:600]
+        aloud = bool(asked.get("aloud", True))
+        if text:
+            self._in_loop(number, lambda: self._robot.typed(text, aloud))
+
+    def _do_fresh(self, number: Any, message: dict[str, Any]) -> None:
+        self._in_loop(number, self._robot.conversation.forget)
+
+    def _do_personal(self, number: Any, message: dict[str, Any]) -> None:
+        for name, value in self._seal.open(message["x"]).items():
+            if name in PERSONAL:
+                self._robot.settings.update({name: value})
+        self._answer(number)
+
+    def _do_learn(self, number: Any, message: dict[str, Any]) -> None:
+        self._robot.memory.remember(str(self._seal.open(message["x"])["text"])[:200])
+        self._answer(number)
+
+    def _do_timer(self, number: Any, message: dict[str, Any]) -> None:
+        asked = self._seal.open(message["x"])
+        timers, label = self._robot.timers, " ".join(str(asked.get("label", "")).split())[:60]
+        if "seconds" in asked:
+            timers.add_countdown(min(max(float(asked["seconds"]), 1.0), 30 * 86400.0), TIMER, label)
+        else:
+            moment = datetime.fromtimestamp(float(asked["at"]), self._robot.skills.now().tzinfo)
+            if moment <= self._robot.skills.now():
+                return self._answer(number, problem="That time is already over.")
+            timers.add_at(moment, REMINDER if label else ALARM, label)
+        self._answer(number)
+
+    def _do_report(self, number: Any, message: dict[str, Any]) -> None:
+        report = self._robot.reports.get(int(message["report"]))
+        if report is None:
+            return self._answer(number, problem="That report is gone.")
+        self._answer(number, {"x": self._seal.close(report)})
+
+    def _do_unreport(self, number: Any, message: dict[str, Any]) -> None:
+        self._robot.reports.remove(int(message["report"]))
+        self._answer(number)
+
+    def _do_wifi(self, number: Any, message: dict[str, Any]) -> None:
+        asked = self._seal.open(message["x"])
+        try:
+            name, password = network.check_credentials(asked["name"], asked.get("password", ""))
+        except network.CredentialError as exc:
+            return self._answer(number, problem=str(exc))
+
+        def work() -> None:
+            if not self._robot.net.remember(name, password):
+                raise RuntimeError("not saved")
+
+        self._aside(number, work)
+
+    def _do_unwifi(self, number: Any, message: dict[str, Any]) -> None:
+        name = str(self._seal.open(message["x"])["name"])
+        self._aside(number, lambda: self._robot.net.remove(name))
+
+    def _do_restart(self, number: Any, message: dict[str, Any]) -> None:
+        self._in_loop(number, self._robot.restart)
+
+    def _do_update(self, number: Any, message: dict[str, Any]) -> None:
+        robot = self._robot
+        if robot.updater is None:
+            return self._answer(number, problem="This Yamper cannot update itself.")
+        robot.updater.install_and_restart(lambda: robot.submit(robot.restart))
+        self._answer(number)
 
     def _do_voice(self, number: Any, message: dict[str, Any]) -> None:
         self._robot.settings.set("tts_voice", str(message["v"]))

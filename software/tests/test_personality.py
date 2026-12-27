@@ -77,9 +77,11 @@ def test_build_prompt_bounded_and_contains_context():
     assert "extra energetic" in prompt
     assert "I like trains" in prompt
     assert "Be calm" in prompt
-    assert len(prompt) < 5000
+    assert len(prompt) < 6000
     plain = persona.build_prompt("Yamper")
-    assert "cheerful little robot pup" in plain
+    assert "personal assistant" in plain and "One to three" in plain
+    assert "vegetarian" in persona.build_prompt("Yamper", wishes="I am vegetarian")
+    assert "one or two short" in persona.build_prompt("Yamper", length="short")
 
 
 def test_greeting_variants():
