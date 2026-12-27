@@ -167,7 +167,8 @@ class Voice:
             threading.Thread(target=self.effect, args=(name,), daemon=True).start()
 
     def effect(self, name: str, cancel: threading.Event | None = None) -> bool:
-        if not self.settings.sounds or self._gain() == 0.0:
+        # Without sound effects a timer must still ring; only mute silences it.
+        if not (self.settings.sounds or name == "timer") or self._gain() == 0.0:
             return True
         return self.play(sounds.render(name), cancel)
 

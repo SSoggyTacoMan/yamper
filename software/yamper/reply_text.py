@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 from .persona import clean_for_speech, find_emotion
 
@@ -24,6 +25,8 @@ class ReplyReader:
 
     def __init__(self) -> None:
         self._buffer = ""
+        self._thinking = False
+        self._maybe_tag = ""
         self._carried = ""
         self._emotion: str | None = None
         self._count = 0
@@ -38,8 +41,26 @@ class ReplyReader:
     def text(self) -> str:
         return " ".join(self.spoken)
 
+    def _visible(self, piece: str) -> str:
+        """Leave out <think>...</think>, which some free models write before the answer."""
+        text, self._maybe_tag = self._maybe_tag + piece, ""
+        shown = ""
+        while True:
+            tag = "</think>" if self._thinking else "<think>"
+            before, found, rest = text.partition(tag)
+            if not found:
+                break
+            shown += "" if self._thinking else before
+            self._thinking = not self._thinking
+            text = rest
+        # The end can be the first half of a tag; wait for the next piece to know.
+        sizes = range(min(len(tag) - 1, len(text)), 0, -1)
+        size = next((size for size in sizes if tag.startswith(text[-size:])), 0)
+        self._maybe_tag = text[len(text) - size :]
+        return shown if self._thinking else shown + text[: len(text) - size]
+
     def feed(self, piece: str) -> list[tuple[str, str | None]]:
-        self._buffer += piece
+        self._buffer += self._visible(piece)
         ready = []
         start = 0
         for match in _END.finditer(self._buffer):
@@ -62,6 +83,8 @@ class ReplyReader:
 
     def finish(self) -> list[tuple[str, str | None]]:
         rest, self._buffer = self._buffer, ""
+        if not self._thinking:
+            rest += self._maybe_tag
         ready = self._take(rest, last=True)
         return ready
 
@@ -85,5 +108,7 @@ class ReplyReader:
 def sounds_like(heard: str, spoken: str) -> bool:
     """True when the microphone probably picked up Yamper's own voice."""
     words = re.findall(r"[a-z0-9']+", heard.lower())
-    own = set(re.findall(r"[a-z0-9']+", spoken.lower()))
-    return len(words) >= 3 and sum(word in own for word in words) / len(words) >= 0.8
+    own = re.findall(r"[a-z0-9']+", spoken.lower())
+    # In the same order: an answer often uses the words of the question, but not like that.
+    blocks = SequenceMatcher(None, words, own, autojunk=False).get_matching_blocks()
+    return len(words) >= 3 and sum(block.size for block in blocks) / len(words) >= 0.8

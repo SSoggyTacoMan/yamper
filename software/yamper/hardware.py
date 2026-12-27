@@ -350,9 +350,15 @@ class OledDisplay:
                 self._device = self._factory(self.address)
             except Exception:
                 return
-            print(f"display {self.address:#x} is back")
             self._shown = b""
-            self._apply_brightness()
+            try:
+                self._apply_brightness()
+                if not self._powered:
+                    self._device.hide()
+            except Exception as exc:
+                self._failed(exc)
+                return
+            print(f"display {self.address:#x} is back")
         data = pack_pages(image)
         width = image.width
         if self._shown:

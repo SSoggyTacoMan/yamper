@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from .clock import Clock
-from .state import JsonFile, state_dir
+from .state import JsonFile, as_number, state_dir
 
 HAPPY, EXCITED, SLEEPY, GRUMPY = "happy", "excited", "sleepy", "grumpy"
 
@@ -54,15 +54,10 @@ class Mood:
         self._store = store or JsonFile(state_dir() / "mood.json")
         self._clock = clock or Clock()
         data: dict[str, Any] = self._store.load()
-        self.energy = self._number(data.get("energy"), 0.7)
-        self.happiness = self._number(data.get("happiness"), 0.6)
-        updated = data.get("updated")
-        self._updated = updated if isinstance(updated, (int, float)) else self._clock.time()
+        self.energy = _clamp(as_number(data.get("energy"), 0.7))
+        self.happiness = _clamp(as_number(data.get("happiness"), 0.6))
+        self._updated = as_number(data.get("updated"), self._clock.time())
         self._saved_at = self._clock.monotonic()
-
-    @staticmethod
-    def _number(value: Any, default: float) -> float:
-        return _clamp(value) if isinstance(value, (int, float)) else default
 
     def tick(
         self, *, hour: float, battery: float | None = None, charging: bool | None = None

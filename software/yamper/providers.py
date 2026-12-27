@@ -418,7 +418,7 @@ class CloudAI:
         if not audio:
             raise ServiceError(errors.EMPTY, "tts")
         # Some providers answer MP3 whatever was asked for.
-        if audio[:3] == b"ID3" or (audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0):
+        if audio[:3] == b"ID3" or (audio[0] == 0xFF and audio[1] & 0xE6 == 0xE2):
             options.pop("raw_rate", None)
         return decode(audio, timeout=config.PLAYBACK_TIMEOUT, **options)
 

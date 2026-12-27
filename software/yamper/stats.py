@@ -6,7 +6,7 @@ import threading
 from typing import Any
 
 from .clock import Clock
-from .state import JsonFile, state_dir
+from .state import JsonFile, as_list, as_number, state_dir
 
 SAVE_SECONDS = 300.0
 BATTERY_SECONDS = 900.0
@@ -23,17 +23,20 @@ class Stats:
         self._started = self._clock.monotonic()
         self._saved = self._started
         data = self._store.load()
+        totals = data.get("totals")
         self._totals: dict[str, int] = {
             name: value
-            for name, value in (data.get("totals") or {}).items()
-            if isinstance(name, str) and isinstance(value, int)
+            for name, value in (totals if isinstance(totals, dict) else {}).items()
+            if isinstance(value, int)
         }
         last_error = data.get("last_error")
         self._last_error: dict[str, Any] | None = (
             last_error if isinstance(last_error, dict) else None
         )
         self._battery: list[list[float]] = [
-            point for point in data.get("battery") or [] if isinstance(point, list)
+            point
+            for point in as_list(data.get("battery"))
+            if len(as_list(point)) == 3 and all(as_number(value, -1) >= 0 for value in point)
         ][-BATTERY_POINTS:]
         self._timings: list[dict[str, Any]] = []
         self._since_start = 0
