@@ -14,6 +14,8 @@ import numpy as np
 import trimesh
 
 VISIBLE = ("body", "back", "button", "knob", "OLED_left", "OLED_right", "speaker", "microphone")
+# What you see through the holes: without it, the case looks empty.
+VISIBLE += ("Pi", "PiSugar", "battery", "GPIO_wires", "amplifier", "encoder")
 
 
 def pack(array: np.ndarray) -> str:

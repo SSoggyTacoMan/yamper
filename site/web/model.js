@@ -5,6 +5,24 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import PARTS from './parts.json';
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 const DIAL = [24, 36], BUTTON = [0, 36], TOP = 91.6, POWER = [21.95, 53.3, 20.4]; // from hardware/cad/source/case.py
+const SIZE = [94, 53, 90], ROUND = 14, WALL = 2.6; // also from case.py
+// The inside of a real case is dark. Light does not get lost by itself here, so this makes a wall
+// darker the deeper it lies, and what faces the inside nearly black.
+function shade(g, stem) {
+  const p = g.attributes.position, c = new Float32Array(p.count * 3), a = new T.Vector3(), n = new T.Vector3(), out = new T.Vector3(), v = [new T.Vector3(), new T.Vector3(), new T.Vector3()];
+  const deep = ({ x, y, z }, o) => {
+    if (stem) { o.set(0, 0, 0); return SIZE[2] - z; } // only the top of the button sticks out
+    const h = SIZE[2] / 2, qx = Math.abs(x) - SIZE[0] / 2 + ROUND, qz = Math.abs(z - h) - h + ROUND, mx = Math.max(qx, 0), mz = Math.max(qz, 0), side = ROUND - Math.hypot(mx, mz) - Math.min(Math.max(qx, qz), 0), face = Math.min(y, SIZE[1] - y);
+    if (face < side) o.set(0, y < SIZE[1] / 2 ? -1 : 1, 0); else o.set(qx > qz || mx ? Math.sign(x) * (mx || 1) : 0, 0, qz >= qx || mz ? Math.sign(z - h) * (mz || 1) : 0).normalize();
+    return Math.min(face, side);
+  };
+  for (let i = 0; i < p.count; i += 3) {
+    v.forEach((q, k) => q.fromBufferAttribute(p, i + k)); n.subVectors(v[1], v[0]).cross(a.subVectors(v[2], v[0])).normalize();
+    const d = v.map(q => deep(q, out)), facing = n.dot(out);
+    d.forEach((at, k) => c.fill(Math.min(...d) > WALL - .2 && facing < .3 ? .03 : facing > .3 ? 1 - .95 * Math.min(Math.max(at - 4, 0) / 8, 1) : 1 - .85 * Math.min(Math.max(at - .4, 0) / (WALL - .4), 1), (i + k) * 3, (i + k) * 3 + 3));
+  }
+  g.setAttribute('color', new T.BufferAttribute(c, 3)); return g;
+}
 export class Model {
   constructor(host, face, colours) {
     this.host = host; this.face = face; this.still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -17,14 +35,15 @@ export class Model {
     Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 50, far: 700 });
     const rim = new T.DirectionalLight('#cdeeff', 1.1); rim.position.set(160, 90, -120); s.add(sun, rim);
     const floor = new T.Mesh(new T.PlaneGeometry(900, 900), new T.ShadowMaterial({ opacity: .16 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
-    const M = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: .52, ...o });
-    this.plastic = M(colours.body, { clearcoat: .12, clearcoatRoughness: .5 });
+    // A wall inside that you see exactly from its edge gets a depth so wrong that it shines through the front. The offset pushes it back.
+    const M = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: .52, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
+    this.plastic = M(colours.body, { clearcoat: .12, clearcoatRoughness: .5, vertexColors: true });
     const glass = M('#050507', { roughness: .16 }), dark = M('#0b0a0a', { roughness: .9 });
-    const mats = { body: this.plastic, back: this.plastic, button: M('#d5d9de', { metalness: .55, roughness: .34 }), knob: this.cap = M(colours.dial, { roughness: .6 }), OLED_left: glass, OLED_right: glass, speaker: dark, microphone: dark };
+    const mats = { body: this.plastic, back: this.plastic, button: M('#d5d9de', { metalness: .55, roughness: .34, vertexColors: true }), knob: this.cap = M(colours.dial, { roughness: .6 }), OLED_left: glass, OLED_right: glass, speaker: dark, microphone: dark, Pi: M('#0f3d26'), PiSugar: M('#1a2026'), battery: M('#3c4146'), GPIO_wires: dark, amplifier: M('#1b2340'), encoder: M('#4a4f55', { metalness: .5 }) };
     this.bot = new T.Group(); const cad = new T.Group(); cad.rotation.x = -Math.PI / 2; cad.position.z = 25; this.bot.add(cad); s.add(this.bot); this.parts = {};
     for (const [n, p] of Object.entries(PARTS)) {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(Float32Array.from(new Int16Array(bytes(p.v)), v => v / 200), 3)); g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(p.f)), 1));
-      const m = this.parts[n] = new T.Mesh(toCreasedNormals(g, .5), mats[n]); m.castShadow = m.receiveShadow = n !== 'OLED_left' && n !== 'OLED_right';
+      const m = this.parts[n] = new T.Mesh(toCreasedNormals(g, .5), mats[n]); if (mats[n] === this.plastic || n === 'button') shade(m.geometry, n === 'button');
       if (n === 'knob') { m.geometry.translate(-DIAL[0], -DIAL[1], 0); m.position.set(...DIAL, 0); } cad.add(m);
     }
     this.screens = face.canvases.map((c, i) => {
