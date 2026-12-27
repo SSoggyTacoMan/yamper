@@ -73,6 +73,18 @@ def test_follow_up_needs_no_button_and_stops_at_the_limit(monkeypatch):
     robot.light.close()
 
 
+def test_a_stop_ends_the_conversation_instead_of_waiting_for_another_question(robot):
+    say, robot.ai.speak = robot.ai.speak, None
+
+    def speak(*args, **options):
+        robot.stop()  # someone turns Yamper off while it answers
+        return say(*args, **options)
+
+    robot.ai.speak = speak
+    assert hold_to_talk(robot, *[SPEECH] * 5).opened == 1
+    assert len(robot.ai.spoken) == 1
+
+
 def test_follow_up_off_and_goodbye_end_the_conversation(robot):
     robot.settings.set("follow_up_seconds", 0)
     assert hold_to_talk(robot, SPEECH).opened == 1

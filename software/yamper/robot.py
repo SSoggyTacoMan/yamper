@@ -175,7 +175,8 @@ class Robot:
             apps=self.apps,
         )
         self.conversation.place = self._place
-        self.conversation.wanted = lambda: not self._jobs.empty()
+        # Also when it has to stop: otherwise it would first listen for another question.
+        self.conversation.wanted = lambda: not (self.running and self._jobs.empty())
         self.ears = ears or wake.Ears(microphone)
         self.portal: Any = None  # the WiFi page, set by main; only open during WiFi setup
         self.link: Any = None  # the connection with the website, set by main

@@ -24,7 +24,7 @@ Python 3.11 or newer. One process, one main loop.
 | `update` | Updates that undo themselves |
 | `battery`, `power`, `service`, `resources`, `boot` | PiSugar, turning off, systemd, memory and temperature |
 | `hardware` | The real parts and the fake ones for tests |
-| `simulate`, `simulate_site`, `diagnostics`, `preflight` | Trying it on a laptop, checking a robot, and checking the settings before a start |
+| `simulate`, `simulate_site`, `simulate_window`, `diagnostics`, `preflight` | Trying it on a laptop, checking a robot, and checking the settings before a start |
 
 ## Rules in the code
 
@@ -48,6 +48,7 @@ At night between 3 and 5, while it charges and nobody has talked for half an hou
 cd software
 python -m yamper --simulate                    # type to it; :help shows all commands
 python -m yamper --simulate --site URL         # connected to the website, see docs/WEBSITE.md
+cd ../site && npm run sim                      # looks, listens and talks for real, see docs/WEBSITE.md
 python -m yamper --simulate --real-ai          # with your real key, microphone and speaker
 python -m yamper --simulate --script day.json  # play a list of turns
 python -m yamper --render-face faces/          # every face as a PNG

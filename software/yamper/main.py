@@ -419,9 +419,10 @@ def run_robot(
     script: str | None = None,
     fixed_time: str | None = None,
     site: str = "",
+    window: str = "",
 ) -> int:
     if simulate_mode and site:
-        return simulate_site.run(site)
+        return simulate_site.run(site, window)
     if simulate_mode:
         return _run_simulate(
             fake_audio=fake_audio,
@@ -509,6 +510,11 @@ def main(argv=None) -> int:
         help="with --simulate: connect to the website at this address, as a real Yamper does",
     )
     parser.add_argument(
+        "--window",
+        metavar="DIR",
+        help="with --site: look, listen and talk for real, in a window (npm run sim)",
+    )
+    parser.add_argument(
         "--render-face",
         metavar="DIR",
         help="render Yamper's eye states as PNG files and exit",
@@ -540,6 +546,8 @@ def main(argv=None) -> int:
         parser.error("--fixed-time requires --simulate")
     if args.site and not args.simulate:
         parser.error("--site requires --simulate")
+    if args.window and not args.site:
+        parser.error("--window requires --site")
     if (args.json or args.hardware) and not args.doctor:
         parser.error("--json and --hardware require --doctor")
 
@@ -550,6 +558,7 @@ def main(argv=None) -> int:
         script=args.script,
         fixed_time=args.fixed_time,
         site=args.site or "",
+        window=args.window or "",
     )
     if code == service.RESTART_EXIT_CODE and not service.under_systemd():
         code = service.restart_self()

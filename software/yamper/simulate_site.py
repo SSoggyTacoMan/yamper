@@ -1,7 +1,8 @@
 """A simulated Yamper that is connected to the website. For tests and for trying the site.
 
 It runs the real robot, link, menu, timers and updates. Only the hardware, the WiFi and the
-AI are pretend. Lines on standard input are what happens around it:
+AI are pretend. With ``--window`` it also has a face, a voice and ears: see simulate_window.
+Lines on standard input are what happens around it:
 
   :dial N            turn the dial N clicks (negative is to the left)
   :tap / :hold       press the dial, or hold it for the menu
@@ -21,6 +22,7 @@ AI are pretend. Lines on standard input are what happens around it:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import signal
@@ -28,19 +30,32 @@ import socket
 import sys
 import threading
 import time
+import webbrowser
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from . import __version__, config, diagnostics, simulate
+from . import state as storage
 from .battery import BatteryWatcher
 from .dsp import Clip
 from .eyes import Eyes
-from .hardware import FakeButton, FakeDial, FakeDisplay, FakeLed, FakeMicrophone, FakeSpeaker
+from .hardware import (
+    FakeButton,
+    FakeDial,
+    FakeDisplay,
+    FakeLed,
+    FakeMicrophone,
+    FakeSpeaker,
+    SoundDeviceSpeaker,
+)
 from .link import Link
 from .network import SETUP, Network
 from .portal import Portal
+from .providers import CloudAI
 from .robot import Robot
+from .simulate_window import CheckedMicrophone, Window
 from .update import UpdateManager
 from .wifi import AccessPoint
 
@@ -79,7 +94,8 @@ class SimMicrophone(FakeMicrophone):
         return super().record(slowly, max_seconds)
 
 
-def build(site: str) -> Robot:
+def build(site: str, *, real: bool = False) -> Robot:
+    """``real``: with the microphone and speaker of this computer, and the AI you connected."""
     eyes = Eyes(FakeDisplay(), FakeDisplay())
     eyes.start()
     wifi = simulate.SimWifi(name="Home WiFi")
@@ -91,9 +107,9 @@ def build(site: str) -> Robot:
         button=FakeButton(),
         led=FakeLed(),
         dial=FakeDial(),
-        microphone=SimMicrophone(),
-        speaker=SimSpeaker(),
-        ai=SimAI(delay=0.05),
+        microphone=CheckedMicrophone() if real else SimMicrophone(),
+        speaker=SoundDeviceSpeaker() if real else SimSpeaker(),
+        ai=CloudAI() if real else SimAI(delay=0.05),
         net=net,
         battery=BatteryWatcher(battery=simulate.SimBattery(82), poll_seconds=0.5),
         # Only a test that made its own copy of the code may update it.
@@ -101,7 +117,8 @@ def build(site: str) -> Robot:
         shutdown=lambda: True,
         reboot=lambda: True,
     )
-    robot.voice.prepare = lambda *_args, **_options: None  # type: ignore[method-assign]
+    if not real:
+        robot.voice.prepare = lambda *_args, **_options: None  # type: ignore[method-assign]
     # The WiFi page of a real Yamper always comes back at the same address.
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
@@ -156,6 +173,9 @@ def state(robot: Robot) -> dict[str, Any]:
 
 def command(robot: Robot, line: str) -> None:
     name, _, value = line.strip().partition(" ")
+    if name in (":hear", ":tool", ":plan") and not isinstance(robot.ai, SimAI):
+        print("this Yamper has real ears: hold the button and say it", flush=True)
+        return
     dial: Any = robot.dial._source
     battery: Any = robot.battery_watcher.battery
     wifi: Any = robot.net._wifi
@@ -212,9 +232,24 @@ def command(robot: Robot, line: str) -> None:
         print(__doc__, flush=True)
 
 
-def run(site: str) -> int:
-    """Run until ``:quit``, a signal, or the end of the input when it is not a terminal."""
-    robot = build(site)
+def _only_one() -> Any:
+    """Two at the same time would be one Yamper in two places. None when it already runs."""
+    lock = (storage.state_dir() / "window.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
+def run(site: str, pages: str = "") -> int:
+    """Run until ``:quit`` or a signal. With ``pages``, also until its window is closed."""
+    lock = _only_one() if pages else None
+    if pages and not lock:
+        print("this Yamper is already running", flush=True)
+        return 1
+    robot = build(site, real=bool(pages))
 
     def read() -> None:
         for line in sys.stdin:
@@ -230,7 +265,18 @@ def run(site: str) -> int:
     robot.link.start()
     threading.Thread(target=read, name="input", daemon=True).start()
     print(f"simulated yamper {__version__} on {site}", flush=True)
+    window = None
+    if pages:
+        microphone: Any = robot.conversation.microphone
+        window = Window(robot, Path(pages), microphone)
+        window.start()
+        print(f"open {window.address}", flush=True)
+        if not os.environ.get("YAMPER_SIM_NO_BROWSER"):
+            webbrowser.open(window.address)
+        robot.voice.effect("boot")
     code = robot.run()
+    if window:
+        window.stop()
     robot.link.stop()
     robot.net.stop()
     return code

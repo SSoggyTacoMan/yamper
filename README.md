@@ -31,7 +31,7 @@ pip install -r requirements.txt
 python -m yamper --simulate
 ```
 
-Type a sentence, or `:help`. To try the website with a simulated Yamper, see [docs/WEBSITE.md](docs/WEBSITE.md).
+Type a sentence, or `:help`. To try the website with a simulated Yamper, see [docs/WEBSITE.md](docs/WEBSITE.md). On a Mac, double-click `Yamper.command` for one that looks, listens and talks for real.
 
 ## Build one
 

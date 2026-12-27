@@ -14,10 +14,28 @@ Open the address it prints. It starts with the setup, like the first time; `npm 
 
 The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOFTWARE.md)).
 
+## A simulated Yamper that really talks
+
+Double-click `Yamper.command` on a Mac, or:
+
+```bash
+cd site
+npm run sim
+```
+
+A page opens with your Yamper. Its two screens show the pixels that the firmware draws, it hears you through the microphone of this computer and talks through its speaker, with the brain and the voice that you connected on the website. Hold Space to talk, turn the dial with the arrow keys or by scrolling, press it with Enter, and hold Enter for the menu. The button and the dial on the picture work too. Close the page to stop.
+
+- It is a real Yamper for the website: the first time you connect it there like any other. `SITE=http://...` uses another website. What it remembers is in `site/.wrangler/live-sim`.
+- **It uses your real account.** Every answer counts for your ChatGPT plan or your OpenRouter limit.
+- The first time, macOS asks whether Terminal may use the microphone.
+- The WiFi and the battery are still pretend, it does not hear "Hey Yamper", and it does not update itself.
+- The page is only on this computer and only opens with the key of that start, because it can open the microphone.
+
 ## How it fits together
 
 | Where | What |
 |---|---|
+| `site/sim` | The window of the simulated Yamper that really talks; never put online |
 | `site/web` | The page: no framework, only three.js for the picture |
 | `site/src/index.ts` | The front door: who is it, and to which household does it go |
 | `site/src/household.ts` | One object for each household, with its Yampers and everyone who looks |
