@@ -19,6 +19,9 @@ class FakeDevice:
         self.wifi = "Home"
         self.is_online = True
 
+    def usage_line(self):
+        return "I used 41 cents of $5 this month."
+
     def battery(self):
         return self.battery_value
 
@@ -283,3 +286,31 @@ def test_greeting_first_asks_for_the_name_again(world):
     reply = say(world, "Hello!")
     assert reply.listen and "your name" in reply.speech
     assert "Sam" in say(world, "Sam").speech
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "What are my limits?",
+        "what's my usage",
+        "how much have I used this month",
+        "Hey Yamper, how much did you spend today?",
+        "how much did you cost me this month",
+        "What is my ChatGPT limit?",
+        "what's the OpenRouter usage",
+        "how much ChatGPT usage do I have left",
+        "am I close to my limit",
+        "show me your monthly spending",
+    ],
+)
+def test_limits_are_told_without_the_model(world, words):
+    assert "41 cents" in say(world, words).speech
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["what is the speed limit", "what are the limits of knowledge", "how much do you cost"],
+)
+def test_other_limits_are_for_the_model(world, words):
+    reply = say(world, words)
+    assert reply is None or "41 cents" not in reply.speech

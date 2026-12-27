@@ -56,6 +56,7 @@ class DeviceInfo(Protocol):
     def battery(self) -> tuple[float, bool] | None: ...
     def wifi_name(self) -> str | None: ...
     def online(self) -> bool: ...
+    def usage_line(self) -> str: ...
 
 
 # --- Understanding numbers, durations and clock times --------------------------------
@@ -400,6 +401,26 @@ def _battery(skills: Skills, match: re.Match[str]) -> Reply:
         show="battery",
         data={"percent": percent, "charging": plugged},
     )
+
+
+_PLAN = r"(?:chat ?gpt|open ?router|ai|monthly|usage|plan)(?:'s)?"
+_MONTH = r"(?: (?:today|this month|so far|already|on (?:you|ai|chat ?gpt|open ?router)))"
+
+
+# Also answered without the model: when a limit is reached, it cannot say so itself.
+@skill(
+    r"(?:(?:what|how)(?:'s| is| are|'re)|check|show me|tell me|what about) "
+    rf"(?:(?:my|your|our)(?: {_PLAN})*|(?:the )?{_PLAN}(?: {_PLAN})*) (?:limits?|usage|spending)"
+    rf"(?: (?:left|looking|like))?{_MONTH}*",
+    rf"how much (?:have|did) (?:i|we|you) (?:used?|spen[dt]){_MONTH}*",
+    rf"how much (?:do|did|have) you cost(?: (?:me|us))?{_MONTH}+",
+    rf"how much (?:of )?(?:my |the |our )?{_PLAN}(?: (?:plan|usage|credits?|limit))? "
+    r"(?:do (?:i|we) have left|(?:is|have i got) left)",
+    r"(?:am i|are we|are you) (?:near|close to|at|over) (?:my |your |our |the )?"
+    rf"(?:{_PLAN} )*limits?",
+)
+def _usage(skills: Skills, match: re.Match[str]) -> Reply:
+    return Reply(skills.device.usage_line(), "neutral")
 
 
 @skill(

@@ -28,7 +28,7 @@ export async function standIns(port = 0) {
       const wanted = codes.get(data.code); codes.delete(data.code); const got = createHash('sha256').update(data.code_verifier || '').digest('base64url');
       return wanted && wanted === got ? json({ key: `sk-or-stand-in-${randomUUID()}` }) : json({ error: 'wrong code' }, 403);
     }
-    if (path === '/api/v1/key') return json({ data: { usage_monthly: money.used } });
+    if (path === '/api/v1/key') return json({ data: { usage_monthly: money.used, usage_daily: 0.03 } });
     // ChatGPT. Like the real one it sends the browser to a page that is not there.
     if (path === '/api/accounts/authorize') {
       const code = randomUUID(), again = q.get('client_id') !== 'dynamic_agent_client', client = again ? q.get('client_id') : `oaiapp_${randomUUID()}`, back = new URL(q.get('redirect_uri')); logins.set(code, { client, challenge: q.get('code_challenge'), nonce: q.get('nonce'), scope: q.get('scope') });

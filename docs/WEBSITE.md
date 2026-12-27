@@ -72,6 +72,8 @@ You can connect both: ChatGPT thinks, and OpenRouter speaks for a few cents. The
 
 With Automatic, the quick model decides by itself, so an easy question does not wait for anything extra. You can also ask for it: "think hard about this". Research always thinks longer, except with Always quick. Yamper never moves from ChatGPT or Free to something that costs money. A hard question to Sonnet costs about 2 cents, calculated and not measured, and stops at the monthly limit like everything else.
 
+**Limits and what was used.** Under **Connect** you see what OpenRouter cost today and this month, and you can set the monthly limit to any amount from $0.50 to $1000. For ChatGPT you see how often Yamper used your plan, and whether a limit was reached. How much of the plan is left, or when it starts again, OpenAI [does not tell apps](https://github.com/openai/codex/issues/54219); that is only on their own page. You can also just ask: "what are my limits?" or "how much did you spend this month?". Yamper answers that without the model, so it works when a limit is reached too.
+
 A Claude or Gemini subscription cannot be used this way: Anthropic and Google do not allow it in other apps.
 
 ## Searching the web

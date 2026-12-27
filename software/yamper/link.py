@@ -334,6 +334,8 @@ class Link:
             "models": robot.ai.gpt.models,
             "plan_full": robot.ai.plan_full,
             "used": round(robot.ai.account.used(), 2),
+            "used_today": round(robot.ai.account.today(), 2),
+            "plan_used": robot.ai.gpt.used(),
             "update": robot.update_state(),
         }
         return state

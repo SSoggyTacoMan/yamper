@@ -85,10 +85,10 @@ def test_search_costs_money_so_not_with_the_free_brain_or_over_the_limit(cloud, 
 
 def test_web_can_be_turned_off(robot):
     names = {schema["function"]["name"] for schema in robot.apps.schemas()}
-    assert names == {"web_search", "research", "timer_set", "alarm_set", "remember"}
+    assert names == {"web_search", "research", "timer_set", "alarm_set", "my_usage", "remember"}
     robot.settings.set("web", False)
     names = {schema["function"]["name"] for schema in robot.apps.schemas()}
-    assert names == {"timer_set", "alarm_set", "remember"}
+    assert names == {"timer_set", "alarm_set", "my_usage", "remember"}
     assert use(robot, "web_search", question="x") == "This is not possible."
 
 

@@ -30,6 +30,7 @@ from .errors import ServiceError
 from .openrouter import LOGIN_SECONDS, LoginError
 from .state import JsonFile, state_dir
 
+WEEK_HOURS = 7 * 24
 FIRST_TIME = "dynamic_agent_client"  # OpenAI gives every Yamper its own number after this
 BACK = "http://127.0.0.1:1455/auth/callback"
 RESOURCE = "https://api.openai.com/v1"
@@ -143,6 +144,12 @@ class ChatGPT:
         self._now = now
         self._store = store or JsonFile(state_dir() / "chatgpt.json")
         self._data = _whole(self._store.load())
+        self._use_store = JsonFile(state_dir() / "plan.json")
+        self._use = {
+            hour: times
+            for hour, times in self._use_store.load().items()
+            if hour.isdecimal() and type(times) is int
+        }
         self._login: dict[str, Any] | None = None
         self._lock = threading.RLock()  # a refresh token works once, so one renewal at a time
         self._models_at: float | None = None
@@ -151,6 +158,23 @@ class ChatGPT:
     @property
     def connected(self) -> bool:
         return bool(self._data.get("refresh_token"))
+
+    # --- What Yamper itself used ---
+
+    def count(self) -> None:
+        """ChatGPT answered once. It does not tell an app how much of the plan is left."""
+        with self._lock:
+            now = int(self._now() // 3600)
+            self._use = {h: n for h, n in self._use.items() if int(h) > now - WEEK_HOURS}
+            self._use[str(now)] = self._use.get(str(now), 0) + 1
+            self._use_store.save(dict(self._use))
+
+    def used(self) -> list[int]:
+        """How often it answered in the last 24 hours, and in the last 7 days."""
+        with self._lock:
+            now = int(self._now() // 3600)
+            ages = [(now - int(hour), times) for hour, times in self._use.items()]
+        return [sum(n for age, n in ages if 0 <= age < hours) for hours in (24, WEEK_HOURS)]
 
     # --- Logging in ---
 
@@ -351,7 +375,8 @@ class ChatGPT:
     def forget(self) -> None:
         """For the next owner: nothing stays, not even which account it was."""
         with self._lock:
-            data, self._data = self._data, {}
+            data, self._data, self._use = self._data, {}, {}
+            self._use_store.delete()
             self._login, self.models, self._models_at = None, [], None
             self._store.delete()
         threading.Thread(target=self._revoke, args=(data,), name="logout", daemon=True).start()

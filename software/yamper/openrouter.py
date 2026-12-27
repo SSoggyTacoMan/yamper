@@ -56,6 +56,8 @@ class Account:
         self._lock = threading.Lock()
         self._month = ""
         self._used = 0.0
+        self._day = ""
+        self._used_today = 0.0
 
     @property
     def connected(self) -> bool:
@@ -106,13 +108,23 @@ class Account:
 
     def forget(self) -> None:
         config.reset_services()
-        self._login, self._checked_at, self._used = None, None, 0.0
+        self._login, self._checked_at, self._used, self._used_today = None, None, 0.0, 0.0
+        self._month = self._day = ""
 
     # --- Spending ---
 
     def used(self) -> float:
         """Dollars this month, as far as is known. A new month starts at zero."""
         return self._used if self._month == f"{self._today():%Y-%m}" else 0.0
+
+    def today(self) -> float:
+        """Dollars today. OpenRouter starts a new day at midnight UTC."""
+        return self._used_today if self._day == f"{self._today():%Y-%m-%d}" else 0.0
+
+    @property
+    def known(self) -> bool:
+        """Did OpenRouter ever say what was used?"""
+        return bool(self._month)
 
     def over(self, limit: float) -> bool:
         return self.used() >= limit
@@ -128,7 +140,8 @@ class Account:
             self._checked_at = now
             data = self._request("/api/v1/key", key=config.OPENROUTER_API_KEY).get("data") or {}
             self._used = max(float(data.get("usage_monthly") or 0), 0.0)
-            self._month = f"{self._today():%Y-%m}"
+            self._used_today = max(float(data.get("usage_daily") or 0), 0.0)
+            self._month, self._day = f"{self._today():%Y-%m}", f"{self._today():%Y-%m-%d}"
         except (OSError, ValueError, TypeError) as exc:
             print(f"could not read the OpenRouter usage: {type(exc).__name__}")
         finally:

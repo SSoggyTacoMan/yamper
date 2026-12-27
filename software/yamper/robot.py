@@ -94,6 +94,19 @@ REMINDERS = {
 }
 
 
+def _times(number: int) -> str:
+    return {0: "not once", 1: "once", 2: "twice"}.get(number, f"{number} times")
+
+
+def _dollars(amount: float) -> str:
+    cents = round(amount * 100)
+    if cents < 100:
+        if not cents:
+            return "less than a cent" if amount > 0 else "nothing"
+        return f"{cents} cent{'s' if cents != 1 else ''}"
+    return f"${cents // 100}" if cents % 100 == 0 else f"${cents / 100:.2f}"
+
+
 class Robot:
     def __init__(
         self,
@@ -221,6 +234,35 @@ class Robot:
     def ask_for_pairing(self) -> None:
         if self.link:
             self.link.ask_for_code()
+
+    def usage_line(self) -> str:
+        """What was used and what is allowed, in words to say."""
+        ai, parts = self.ai, []
+        if ai.gpt.connected:
+            day, week = ai.gpt.used()
+            if ai.plan_full:
+                parts.append("I reached a limit of your ChatGPT plan.")
+            parts.append(
+                f"ChatGPT answered me {_times(day)} in the last day, and {_times(week)} this week. "
+                "It doesn't tell me how much of your plan is left. You can see that at ChatGPT, "
+                "under settings, usage."
+            )
+        if ai.account.connected:
+            limit = self.settings.monthly_limit
+            if ai.account.known:
+                used, today = ai.account.used(), ai.account.today()
+                left = max(limit - used, 0.0)
+                parts.append(
+                    f"On OpenRouter I used {_dollars(used)} of {_dollars(limit)} this month, "
+                    f"and {_dollars(today)} today. "
+                    + (f"So {_dollars(left)} is left." if left >= 0.005 else "So that's all of it.")
+                )
+            else:
+                parts.append(
+                    f"My OpenRouter limit is {_dollars(limit)} a month. I don't know yet how much "
+                    "I used."
+                )
+        return " ".join(parts) or "I have no brain connected, so there is nothing to use up."
 
     def status_line(self) -> str:
         reading = self.battery()

@@ -360,6 +360,7 @@ class CloudAI:
         if provider == config.CHATGPT:
             body = responses.request(messages, tools)
             yield from responses.read(self._ask_chatgpt(body, seconds, effort))
+            self.gpt.count()
             self.plan_full = False
             return
         # Current OpenAI models reject max_tokens; the other providers document it.
@@ -478,6 +479,7 @@ class CloudAI:
             text = "".join(piece for piece in pieces if isinstance(piece, str)).strip()
         except Exception as exc:
             raise responses.translate(exc) from exc
+        self.gpt.count()
         if not text:
             raise ServiceError(errors.EMPTY, "search")
         return text, [[title, address] for address, title in sources.items()]

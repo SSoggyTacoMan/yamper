@@ -38,7 +38,7 @@ export const SETTINGS: Record<string, Check> = {
   brain: oneOf("everyday", "smart", "free", "chatgpt"),
   gpt_model: text(60),
   thinking: oneOf("auto", "quick", "deep"),
-  monthly_limit: number(1, 500),
+  monthly_limit: number(0.5, 1000),
   case_color: color,
   dial_color: color,
   timezone: text(60),
@@ -79,6 +79,8 @@ const FACTS: Record<string, Check> = {
   models,
   plan_full: flag,
   used: number(0, 100_000),
+  used_today: number(0, 100_000),
+  plan_used: (value) => Array.isArray(value) && value.length === 2 && value.every(number(0, 1_000_000)),
   update: oneOf("ok", "installing", "failed", "undone"),
 };
 

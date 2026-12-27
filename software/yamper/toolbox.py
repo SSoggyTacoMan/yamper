@@ -167,6 +167,18 @@ def own_tools(robot: Robot) -> dict[str, OwnTool]:
             research,
             can_search,
         ),
+        "my_usage": OwnTool(
+            Tool(
+                "",
+                "How much of the ChatGPT plan or the OpenRouter money was used, and the limits. "
+                "Use it for every question about your own costs, usage or limits.",
+                {},
+                {},
+                "reading",
+            ),
+            "Checking what I used",
+            lambda _fields: {"usage": robot.usage_line()},
+        ),
         "timer_set": OwnTool(
             Tool(
                 "",
