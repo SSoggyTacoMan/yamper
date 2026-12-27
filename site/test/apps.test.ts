@@ -48,8 +48,11 @@ async function household(...apps: string[]) {
 }
 
 describe("what Yamper may do", () => {
-  it("is reading, and adding an event or a to-do", () => {
-    expect(Object.values(TOOLS).map((tool) => tool.slug)).toEqual([
+  it("is reading, adding an event or a to-do, and playing music", () => {
+    const slugs = Object.values(TOOLS).flatMap(({ slug }) =>
+      typeof slug === "string" ? slug : [slug({}), slug({ words: "x", what: "x", do: "next" })],
+    );
+    expect(slugs).toEqual([
       "GOOGLECALENDAR_EVENTS_LIST",
       "GOOGLECALENDAR_CREATE_EVENT",
       "TODOIST_GET_ALL_TASKS",
@@ -58,6 +61,16 @@ describe("what Yamper may do", () => {
       "NOTION_GET_PAGE_MARKDOWN",
       "SLACK_SEARCH_MESSAGES",
       "GMAIL_FETCH_EMAILS",
+      "GOOGLEDRIVE_FIND_FILE",
+      "GOOGLEDRIVE_DOWNLOAD_FILE",
+      "GITHUB_SEARCH_ISSUES_AND_PULL_REQUESTS",
+      "LINEAR_LIST_LINEAR_ISSUES",
+      "LINEAR_SEARCH_ISSUES",
+      "SPOTIFY_GET_CURRENTLY_PLAYING_TRACK",
+      "SPOTIFY_START_RESUME_PLAYBACK",
+      "SPOTIFY_SEARCH_FOR_ITEM",
+      "SPOTIFY_PAUSE_PLAYBACK",
+      "SPOTIFY_SKIP_TO_NEXT",
     ]);
     for (const [slug] of source.matchAll(/\b[A-Z]+(?:_[A-Z]+){2,}\b/g)) {
       expect(slug).not.toMatch(/SEND|DELETE|REMOVE|UPDATE|PATCH|REPLY|FORWARD|DRAFT|TRASH|INVITE|POST|CLOSE|ARCHIVE/);
@@ -115,6 +128,21 @@ describe("answers", () => {
     expect(calls.at(-1)!.data.arguments).toEqual({ limit: 30, filter: "today" });
     answer = () => ({ successful: true, data: { messages: [{ sender: "Bank", subject: "Hi", attachmentList: ["secret"] }] } });
     expect(await use("mail_read", {})).toEqual({ mails: [{ from: "Bank", subject: "Hi" }] });
+  });
+
+  it("music: the artist by name, or else the song", async () => {
+    const { use } = await household("spotify");
+    const found = {
+      tracks: { items: [{ name: "Yellow", uri: "spotify:track:1", artists: [{ name: "Coldplay" }] }] },
+      artists: { items: [{ name: "Coldplay", uri: "spotify:artist:2" }] },
+    };
+    answer = (call) => ({ successful: true, data: call.path.endsWith("SEARCH_FOR_ITEM") ? found : {} });
+    expect(await use("music_play", { what: "yellow" })).toMatchObject({ playing: true, song: "Yellow", by: "Coldplay" });
+    expect(calls.at(-1)!.data.arguments).toEqual({ uris: ["spotify:track:1"] });
+    await use("music_play", { what: "coldplay" });
+    expect(calls.at(-1)!.data.arguments).toEqual({ context_uri: "spotify:artist:2" });
+    await use("music_control", { do: "delete everything" });
+    expect(calls.at(-1)!.path).toBe("tools/execute/SPOTIFY_PAUSE_PLAYBACK");
   });
 
   it("failures are a sentence and never the text of the error", async () => {

@@ -3,7 +3,7 @@
 // the names of the states and feelings in both files.
 const W = 128, H = 64, CX = 64, CY = 32, TAU = Math.PI * 2;
 const BASE = { width: 27, height: 27, pupil: 13, x: 0, y: 0, top: 0, tilt: 0, bottom: 0 };
-const look = (pose = {}, o = {}) => ({ pose: { ...BASE, ...pose }, right: {}, speed: 12, blink: true, glance: 0, shape: 'round', bounce: 0, ...o });
+const look = (pose = {}, o = {}) => ({ pose: { ...BASE, ...pose }, right: {}, speed: 12, blink: true, glance: 0, shape: 'round', bounce: 0, over: '', ...o });
 export const MOODS = {
   neutral: look({}, { glance: .5 }),
   happy: look({ bottom: .3, y: -.35, height: 26 }, { glance: .3 }),
@@ -18,11 +18,22 @@ export const MOODS = {
   grumpy: look({ top: .32, tilt: .45, pupil: 11 }, { glance: .2 }),
   angry: look({ top: .4, tilt: .7, pupil: 10 }, { speed: 16, glance: .1 }),
   silly: look({ bottom: .2, x: .6, y: .3 }, { right: { x: -.6, height: 22 }, bounce: 1 }),
+  laughing: look({}, { blink: false, bounce: 4, over: 'joy' }),
+  wink: look({ bottom: .2 }, { right: { top: 1 }, blink: false }),
+  cool: look({}, { blink: false, over: 'shades' }),
+  shy: look({ top: .1, x: .5, y: .6, pupil: 15 }, { glance: .1, over: 'blush' }),
+  determined: look({ top: .22, tilt: .3, bottom: .12, pupil: 12 }, { glance: .1 }),
+  bored: look({ top: .5, x: .7, y: -.1, height: 25 }, { speed: 5, glance: .2 }),
+  dizzy: look({}, { blink: false, shape: 'spiral', bounce: 1 }),
 };
 export const STATES = {
   idle: look({}, { glance: 1 }), speaking: look({}, { glance: .35 }),
   listening: look({ width: 29, height: 29, pupil: 16, y: -.1 }, { speed: 20, glance: .05 }),
   thinking: look({ top: .15, x: .45, y: -.45, pupil: 11 }, { right: { top: .25 }, glance: .15 }),
+  searching: look({ pupil: 11 }, { right: { width: 30, height: 30, pupil: 17 }, over: 'glass' }),
+  reading: look({ top: .28, y: .1, pupil: 11 }),
+  writing: look({ top: .35, y: .6, pupil: 12 }, { speed: 16 }),
+  grooving: look({ bottom: .25, pupil: 14 }, { bounce: 5, shape: 'note' }),
   asleep: look({ top: 1, height: 20 }, { speed: 3, blink: false }),
   waking: look({ height: 30, pupil: 12 }, { speed: 7 }),
   boot: look({}, { speed: 5, blink: false }),
@@ -65,7 +76,15 @@ export class Face {
       let shift = breath * .7, h = p.height + breath * .8;
       if (this.state === 'speaking') h += (.5 + .5 * Math.sin(now * 13) * Math.sin(now * 5.3)) * 3.5;
       if (l.bounce) shift -= Math.abs(Math.sin(now * 7)) * l.bounce;
-      eye(g, { ...p, height: h, x: p.x + this.gaze[0], y: p.y + this.gaze[1], top: Math.max(p.top, closed) }, i, l.shape, shift);
+      if (l.over === 'joy') return joy(g, i, age, shift); if (l.over === 'shades') return shades(g, i, age);
+      let x = p.x + this.gaze[0], y = p.y + this.gaze[1];
+      if (this.state === 'searching') { x = Math.sin(age * 2.1) * .9; y = Math.sin(age * 1.3) * .35; }
+      if (this.state === 'reading') { x = age * 1.1 % 2 - 1; y = .1 + (age * .55 | 0) % 3 * .3; }
+      if (this.state === 'writing') { x = age * .8 % 1.6 - .8 + Math.sin(age * 23) * .12; y = .6; }
+      if (l.shape === 'spiral') { x = Math.cos(age * 5) * .3; y = Math.sin(age * 5) * .3; }
+      eye(g, { ...p, height: h, x, y, top: Math.max(p.top, closed) }, i, l.shape, shift, age);
+      if (l.over === 'glass' && i) { arc(g, CX, CY, 32, 0, 360, 3); line(g, CX + 23, CY + 22, CX + 44, 62, 7); }
+      if (l.over === 'blush') for (let n = 0; n < 3; n++) line(g, CX - 15 + n * 12, 63, CX - 9 + n * 12, 57, 2);
     });
     if (this.state === 'asleep') for (let n = 0; n < (age * .8 | 0) % 4; n++) text(this.pens[1], 'z', 20 - n * 7, 10 + n * 3, CX + 22 + n * 10);
     if (this.state === 'thinking') for (let n = 0; n < 3; n++) dot(this.pens[1], CX + n * 9 + 35, 58 - 4 * Math.max(Math.sin(age * 5 - n * .8), 0), 2);
@@ -95,7 +114,16 @@ export function lines(g, t, size = 34) {
   const out = ['']; for (const w of String(t).split(/\s+/).filter(Boolean)) { const longer = `${out.at(-1)} ${w}`.trim(); if (!out.at(-1) || out.length === 2 || wide(g, longer) <= WIDEST) out[out.length - 1] = longer; else out.push(w); }
   if (out.length === 1) return text(g, out[0], 32, size); size = Math.min(size, 26); while (size > SMALL && Math.max(...out.map(l => wide(g, l, size))) > WIDEST) size--; out.forEach((l, i) => text(g, l, i ? 46 : 18, size));
 }
-function eye(g, p, side, shape, shift) {
+function joy(g, side, age, shift) {
+  const y = CY + 10 + shift; g.lineWidth = 7; g.lineJoin = 'round'; g.beginPath(); g.moveTo(CX - 25, y); g.lineTo(CX, y - 24); g.lineTo(CX + 25, y); g.stroke();
+  if (side && age % 1.4 < .9) { const x = CX + 36, t = 26 + age % 1.4 * 26; dot(g, x, t + 4, 4); poly(g, [[x - 3, t + 3], [x + 3, t + 3], [x, t - 5]]); }
+}
+function shades(g, side, age) {
+  const d = Math.max(0, 1 - age * 2.2) * -44, shine = 34 + Math.max(age % 4 - .6, 0) * 90; g.fillRect(side ? 0 : 102, 16 + d, 26, 7);
+  g.beginPath(); g.roundRect(20, 12 + d, 88, 40, 14); g.fill(); g.fillRect(20, 12 + d, 88, 10); g.fillStyle = '#000'; g.beginPath(); g.roundRect(25, 17 + d, 78, 30, 11); g.fill(); g.fillStyle = '#fff';
+  for (const o of [0, 12]) if (shine + o < 92) line(g, shine + o, 42 + d, shine + o + 12, 22 + d, 4);
+}
+function eye(g, p, side, shape, shift, age = 0) {
   const cy = CY + shift, w = p.width, h = Math.max(p.height, 1), lid = clamp(p.top, 0, 1);
   if (lid > .93 || h < 3) { g.lineWidth = 3; g.beginPath(); g.ellipse(CX, cy - 1, w * .8, 6, 0, 20 * TAU / 360, 160 * TAU / 360); g.stroke(); return; }
   g.beginPath(); g.roundRect(CX - w, cy - h, w * 2, h * 2, Math.min(w, h) * .85); g.fill();
@@ -103,6 +131,8 @@ function eye(g, p, side, shape, shift) {
   g.fillStyle = '#000';
   if (shape === 'heart') { const q = r * .55; dot(g, x - .95 * q, y - .5 * q, 1.03 * q); dot(g, x + .95 * q, y - .5 * q, 1.03 * q); poly(g, [[x - 1.9 * q, y], [x + 1.9 * q, y], [x, y + 2 * q]]); }
   else if (shape === 'star') poly(g, [...Array(10)].map((_, i) => { const n = r * (i % 2 ? .5 : 1.1), a = Math.PI * i / 5 - Math.PI / 2; return [x + n * Math.cos(a), y + n * Math.sin(a)]; }));
+  else if (shape === 'spiral') { g.strokeStyle = '#000'; g.lineWidth = 4; g.beginPath(); for (let n = 0; n < 34; n++) { const a = n * .45 - age * 6, q = n / 33 * r * 1.5; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.stroke(); g.strokeStyle = '#fff'; }
+  else if (shape === 'note') { const q = r * .42, u = y - r * .8; g.strokeStyle = '#000'; for (const s of [-1, 1]) { const a = x + s * r * .55, b = y + r * .6; g.beginPath(); g.ellipse(a, b, q * 1.2, q, 0, 0, TAU); g.fill(); line(g, a + q, b, a + q, u, 3); } line(g, x - r * .55 + q - 1, u, x + r * .55 + q + 1, u, 5); g.strokeStyle = '#fff'; }
   else { dot(g, x, y, r); g.fillStyle = '#fff'; dot(g, x - r * .35, y - r * .4, r * .33); g.fillStyle = '#000'; }
   if (lid > .01 || Math.abs(p.tilt) > .02) { const e = cy - h + lid * 2 * h, s = p.tilt * h * .8 * (side ? -1 : 1); poly(g, [[CX - w - 2, -H], [CX + w + 2, -H], [CX + w + 2, e + s], [CX - w - 2, e - s]]); }
   if (p.bottom > .02) { const up = p.bottom * 2 * h, b = cy + h; g.beginPath(); g.ellipse(CX, b + up * .3, w * 1.35, up * 1.3, 0, 0, TAU); g.fill(); }
@@ -133,7 +163,7 @@ export const SCREENS = {
   battery(l, r, d, age) { battery(l, d.percent * Math.min(age / .6, 1), d.charging); text(r, `${Math.round(d.percent)}%`, 32, 40); },
   charging(l, r, d, age) { battery(l, d.percent + (100 - d.percent) * (age * .6 % 1), true); text(r, `${Math.round(d.percent)}%`, 32, 40); },
   low_battery(l, r, d, age) { battery(l, age % 1.2 < .8 ? Math.max(d.percent, 8) : 0); text(r, `${Math.round(d.percent)}%`, 32, 34); },
-  clock(l, r, d) { const [h, m] = String(d.text ?? '').split(':'); text(l, h, 32, 54); text(r, m ?? '', 32, 54); },
+  clock(l, r, d) { const [h, m] = String(d.text ?? '').split(':'), y = 27 + (+m || 0) * 5 % 11; text(l, h, y, 54); text(r, m ?? '', y, 54); },
   timer(l, r, d, age) { const s = Math.max(0, Math.ceil(d.seconds - age)); hourglass(l, age); s >= 3600 ? text(r, `${s / 3600 | 0}h${two(s % 3600 / 60 | 0)}`, 32, 40) : text(r, `${s / 60 | 0}:${two(s % 60)}`, 32, 44); },
   alarm(l, r, d, age) {
     const s = Math.sin(age * 18) * 6, x = CX + s; l.beginPath(); l.arc(x, 30, 21, Math.PI, 0); l.fill(); l.fillRect(x - 21, 29, 42, 15); l.fillRect(x - 26, 44, 52, 5); dot(l, x - s, 55, 5);

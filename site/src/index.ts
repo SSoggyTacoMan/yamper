@@ -68,6 +68,7 @@ async function api(env: Env, ctx: ExecutionContext, request: Request, url: URL):
   if (!person) throw new Refused("Log in first.", 401);
   const home = env.HOUSEHOLD.getByName(person.household);
   if (path === "me") return json({ email: person.email, admin: person.admin, local: isLocal(env, request) });
+  if (path === "eyes" && isLocal(env, request)) return json({ codes: await env.LOBBY.getByName("lobby").codes() });
   if (path === "live" && wantsSocket(request)) return home.fetch(forward(request, { "X-Email": person.email }));
   if (path === "admin") {
     // Not "forbidden": nobody else has to know that this page exists.

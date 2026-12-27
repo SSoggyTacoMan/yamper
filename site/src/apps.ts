@@ -9,7 +9,17 @@
 
 import { type Data, isData, parse, Refused } from "./util";
 
-export const APPS = ["googlecalendar", "todoist", "notion", "slack", "gmail"] as const;
+export const APPS = [
+  "googlecalendar",
+  "todoist",
+  "gmail",
+  "notion",
+  "slack",
+  "googledrive",
+  "github",
+  "linear",
+  "spotify",
+] as const;
 export type App = (typeof APPS)[number];
 export const isApp = (value: unknown): value is App => APPS.includes(value as App);
 
@@ -22,7 +32,8 @@ export function logins(env: Env): Partial<Record<App, string>> {
 
 interface Tool {
   app: App;
-  slug: string;
+  /** The tool of Composio. A function when a word decides between a few fixed ones. */
+  slug: string | ((fields: Record<string, string>) => string);
   /** Builds the arguments. Everything that Yamper sent and is not used here is dropped. */
   ask: (fields: Record<string, string>, timezone: string) => Data;
   /** Keeps only what is needed to answer a question. */
@@ -68,6 +79,13 @@ const title = (page: Data) => {
   const words = list(found.find((property) => property.type === "title")?.title);
   return text(words.map((word) => word.plain_text ?? "").join("")) || text(page.title);
 };
+
+const song = (track: Data) => ({
+  song: text(track.name),
+  by: list(track.artists)
+    .map((artist) => text(artist.name))
+    .join(", "),
+});
 
 export const TOOLS: Record<string, Tool> = {
   calendar_read: {
@@ -178,6 +196,84 @@ export const TOOLS: Record<string, Tool> = {
       })),
     }),
   },
+  files_find: {
+    app: "googledrive",
+    slug: "GOOGLEDRIVE_FIND_FILE",
+    ask: ({ words }) => {
+      if (!words) throw new Refused("Say which file.");
+      return { q: words.replace(/['\\]/g, " "), pageSize: 8 };
+    },
+    keep: (data) => ({
+      files: list(inner(data).files).map((file) => ({
+        file: text(file.id),
+        name: text(file.name),
+        kind: text(file.mimeType)?.split(/[./]/).pop(),
+        changed: text(file.modifiedTime),
+      })),
+    }),
+  },
+  files_read: {
+    app: "googledrive",
+    slug: "GOOGLEDRIVE_DOWNLOAD_FILE",
+    ask: ({ file }) => {
+      if (!/^[\w-]{10,80}$/.test(file ?? "")) throw new Refused("Find the file first.");
+      return { fileId: file, mime_type: "text/plain" };
+    },
+    keep: (data) => {
+      const content = inner(data).downloaded_file_content;
+      const words = isData(content) ? (content.text ?? content.content) : content;
+      return typeof words === "string" ? { text: text(words, 4000) } : { problem: "This file has no text to read." };
+    },
+  },
+  github_read: {
+    app: "github",
+    slug: "GITHUB_SEARCH_ISSUES_AND_PULL_REQUESTS",
+    ask: ({ search }) => ({ q: search || "is:open involves:@me", sort: "updated", order: "desc", per_page: 8 }),
+    keep: (data) => ({
+      found: list(inner(data).items).map((item) => ({
+        title: text(item.title),
+        number: item.number,
+        where: text(item.repository_url)?.split("/").slice(-2).join("/"),
+        by: isData(item.user) ? text(item.user.login) : undefined,
+        state: text(item.state),
+      })),
+    }),
+  },
+  issues_read: {
+    app: "linear",
+    slug: ({ words }) => (words ? "LINEAR_SEARCH_ISSUES" : "LINEAR_LIST_LINEAR_ISSUES"),
+    ask: ({ words }) => (words ? { query: words, first: 10 } : { assignee_id: "me", first: 15 }),
+    keep: (data) => ({
+      issues: list(inner(data).issues ?? inner(data).nodes).map((issue) => ({
+        number: text(issue.identifier),
+        title: text(issue.title),
+        state: isData(issue.state) ? text(issue.state.name) : text(issue.state),
+        due: text(issue.dueDate ?? issue.due_date),
+      })),
+    }),
+  },
+  music_read: {
+    app: "spotify",
+    slug: "SPOTIFY_GET_CURRENTLY_PLAYING_TRACK",
+    ask: () => ({}),
+    keep: (data) => {
+      const item = inner(data).item;
+      return isData(item) ? { ...song(item), playing: inner(data).is_playing === true } : { playing: false };
+    },
+  },
+  // Finds the music first; runTool plays the best match.
+  music_play: {
+    app: "spotify",
+    slug: ({ what }) => (what ? "SPOTIFY_SEARCH_FOR_ITEM" : "SPOTIFY_START_RESUME_PLAYBACK"),
+    ask: ({ what }) => (what ? { q: what, type: ["track", "artist", "playlist"], limit: 3 } : {}),
+    keep: () => ({ playing: true }),
+  },
+  music_control: {
+    app: "spotify",
+    slug: ({ do: what }) => (what === "next" ? "SPOTIFY_SKIP_TO_NEXT" : "SPOTIFY_PAUSE_PLAYBACK"),
+    ask: () => ({}),
+    keep: () => ({ done: true }),
+  },
 };
 
 const problem = new Refused("The app did not answer. Try again in a moment.", 502);
@@ -220,19 +316,35 @@ export async function runTool(
   for (const [key, value] of Object.entries(isData(fields) ? fields : {})) {
     if (typeof value === "string") given[key] = value.slice(0, 500);
   }
-  try {
-    const result = await composio(env, "POST", `tools/execute/${tool.slug}`, {
+  const run = async (slug: string, ask: Data) =>
+    composio(env, "POST", `tools/execute/${slug}`, {
       user_id: user(household),
       connected_account_id: account,
-      arguments: tool.ask(given, timezone),
+      arguments: ask,
     });
+  try {
+    const result = await run(typeof tool.slug === "string" ? tool.slug : tool.slug(given), tool.ask(given, timezone));
     if (result.successful !== true) return { problem: "The app did not accept that." };
-    return tool.keep(isData(result.data) ? result.data : {});
+    const data = isData(result.data) ? result.data : {};
+    if (name === "music_play" && given.what) return await play(given.what, inner(data), run);
+    return tool.keep(data);
   } catch (error) {
     if (error instanceof Refused) return { problem: error.message };
-    console.error({ message: "app failed", tool: tool.slug, error: error instanceof Error ? error.name : "?" });
+    console.error({ message: "app failed", tool: String(name), error: error instanceof Error ? error.name : "?" });
     return { problem: "The app did not answer." };
   }
+}
+
+/** Plays the best match: a song by name, or else the artist or playlist. */
+async function play(what: string, found: Data, run: (slug: string, ask: Data) => Promise<Data>): Promise<unknown> {
+  const first = (kind: string) => list(isData(found[kind]) ? found[kind].items : undefined)[0];
+  const [track, artist, playlist] = [first("tracks"), first("artists"), first("playlists")];
+  const same = (item?: Data) => text(item?.name)?.toLowerCase() === what.toLowerCase();
+  const pick = same(artist) ? artist : /playlist|music|songs/i.test(what) ? (playlist ?? track) : (track ?? artist ?? playlist);
+  if (typeof pick?.uri !== "string") return { problem: "Nothing found with that name." };
+  const result = await run("SPOTIFY_START_RESUME_PLAYBACK", pick === track ? { uris: [pick.uri] } : { context_uri: pick.uri });
+  if (result.successful !== true) return { problem: "Spotify only plays with Premium, on a device where it is open." };
+  return { playing: true, ...song(pick) };
 }
 
 /** Where someone logs in to an app. */

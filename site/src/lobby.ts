@@ -50,6 +50,14 @@ export class Lobby extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** The codes on the eyes of simulated Yampers, only for trying the site on your own computer. */
+  codes(): string[] {
+    return this.guests()
+      .map((socket) => this.guest(socket))
+      .filter((guest) => guest.code && guest.until > now())
+      .map((guest) => guest.code);
+  }
+
   /** The Yamper with this code moves to the household. Returns its id, or null. */
   async claim(code: string, household: string): Promise<string | null> {
     const socket = this.guests().find((other) => this.guest(other).code === code && this.guest(other).until > now());

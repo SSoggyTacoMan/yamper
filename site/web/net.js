@@ -73,5 +73,7 @@ export class Home {
       this.#refs.set(ref, { yes: r => { clearTimeout(timer); yes(r); }, no: end }); if (!this.#send({ t: 'do', id, do: name, ref, ...data })) { this.#refs.delete(ref); end('No connection. Try again in a moment.'); }
     });
   }
+  sealed(id) { return this.#seal.has(id); }
+  unseal(id, sealed) { return this.#seal.open(id, sealed); }
   async secretly(id, name, value) { if (!this.#seal.has(id)) throw new Problem(possible ? 'Still connecting. Try again in a moment.' : 'This only works on a secure page.'); return this.act(id, name, { x: await this.#seal.close(id, value) }); }
 }

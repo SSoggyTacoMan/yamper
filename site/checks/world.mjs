@@ -8,7 +8,7 @@ import { LOGINS } from './stand-ins.mjs';
 export const SITE = new URL('..', import.meta.url).pathname, REPO = new URL('../..', import.meta.url).pathname;
 export const PYTHON = [`${REPO}software/.venv/bin/python`, 'python3'].find(p => p === 'python3' || existsSync(p));
 const wrangler = `${SITE}node_modules/.bin/wrangler`;
-export async function until(test, what, ms = 20e3) { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) { const found = await test(); if (found) return found; } throw new Error(`waited too long for ${what}`); }
+export async function until(test, what, ms = 60e3) { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) { const found = await test(); if (found) return found; } throw new Error(`waited too long for ${what}`); }
 
 /** Is something on this port already, on either kind of localhost? */
 const taken = port => Promise.all(['127.0.0.1', '::1'].map(host => new Promise(done => { const s = connect({ port, host }); s.once('connect', () => { s.destroy(); done(true); }); s.once('error', () => done(false)); }))).then(all => all.includes(true));

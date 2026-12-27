@@ -47,4 +47,4 @@ export async function standIns(port = 0) {
   await new Promise(done => server.listen(port, 'localhost', done));
   return { url: `http://localhost:${server.address().port}`, calls, money, close: () => { server.closeAllConnections(); server.close(); } };
 }
-export const LOGINS = JSON.stringify(Object.fromEntries(['googlecalendar', 'todoist', 'notion', 'slack', 'gmail'].map(a => [a, `stand_in_${a}`])));
+export const LOGINS = JSON.stringify(Object.fromEntries(['googlecalendar', 'todoist', 'notion', 'slack', 'gmail', 'googledrive', 'github', 'linear', 'spotify'].map(a => [a, `stand_in_${a}`])));

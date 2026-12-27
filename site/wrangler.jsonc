@@ -28,7 +28,10 @@
     "MAIL_FROM": "hello@yamper.ssoggy.com",
     "COMPOSIO_URL": "https://backend.composio.dev",
     // Not secret: which login of each app Composio uses. Empty means the app is not offered.
-    "COMPOSIO_AUTH": { "googlecalendar": "", "todoist": "", "notion": "", "slack": "", "gmail": "" },
+    "COMPOSIO_AUTH": {
+      "googlecalendar": "", "todoist": "", "gmail": "", "notion": "", "slack": "",
+      "googledrive": "", "github": "", "linear": "", "spotify": ""
+    },
     // Only .dev.vars on your own computer turns this on.
     "LOCAL": ""
   },

@@ -40,6 +40,16 @@ export const SETTINGS: Record<string, Check> = {
   case_color: color,
   dial_color: color,
   timezone: text(60),
+  speech_rate: number(0.5, 2),
+  sounds: flag,
+  talk_mode: oneOf("auto", "hold", "toggle"),
+  talk_length: oneOf("short", "normal", "long"),
+  follow_up_seconds: number(0, 30),
+  led_effects: flag,
+  idle_dim_seconds: number(0, 86_400),
+  idle_shutdown_minutes: number(0, 10_080),
+  web: flag,
+  when_docked: oneOf("clock", "eyes", "sleep"),
 };
 
 const timers: Check = (value) =>
@@ -85,13 +95,16 @@ const nothing: Record<string, Check> = {};
 
 /** What people can ask Yamper to do, and which fields go along. */
 export const ACTIONS: Record<string, Record<string, Check>> = {
-  say: { x: sealed },
-  forget: { x: sealed },
+  ...Object.fromEntries(
+    ["say", "ask", "forget", "learn", "personal", "timer", "wifi", "unwifi"].map((name) => [name, { x: sealed }]),
+  ),
+  report: { report: number(1, 1e9) },
+  unreport: { report: number(1, 1e9) },
   voice: { v: text(40) },
   untimer: { timer: number(0, 1e9) },
   login: { back: text(300) },
   key: { code: text(500), state: text(100) },
-  ...Object.fromEntries(["hello", "hush", "find", "pet", "sleep", "wake", "undo", "wipe"].map((name) => [name, nothing])),
+  ...Object.fromEntries(["hello", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update"].map((name) => [name, nothing])),
 };
 
 /** The fields of an action, or null when it is not an action. */
