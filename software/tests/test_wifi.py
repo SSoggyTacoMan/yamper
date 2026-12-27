@@ -54,17 +54,42 @@ def test_scan_sorts_by_strength_and_understands_names_with_colons(nmcli):
 def test_connect_marks_hidden_and_forgets_a_wrong_password(nmcli, capsys):
     calls, outputs = nmcli
     outputs["list"] = "80:WPA2:Home\n"
-    assert wifi.connect("Home", "password123") is True
+    assert wifi.connect("Home", "password123") == ""
     assert calls[-1][-2:] == ["password", "password123"]
-    assert wifi.connect("Secret", "") is True
+    assert wifi.connect("Secret", "") == ""
     assert calls[-1][-2:] == ["hidden", "yes"]
     outputs["connect"] = subprocess.CalledProcessError(4, "nmcli password123")
-    assert wifi.connect("Home", "password123") is False
+    assert wifi.connect("Home", "password123") == "failed"
     assert calls[-1] == ["nmcli", "connection", "delete", "id", "Home"]
     outputs["show"] = "802-11-wireless:Home\n"
-    assert wifi.connect("Home", "password123") is False
+    assert wifi.connect("Home", "password123") == "failed"
     assert "delete" not in calls[-1]  # a network that worked before is kept
     assert "password123" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("name", "said", "reason"),
+    [
+        ("Home", "Error: (7) Secrets were required, but not provided.", "password"),
+        ("Home", "Error: (53) The Wi-Fi network could not be found.", "missing"),
+        ("Home", "Error: No network with SSID 'Home' found.", "missing"),
+        ("Home", "Error: something new", "failed"),
+        ("Home", None, "failed"),
+        ("Far away", "Error: something new", "missing"),
+    ],
+)
+def test_connect_tells_why_it_failed(nmcli, capsys, name, said, reason):
+    _, outputs = nmcli
+    outputs["list"] = "80:WPA2:Home\n"
+    outputs["connect"] = subprocess.CalledProcessError(4, "nmcli password123", stderr=said)
+    assert wifi.connect(name, "password123") == reason
+    assert "password123" not in capsys.readouterr().out
+
+
+def test_a_scan_that_saw_nothing_does_not_blame_the_network(nmcli):
+    _, outputs = nmcli
+    outputs["connect"] = subprocess.CalledProcessError(4, "nmcli", stderr="Error: something new")
+    assert wifi.connect("Home", "password123") == "failed"
 
 
 def test_current_network_ignores_the_own_hotspot(nmcli):

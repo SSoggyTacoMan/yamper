@@ -176,20 +176,26 @@ def stop_hotspot() -> None:
     _delete(HOTSPOT)
 
 
-def connect(name: str, password: str) -> bool:
+def connect(name: str, password: str) -> str:
+    """Join a network. Returns an empty string, or why not: password, missing or failed."""
     known = name in saved_networks()
     # The scan also refreshes NetworkManager's list, which is stale after hotspot mode.
-    visible = any(point.name == name for point in scan())
+    names = {point.name for point in scan()}
     command = ["device", "wifi", "connect", name, "ifname", INTERFACE]
     if password:
         command += ["password", password]
-    if not visible:
+    if name not in names:
         command += ["hidden", "yes"]
     try:
         _nmcli(*command, timeout=config.WIFI_CONNECT_TIMEOUT)
-        return True
-    except (OSError, subprocess.SubprocessError):
+        return ""
+    except (OSError, subprocess.SubprocessError) as exc:
         if not known:
             # A saved profile with a wrong password would be tried again at every boot.
             _delete(name)
-        return False
+        said = str(getattr(exc, "stderr", "") or "").lower()  # never printed
+        if "secrets were required" in said:
+            return "password"
+        if "not be found" in said or "no network with" in said or (names and name not in names):
+            return "missing"
+        return "failed"

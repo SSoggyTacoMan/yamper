@@ -16,10 +16,11 @@ from yamper.wifi import AccessPoint
 
 
 class FakeWifi:
-    def __init__(self, online=True, name="Home", connect_ok=True):
+    def __init__(self, online=True, name="Home", connect_ok=True, reason="failed"):
         self.is_online = online
         self.name = name
         self.connect_ok = connect_ok
+        self.reason = reason
         self.calls = []
         self.hotspot = False
         self.hotspot_problem = ""
@@ -69,7 +70,7 @@ class FakeWifi:
         if self.connect_ok:
             self.name = name
             self.is_online = True
-        return self.connect_ok
+        return "" if self.connect_ok else self.reason
 
 
 @pytest.mark.parametrize(
@@ -199,6 +200,27 @@ def test_network_connect_failure_reports_problem_and_reopens_hotspot():
     assert net.state == SETUP
     assert "Could not connect to Cafe" in net.problem
     assert wifi.hotspot is True
+
+
+def test_every_reason_has_its_own_words_and_the_newest_counts():
+    wifi = FakeWifi(online=False, name=None, connect_ok=False)
+    net = Network(wifi, VirtualClock())
+    net.open_setup()
+    net.step()
+    for reason, words in (
+        ("password", "That password is not right"),
+        ("missing", "2.4 GHz"),
+        ("failed", "Could not connect"),
+    ):
+        wifi.reason = reason
+        net.connect("Cafe", "password1")
+        assert net.failed == net.problem == ""
+        net.step()
+        assert net.failed == reason and words in net.problem and "Cafe" in net.problem
+    wifi.connect_ok = True
+    net.connect("Cafe", "password1")
+    net.step()
+    assert net.online and net.failed == net.problem == ""
 
 
 def test_network_connect_failure_while_online_returns_to_previous_network():

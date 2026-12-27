@@ -179,10 +179,12 @@ class SimWifi:
     def stop_hotspot(self) -> None:
         self.name = None
 
-    def connect(self, name: str, password: str) -> bool:
+    def connect(self, name: str, password: str) -> str:
+        if password.startswith("wrong"):
+            return "password"
         self.name = name
         self.is_online = True
-        return True
+        return ""
 
     def forget(self) -> None:
         self.name, self.is_online = None, False

@@ -22,13 +22,20 @@ LINKED_SECONDS = 60.0
 VISITOR_SECONDS = 120.0  # do not close the hotspot while someone is typing
 
 
+PROBLEMS = {
+    "password": "That password is not right for {}. Try again.",
+    "missing": "I can't find {} from here. I only know 2.4 GHz WiFi, not 5 GHz.",
+    "failed": "Could not connect to {}. Check the password and try again.",
+}
+
+
 class WifiCommands(Protocol):
     def internet_ok(self) -> bool: ...
     def current_network(self) -> str | None: ...
     def scan(self) -> list[Any]: ...
     def start_hotspot(self) -> str: ...
     def stop_hotspot(self) -> None: ...
-    def connect(self, name: str, password: str) -> bool: ...
+    def connect(self, name: str, password: str) -> str: ...
     def forget(self) -> None: ...
     def bars(self) -> int: ...
     def saved_networks(self) -> set[str]: ...
@@ -69,6 +76,7 @@ class Network:
         self.name: str | None = None
         self.saved: list[str] = []  # names only, for the website
         self.problem = ""  # shown on the WiFi page after a failed attempt
+        self.failed = ""  # the same in one word, for the eyes and the voice
         self.networks: list[Any] = []
         self._since = self._clock.monotonic()
         self._misses = 0
@@ -89,7 +97,7 @@ class Network:
 
     def connect(self, name: str, password: str) -> None:
         self._request = check_credentials(name, password)
-        self.problem = ""
+        self.problem = self.failed = ""
         self._wake.set()
 
     def open_setup(self) -> None:
@@ -157,6 +165,8 @@ class Network:
             print(f"network: {self.state} -> {state}")
             self.state = state
             self._since = self._clock.monotonic()
+        if state == ONLINE:
+            self.problem = self.failed = ""
         if state in (ONLINE, OFFLINE):
             self.name = self._wifi.current_network()
 
@@ -225,10 +235,11 @@ class Network:
             self._clock.sleep(2)  # let the phone receive the last page first
             self._wifi.stop_hotspot()
             self._clock.sleep(2)
-        if self._wifi.connect(name, password):
+        self.failed = self._wifi.connect(name, password)
+        if not self.failed:
             self._become(ONLINE if self._wifi.internet_ok() else OFFLINE)
             return 1.0
-        self.problem = f"Could not connect to {name}. Check the password and try again."
+        self.problem = PROBLEMS[self.failed].format(name)
         if came_from_setup:
             return self._open_hotspot()
         self._become(STARTING)  # NetworkManager goes back to the previous network
