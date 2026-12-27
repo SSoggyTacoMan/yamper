@@ -51,6 +51,18 @@ What Yamper asks from an app, such as your calendar, passes through the server a
 
 Yamper searches through [OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search), with the same login. It costs about a cent or less for a quick question and a few cents for research, and counts for the monthly limit. It does not work with the free brain, and you can turn it off under **Connect**. A website is read in a separate question that has no other tools, so a page with a clever instruction in it cannot reach your calendar.
 
+## What it costs
+
+Calculated, not measured, with the prices of 27 December 2026 and 40 questions a day:
+
+| Brain | A month |
+|---|---|
+| Everyday | about $1: half of it for the model, the rest for the voice and some searches |
+| Extra smart | about $10, nearly all for the model |
+| Free | $0, with a daily limit and without searching |
+
+A question is about 2,500 tokens, because the character, the tools and what Yamper knows go along every time. The real amount is under **Connect, This month**.
+
 ## Limits you should know
 
 - **The monthly limit is guarded by Yamper**, not by OpenRouter: their login cannot set a limit that starts again every month. Yamper checks after every conversation, so one answer can go a few cents over it. For a hard wall, set a limit on the key at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).

@@ -8,7 +8,7 @@ const APPS = {
   googledrive: ['Google Drive', 'files', '“What does the contract say?”', 'Find and read your documents'], github: ['GitHub', 'code', '“What waits for my review?”', 'Read issues and pull requests'], linear: ['Linear', 'check', '“What’s on my plate?”', 'Read your issues'], spotify: ['Spotify', 'music', '“Play something calm”', 'See and control your music'],
 };
 // The same names, in the same order, as BRAINS in software/yamper/config.py.
-const BRAINS = { everyday: ['Everyday', 'Quick, and good at nearly everything', 'about $1 a month', 'Claude Haiku 5.5'], smart: ['Extra smart', 'Better at hard questions, a little slower', 'about $18 a month', 'Claude Sonnet 5.6'], free: ['Free', 'Costs nothing, but has a daily limit', '$0', 'a free model'] };
+const BRAINS = { everyday: ['Everyday', 'Quick, and good at nearly everything', 'about $1 a month', 'Claude Haiku 5.5'], smart: ['Extra smart', 'Better at hard questions, a little slower', 'about $10 a month', 'Claude Sonnet 5.6'], free: ['Free', 'Costs nothing, but has a daily limit', '$0', 'a free model'] };
 const VOICES = { af_heart: 'Heart', af_bella: 'Bella', am_michael: 'Michael', bm_george: 'George' }, WAKES = { 'hey yamper': 'Hey Yamper', 'hey jarvis': 'Hey Jarvis', off: 'Off' }, NAPS = { 60: '1 minute', 300: '5 minutes', 1800: '30 minutes', 0: 'Never' }, LIMITS = [2, 5, 10, 20, 50];
 const COLOURS = { '#ec5a22': 'Orange', '#d5281e': 'Red', '#f5c518': 'Yellow', '#2f9e44': 'Green', '#1f6fd1': 'Blue', '#7a4cc2': 'Purple', '#f08bb0': 'Pink', '#f6ead2': 'Cream', '#ffffff': 'White', '#8d9499': 'Grey', '#1d1f21': 'Black' };
 const TABS = [['home', 'Home', 'home'], ['chat', 'Chat', 'chat'], ['connect', 'Connect', 'plug'], ['character', 'Character', 'smile'], ['settings', 'Settings', 'gear']];
