@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -91,7 +92,15 @@ def test_numbers_must_be_real_numbers(value):
         config.load_config({"BATTERY_CRITICAL_PERCENT": value})
 
 
-def test_leftovers_in_the_speech_cache_are_cleaned():
+@pytest.fixture
+def own_temporary_folder(monkeypatch, tmp_path):
+    """Without this, leftovers of earlier runs on this computer count as well."""
+    folder = tmp_path / "temporary"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+
+
+def test_leftovers_in_the_speech_cache_are_cleaned(own_temporary_folder):
     folder = state.state_dir() / "cache" / "speech"
     folder.mkdir(parents=True)
     leftover, speech = folder / ".abc.wav.x1y2z3w4", folder / "abc.wav"
@@ -102,7 +111,9 @@ def test_leftovers_in_the_speech_cache_are_cleaned():
     assert not leftover.exists() and speech.exists()
 
 
-def test_a_leftover_that_cannot_be_deleted_does_not_stop_the_start(monkeypatch):
+def test_a_leftover_that_cannot_be_deleted_does_not_stop_the_start(
+    own_temporary_folder, monkeypatch
+):
     folder = state.state_dir() / "cache" / "speech"
     folder.mkdir(parents=True)
     files = [folder / f".{name}.wav.x1y2z3w4" for name in ("stuck", "fine")]
