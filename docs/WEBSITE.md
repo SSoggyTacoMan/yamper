@@ -1,6 +1,6 @@
 # The website
 
-`yamper.ssoggy.com` shows your Yamper as it is right now, and changes it. It has been online since 27 December 2026, without connected apps for now; how that was done is under **Putting it online**.
+`yamper.ssoggy.com` shows your Yamper as it is right now, and changes it. It has been online since 27 December 2026; how that was done is under **Putting it online**.
 
 ## Try it on your own computer
 
@@ -81,7 +81,7 @@ Sometimes it says that the local runtime of Cloudflare crashed. That is the prog
 
 ## Putting it online
 
-The site is live, so changes to it follow the rules for maintenance. Steps 1 to 4 and 6 are done; the key for Composio is still a placeholder, so step 5 is open. These are the steps from the start:
+The site is live, so changes to it follow the rules for maintenance. Everything here is done, except Spotify in step 5. These are the steps from the start:
 
 1. **Cloudflare.** Log in with `npx wrangler login`. The domain `ssoggy.com` must be in that account.
 2. **Database.** `npx wrangler d1 create yamper`, and put the id in `site/wrangler.jsonc`. Then `npx wrangler d1 migrations apply yamper --remote`.

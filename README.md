@@ -4,7 +4,7 @@ A personal assistant in a small robot that you build yourself. Take it along in 
 
 ![Yamper](hardware/images/front.jpg)
 
-> **Status:** the case, the software and the website are finished on the computer. Nothing has been printed or run on a real Pi yet, and the website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com), without connected apps for now. What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+> **Status:** the case, the software and the website are finished on the computer. Nothing has been printed or run on a real Pi yet, and the website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com) (connecting an app there is not tested yet). What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
 
 ## What it does
 
