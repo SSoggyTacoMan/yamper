@@ -132,7 +132,7 @@ describe("changes", () => {
     phone.ws.send("not json");
     await phone.find({ ref: 2 });
     expect(yamper.heard.filter((m) => m.t === "set" || m.t === "do")).toEqual([]);
-    yamper.tell({ t: "now", s: { volume: "loud", robot_name: "x".repeat(500), secret: "x", battery: 50 } });
+    yamper.tell({ t: "now", s: { volume: "loud", robot_name: "x".repeat(500), secret: "x", battery: 50, models: [["a", { b: 1 }]], gpt: "yes" } });
     const news = await phone.find((m) => m.s);
     expect(news.s).toEqual({ battery: 50 });
   });

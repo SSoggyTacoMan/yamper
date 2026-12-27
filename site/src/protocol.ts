@@ -35,7 +35,9 @@ export const SETTINGS: Record<string, Check> = {
   learn_from_chat: flag,
   wake_word: text(20),
   idle_sleep_seconds: number(0, 86_400),
-  brain: oneOf("everyday", "smart", "free"),
+  brain: oneOf("everyday", "smart", "free", "chatgpt"),
+  gpt_model: text(60),
+  thinking: oneOf("auto", "quick", "deep"),
   monthly_limit: number(1, 500),
   case_color: color,
   dial_color: color,
@@ -57,6 +59,11 @@ const timers: Check = (value) =>
   value.length <= 20 &&
   value.every((t) => Array.isArray(t) && t.length === 4 && typeof t[1] === "string" && Number.isFinite(t[2]));
 
+const models: Check = (value) =>
+  Array.isArray(value) &&
+  value.length <= 12 &&
+  value.every((m) => Array.isArray(m) && m.length === 2 && m.every((part) => text(60)(part)));
+
 /** Facts: only Yamper can say them. */
 const FACTS: Record<string, Check> = {
   version: text(40),
@@ -67,6 +74,10 @@ const FACTS: Record<string, Check> = {
   asleep: flag,
   timers,
   ai: flag,
+  gpt: flag,
+  router: flag,
+  models,
+  plan_full: flag,
   used: number(0, 100_000),
   update: oneOf("ok", "installing", "failed", "undone"),
 };
@@ -96,7 +107,7 @@ const nothing: Record<string, Check> = {};
 /** What people can ask Yamper to do, and which fields go along. */
 export const ACTIONS: Record<string, Record<string, Check>> = {
   ...Object.fromEntries(
-    ["say", "ask", "forget", "learn", "personal", "timer", "wifi", "unwifi"].map((name) => [name, { x: sealed }]),
+    ["say", "ask", "forget", "learn", "personal", "timer", "wifi", "unwifi", "gptkey"].map((name) => [name, { x: sealed }]),
   ),
   report: { report: number(1, 1e9) },
   unreport: { report: number(1, 1e9) },
@@ -104,7 +115,7 @@ export const ACTIONS: Record<string, Record<string, Check>> = {
   untimer: { timer: number(0, 1e9) },
   login: { back: text(300) },
   key: { code: text(500), state: text(100) },
-  ...Object.fromEntries(["hello", "cheer", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update"].map((name) => [name, nothing])),
+  ...Object.fromEntries(["hello", "cheer", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update", "gpt", "gptout"].map((name) => [name, nothing])),
 };
 
 /** The fields of an action, or null when it is not an action. */

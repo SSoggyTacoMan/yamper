@@ -55,6 +55,8 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] Do the whole setup on the website with a new Yamper, on your phone. It must find Yamper by itself, ask for a press on the dial, and show the same face as its eyes. Write down where you hesitated.
 - [ ] Open the website on your phone and your Mac, and try every page. Turn the real dial and look at both.
 - [ ] Log in to OpenRouter from the website and have a conversation. Look at [openrouter.ai/activity](https://openrouter.ai/activity) whether the amount fits.
+- [ ] Connect your ChatGPT plan on your phone. After you allow it, the browser must keep the address of the page that does not open, so that you can copy it. Then have a conversation, ask about today's news, and look at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage). Compare how fast it answers with the other brains.
+- [ ] Try **Connect, Thinking** on Automatic: ask something easy, then something hard, such as planning a trip with several conditions. The easy one must be as quick as with Always quick. When it thinks too long too often, tell me which questions.
 - [ ] Ask something about today's news, and then "research" something. Check the answer and its sources, and what it cost.
 - [ ] Take it outside on the hotspot of your phone (**Settings, WiFi**), and have a conversation there.
 - [ ] Connect Google Calendar and Todoist, ask what is on today, and add something. Then ask it to delete that: it must say that it can't.

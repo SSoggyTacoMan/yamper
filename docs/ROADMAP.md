@@ -207,6 +207,11 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
 - [x] **A character for the model** that talks like a sharp, warm friend, with your own
   instructions on top.
 - [x] **Web search and research reports**, within the monthly limit.
+- [x] **Your own ChatGPT Plus or Pro as the brain**, next to OpenRouter. *Only tried with a
+  stand-in, not with a real account.*
+- [x] **Thinking longer when it helps**: a hard question goes to a smarter model, or gets more
+  thinking. *Only tried with a stand-in; whether the model hands over the right questions, and
+  how long that takes, needs real conversations.*
 - [x] **More personal tools**: Google Drive, GitHub, Linear and Spotify next to the first five.
   Still nothing that can send, change or delete.
 - [x] **More faces** for what you do and what the AI does.

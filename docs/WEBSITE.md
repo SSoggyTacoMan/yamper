@@ -10,7 +10,7 @@ npm ci
 npm run try
 ```
 
-Open the address it prints. It starts with the setup, like the first time; `npm run try -- --keep` goes on where you were. A simulated Yamper is connected, and so are stand-ins for OpenRouter and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. `:setup` makes it start without WiFi, and `:state` shows the address of its WiFi page. Stop with Ctrl+C.
+Open the address it prints. It starts with the setup, like the first time; `npm run try -- --keep` goes on where you were. A simulated Yamper is connected, and so are stand-ins for OpenRouter, ChatGPT and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. `:setup` makes it start without WiFi, and `:state` shows the address of its WiFi page. Stop with Ctrl+C.
 
 The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOFTWARE.md)).
 
@@ -40,7 +40,7 @@ The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOF
 | Email addresses, households | What it remembers about you |
 | Settings such as volume, name and colours | What you say or type, and what it answers |
 | Battery, name of the WiFi, when a timer ends | The names of timers, and its research |
-| The connections with apps | The OpenRouter key and the WiFi password |
+| The connections with apps | The OpenRouter key, the ChatGPT login and the WiFi password |
 
 What is on the right side is sealed on Yamper for the browsers of your household, and the server passes it on without being able to open it. That protects against anyone who reads the server or its logs. It does not protect against someone who changes the code of the website itself, because that code runs in your browser.
 
@@ -48,9 +48,35 @@ What Yamper asks from an app, such as your calendar, passes through the server a
 
 **Apps can only read, add an event or a to-do, and control the music.** The server has a list of fifteen things it can ask, and it writes the question itself. Sending, changing and deleting are not in that list, so also a mail with a clever instruction in it cannot make Yamper do that.
 
+## The brain and the voice
+
+Hearing, thinking and speaking are three separate things:
+
+| | With ChatGPT only | With OpenRouter |
+|---|---|---|
+| Hearing | Google's free speech recognition | the same; Whisper takes over when it fails |
+| Thinking | your ChatGPT plan | the brain you pick |
+| Speaking | Google's free voice | Kokoro, a nicer voice that you can choose |
+
+You can connect both: ChatGPT thinks, and OpenRouter speaks for a few cents. The wake word is recognised on Yamper itself. Without internet a simple voice on Yamper explains what is wrong.
+
+**ChatGPT Plus or Pro.** OpenAI [allows this](https://developers.openai.com/siwc/token-sharing-open-source) for open-source and personal apps that run on your own device, and it is a preview that can change. Yamper makes the login, and OpenAI sends your browser to `127.0.0.1`, a page that does not open because Yamper is another device. You paste the address of that page into the website. It holds a code that works once, it goes sealed to Yamper, and it is worthless without a secret that never leaves Yamper. When the limit of your plan is reached, Yamper says so and waits; it never moves to something that costs money by itself. You set how much Yamper may use at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage).
+
+**Thinking.** Under **Connect** you choose how long Yamper may think:
+
+| | Everyday | Extra smart | ChatGPT |
+|---|---|---|---|
+| Automatic | Haiku 5.5 thinks briefly, and hands a hard question to Sonnet 5.6 | Sonnet 5.6 thinks briefly, and longer about a hard question | your model thinks briefly, and longer about a hard question |
+| Always quick | Haiku 5.5, briefly | Sonnet 5.6, briefly | briefly |
+| Always thorough | Sonnet 5.6, longer | Sonnet 5.6, longer | longer |
+
+With Automatic, the quick model decides by itself, so an easy question does not wait for anything extra. You can also ask for it: "think hard about this". Research always thinks longer, except with Always quick. Yamper never moves from ChatGPT or Free to something that costs money. A hard question to Sonnet costs about 2 cents, calculated and not measured, and stops at the monthly limit like everything else.
+
+A Claude or Gemini subscription cannot be used this way: Anthropic and Google do not allow it in other apps.
+
 ## Searching the web
 
-Yamper searches through [OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search), with the same login. It costs about a cent or less for a quick question and a few cents for research, and counts for the monthly limit. It does not work with the free brain, and you can turn it off under **Connect**. A website is read in a separate question that has no other tools, so a page with a clever instruction in it cannot reach your calendar.
+With ChatGPT as the brain, searching is part of your plan. Otherwise Yamper searches through [OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search), with the same login. It costs about a cent or less for a quick question and a few cents for research, and counts for the monthly limit. It does not work with the free brain, and you can turn it off under **Connect**. A website is read in a separate question that has no other tools, so a page with a clever instruction in it cannot reach your calendar.
 
 ## What it costs
 
@@ -58,9 +84,10 @@ Calculated, not measured, with the prices of 27 December 2026 and 40 questions a
 
 | Brain | A month |
 |---|---|
-| Everyday | about $1: half of it for the model, the rest for the voice and some searches |
+| Everyday | about $1: half of it for the model, the rest for the voice and some searches. With Automatic thinking, about 2 cents more for every hard question |
 | Extra smart | about $10, nearly all for the model |
 | Free | $0, with a daily limit and without searching |
+| ChatGPT | nothing on top of your Plus or Pro; it counts for the limits of that plan |
 
 A question is about 2,500 tokens, because the character, the tools and what Yamper knows go along every time. The real amount is under **Connect, This month**.
 

@@ -20,7 +20,7 @@ A personal assistant in a small robot that you build yourself. Take it along in 
 - **Has a dashboard** on the web, in the colour of your own Yamper. Chat with it, set timers, read its research, see what it knows, tell it in your own words how to be, and change everything else.
 - **Keeps private things private.** The light in the button is on while it records. Sound is never stored, conversations are never in the logs, and the website cannot read what Yamper knows.
 
-You need one AI service. The easiest is OpenRouter: log in on the website, and set how much it may cost in a month. A key for [Hack Club AI](https://ai.hackclub.com/dashboard), free for teenagers, or OpenAI works too. What you say goes to that service, and with the standard settings to Google to turn speech into text and back.
+You need one AI service. If you have ChatGPT Plus or Pro, Yamper can use that. Or log in to OpenRouter on the website, and set how much it may cost in a month. A key for [Hack Club AI](https://ai.hackclub.com/dashboard), free for teenagers, or OpenAI works too. What you say goes to that service, and with the standard settings to Google to turn speech into text and back.
 
 ## Try it without any hardware
 

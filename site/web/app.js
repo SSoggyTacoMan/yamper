@@ -10,10 +10,11 @@ const APPS = {
 };
 // The same names, in the same order, as BRAINS in software/yamper/config.py.
 const BRAINS = { everyday: ['Everyday', 'Quick, and good at nearly everything', 'about $1 a month', 'Claude Haiku 5.5'], smart: ['Extra smart', 'Better at hard questions, a little slower', 'about $10 a month', 'Claude Sonnet 5.6'], free: ['Free', 'Costs nothing, but has a daily limit', '$0', 'a free model'] };
+const PLAN = ['ChatGPT', 'The plan you already have', 'nothing extra', 'Plus or Pro'], USAGE = 'https://chatgpt.com/settings/usage';
 const VOICES = { af_heart: 'Heart', af_bella: 'Bella', am_michael: 'Michael', bm_george: 'George' }, WAKES = { 'hey yamper': 'Hey Yamper', 'hey jarvis': 'Hey Jarvis', off: 'Off' }, NAPS = { 60: '1 minute', 300: '5 minutes', 1800: '30 minutes', 0: 'Never' }, LIMITS = [2, 5, 10, 20, 50];
 const COLOURS = { '#ec5a22': 'Orange', '#d5281e': 'Red', '#f5c518': 'Yellow', '#2f9e44': 'Green', '#1f6fd1': 'Blue', '#7a4cc2': 'Purple', '#f08bb0': 'Pink', '#f6ead2': 'Cream', '#ffffff': 'White', '#8d9499': 'Grey', '#1d1f21': 'Black' };
 const TABS = [['home', 'Home', 'home'], ['chat', 'Chat', 'chat'], ['connect', 'Connect', 'plug'], ['character', 'Character', 'smile'], ['settings', 'Settings', 'gear']];
-const DEFAULTS = { robot_name: 'Yamper', volume: 50, muted: false, brightness: 80, tts_voice: '', playful: true, moods: true, learn_from_chat: true, wake_word: 'off', idle_sleep_seconds: 300, brain: 'free', monthly_limit: 5, case_color: '#ec5a22', dial_color: '#f6ead2', timers: [], used: 0, bars: 0, wifi: '', version: '', speech_rate: 1, sounds: true, talk_mode: 'auto', talk_length: 'normal', follow_up_seconds: 8, led_effects: true, idle_dim_seconds: 60, idle_shutdown_minutes: 0, web: true, when_docked: 'clock', timezone: '' };
+const DEFAULTS = { robot_name: 'Yamper', volume: 50, muted: false, brightness: 80, tts_voice: '', playful: true, moods: true, learn_from_chat: true, wake_word: 'off', idle_sleep_seconds: 300, brain: 'free', gpt_model: '', thinking: 'auto', gpt: false, models: [], plan_full: false, monthly_limit: 5, case_color: '#ec5a22', dial_color: '#f6ead2', timers: [], used: 0, bars: 0, wifi: '', version: '', speech_rate: 1, sounds: true, talk_mode: 'auto', talk_length: 'normal', follow_up_seconds: 8, led_effects: true, idle_dim_seconds: 60, idle_shutdown_minutes: 0, web: true, when_docked: 'clock', timezone: '' };
 const VIEWS = { home: { yaw: -.16, pitch: .17, zoom: 1, lift: 0 }, chat: { yaw: .14, pitch: .06, zoom: .94, lift: 1 }, connect: { yaw: -.42, pitch: .12, zoom: 1.02, lift: 0 }, character: { yaw: .1, pitch: .05, zoom: .9, lift: 3 }, settings: { yaw: .5, pitch: .3, zoom: 1.02, lift: 2 }, first: { yaw: 0, pitch: .06, zoom: .86, lift: 4 }, colours: { yaw: -.32, pitch: .3, zoom: .94, lift: 5 }, awake: { yaw: Math.PI - .38, pitch: .16, zoom: .9, lift: 2 } }, DIALVIEW = { yaw: -.3, pitch: .42, zoom: .92, lift: 14 }, TURN = Math.PI * 2;
 
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
@@ -23,6 +24,7 @@ const face = new Face(); let model, home, me, houses;
 // Only what belongs to this screen. Everything about Yamper is in `home`.
 // One setting, one dialog: title, explanation and choices.
 const CHOICES = {
+  thinking: ['How long may it think?', 'A hard question takes a little longer, and uses more of your plan or monthly limit.', [['auto', 'Automatic', 'Quick, and longer when a question is hard'], ['quick', 'Always quick', 'The fastest answers'], ['deep', 'Always thorough', 'Slower, and better at hard things']]],
   talk_length: ['How long are the answers?', '', [['short', 'Short', 'One or two sentences'], ['normal', 'Normal', 'What fits the question'], ['long', 'Long', 'When there is something to explain']]],
   speech_rate: ['How fast does it talk?', '', [[.85, 'Calm'], [1, 'Normal'], [1.15, 'Quick'], [1.3, 'Fast']]],
   talk_mode: ['The talk button', '', [['auto', 'Hold or tap', 'Hold it while you talk, or tap once and just talk'], ['hold', 'Only while you hold it'], ['toggle', 'Only tapping', 'Tap, talk, and it hears when you’re done']]],
@@ -42,6 +44,8 @@ const real = k => Y()?.s[k] ?? DEFAULTS[k], waits = k => !!Y()?.w && k in Y().w,
 const name = () => esc(V('robot_name')), heart = () => V('tts_voice') in VOICES ? V('tts_voice') : 'af_heart';
 const W = k => waits(k) ? `<i class="wait ${away() ? 'later' : ''}" role="img" aria-label="${away() ? 'Waits until Yamper is back' : 'Waiting for Yamper'}"></i>` : '';
 const save = (k, v) => { delete S.held[k]; if (!home.set(S.id, { [k]: v })) return toast('No connection. Try again in a moment.'); if (away()) toast(`${name()} gets this when it’s back`); };
+// An older Yamper does not say which brains it has; then the only one was OpenRouter.
+const router = () => Y()?.s.router ?? real('ai'), brains = () => [...(real('gpt') ? [['chatgpt', PLAN]] : []), ...(router() ? Object.entries(BRAINS) : [])], thinks = () => V('brain') === 'chatgpt';
 const oops = e => toast(esc(e instanceof Problem ? e.message : 'That did not work. Try again.'));
 
 function ago(t) {
@@ -66,7 +70,8 @@ function now() {
   if (real('asleep')) return { eyes: e, tone: 'night', title: 'Fast asleep', text: 'Alarms still go off', act: ['wake', 'Wake up'] };
   if (low) return { eyes: e, tone: 'low', title: 'Getting hungry', text: `${real('battery')}% left. Plug it in soon.` };
   const love = e[0] === 'speaking' && e[1] === 'love' ? 'love' : '';
-  if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: 'Log in to OpenRouter once, and you can chat', act: ['brain', 'Connect'] };
+  if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: 'Connect ChatGPT or OpenRouter, and you can chat', act: ['brain', 'Connect'] };
+  if (real('plan_full') && thinks()) return { eyes: e, tone: love, title: 'That was a lot of talking', text: 'You reached a limit of your ChatGPT plan', act: ['usage', 'Manage usage'] };
   if (e[1] === 'cool' && e[0] === 'speaking') return { eyes: e, tone: '', title: 'Out and about', text: 'It runs on its battery now' };
   if (e[1] === 'dizzy' && e[0] === 'speaking') return { eyes: e, tone: 'think', title: 'Whoa, whoa', text: 'Everything is spinning' };
   return { eyes: e, tone: love, title: 'Ready when you are', text: real('plugged') ? 'Docked, and all ears' : 'Hold the button on top and talk' };
@@ -121,6 +126,7 @@ const say = () => Object.entries(Y().secret).filter(([k]) => /^c\d+$/.test(k) &&
 const choose1 = (ic, k, t, s) => nav(ic, t, CHOICES[k][2].find(c => c[0] === V(k))?.[1] || esc(V(k)), k, s, k);
 const askbar = () => `<form class="askbar" id="ask"><button type="button" class="mute" data-do="aloud" aria-pressed="${!S.aloud}" aria-label="${S.aloud ? 'It answers out loud' : 'It answers in silence'}" ${away() ? 'disabled' : ''}>${I(S.aloud ? 'snd' : 'mute')}</button><input class="field" placeholder="Ask ${name()} anything" aria-label="Your question" maxlength="600" enterkeyhint="send" autocomplete="off" ${away() ? 'disabled' : ''}><button class="btn send" aria-label="Send" ${away() ? 'disabled' : ''}>${I('send')}</button></form>`;
 const IDEAS = () => [home.apps.includes('googlecalendar') ? 'What’s on today?' : 'What can you do for me?', V('web') ? 'What’s in the news?' : 'Tell me something I don’t know', 'Research the best way to learn a language', 'Set a timer for ten minutes'];
+const WAYS = () => nav('smile', 'Use your ChatGPT plan', '', 'gpt', 'If you have Plus or Pro. Nothing extra to pay.') + nav('card', 'Connect OpenRouter', '', 'login', 'Pay for what you use, about $1 a month');
 const reportRow = ([id, title, at]) => `<button class="row" data-k="r${id}" data-report="${id}">${X('find')}<div class="long">${esc(title)}<p>${ago(at * 1000)}</p></div>${GO}</button>`;
 const PAGES = {
   home: () => [away() ? `<p class="soft wide">You can still change things. ${name()} picks them up when it’s back.</p>` : `<section class="wide">${askbar()}</section>`,
@@ -138,8 +144,8 @@ const PAGES = {
   connect() {
     const can = Object.keys(APPS).filter(a => home.offered.includes(a) || home.apps.includes(a)), on = can.filter(a => home.apps.includes(a)), rest = can.filter(a => !on.includes(a)), used = real('used'), most = V('monthly_limit');
     return [on.length ? sec('Connected', on.map(appRow).join('')) : '', rest.length ? sec(on.length ? 'Add more' : 'Connect your apps, then just ask', rest.map(appRow).join(''), `Anyone in the room can ask ${name()} about these. It can’t send or delete anything.`) : '',
-      sec('AI', real('ai') ? nav('spark', 'Brain', BRAINS[V('brain')]?.[0] || '', 'brain', '', 'brain') + `<button class="row" data-dlg="account">${X('card')}<div><div class="month"><span>This month</span><span class="val">${W('monthly_limit')}${money(used)} of $${most}</span></div><div class="bar"><i style="width:${Math.min(used / most * 100, 100)}%"></i></div></div>${GO}</button>` : nav('spark', 'Connect OpenRouter', '', 'login', 'The brain that answers you')),
-      real('ai') ? sec('', sw('web', 'Look things up on the web', V('brain') === 'free' ? 'Needs another brain than Free' : 'News, weather, facts and research. About a cent each time.', 'find')) : ''];
+      sec('AI', real('ai') ? nav('spark', 'Brain', (thinks() ? PLAN : BRAINS[V('brain')])?.[0] || '', 'brain', '', 'brain') + (real('thinking') && V('brain') !== 'free' ? choose1('clock', 'thinking', 'Thinking') : '') + (real('gpt') ? nav('smile', thinks() ? 'Using ChatGPT plan' : 'ChatGPT plan', '', 'plan') : nav('smile', 'Use your ChatGPT plan', '', 'gpt', 'If you have Plus or Pro')) + (router() ? `<button class="row" data-dlg="account">${X('card')}<div><div class="month"><span>This month</span><span class="val">${W('monthly_limit')}${money(used)} of $${most}</span></div><div class="bar"><i style="width:${Math.min(used / most * 100, 100)}%"></i></div></div>${GO}</button>` : nav('card', 'Connect OpenRouter', '', 'login', 'For a nicer voice, and other brains')) : WAYS()),
+      real('ai') ? sec('', sw('web', 'Look things up on the web', V('brain') === 'free' ? 'Needs another brain than Free' : thinks() ? 'News, weather, facts and research. Part of your ChatGPT plan.' : 'News, weather, facts and research. About a cent each time.', 'find')) : ''];
   },
   character: () => [sec('Voice', `<div class="row head"><div>Tap a voice to hear it</div>${W('tts_voice')}</div><div class="chips" role="radiogroup" aria-label="Voice">${Object.entries(VOICES).map(([k, v]) => `<button role="radio" aria-checked="${heart() === k}" data-voice="${k}">${v}</button>`).join('')}</div>` + choose1('ear', 'speech_rate', 'Speed')),
     sec('Personality', nav('smile', 'Name', name(), 'name', '', 'robot_name') + choose1('text', 'talk_length', 'Length of answers') + sw('playful', 'Playful', 'Dry jokes, and the odd little bark', 'spark') + sw('moods', 'Moods', 'Sleepy at night, happy to see you', 'sun')),
@@ -207,7 +213,7 @@ const STEPS = {
   code: () => S.found === 'ask' ? [B('Found me! Press my dial.', 'It’s the small one on top, next to the big button. Then I know it’s really you.'), '<p class="hint" role="status"><i class="spin"></i>Waiting for your press</p>', '<button class="btn q" data-do="type">Type the code instead</button>'] : S.found === 'pick' ? [B('Got it! What do my eyes show?', 'Tap the same ones here. Then we both know it’s us.'), `<div class="faces">${Object.entries(FACES).map(([k, n]) => `<button data-face="${k}"><img src="${pictureOf(k)}" alt=""><span>${n}</span></button>`).join('')}</div>`, '<button class="btn q" data-face="none">None of these</button>'] : [S.found === 'many' && !S.typing ? B('Which one is me?', 'There’s more than one Yamper here. Type the four characters from my eyes.') : B('What do my eyes say?', 'Two characters on the left, two on the right.'), `<div class="code">${[0, 1, 2, 3].map(i => `<input data-code="${i}" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Character ${i + 1} of 4">`).join('')}</div>`, `<p class="hint" role="status">${me?.local ? 'This is a simulated Yamper, so its eyes are the ones you see here.' : 'No code? Hold my dial and choose “Pairing code”.'}</p>`, '<button class="btn q" data-do="back">I’m not on the WiFi yet</button>', home.yampers.size ? '<button class="btn q" data-do="stay">Not now</button>' : ''],
   colours: () => [B('Found you! What colour am I?', 'Pick what you printed. This whole place dresses up to match.'), paints('case_color', 'Case'), paints('dial_color', 'Dial'), NEXT('That’s me')],
   name: () => [B('And what’s my name?', 'You can always change your mind.'), `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, `<input class="field" id="me" value="${esc(Y()?.secret.owner_name || '')}" maxlength="40" placeholder="And yours? (you can skip this)" aria-label="Your name" autocomplete="given-name">`, NEXT()],
-  brain: () => [B(real('ai') ? 'Oh, I can think!' : 'Now I need a brain', real('ai') ? 'Which one do you want me to use? You can switch at any time.' : 'Log in to OpenRouter once. Normal use is about $1 a month, and you set the limit.'), real('ai') ? pick('brain', Object.entries(BRAINS).map(([k, b]) => [k, b[0], `${b[1]}, ${b[2]}`])) : `<button class="btn" data-do="login">Connect OpenRouter</button>`, real('ai') ? NEXT() : '<button class="btn q" data-do="next">Later</button>'],
+  brain: () => [B(real('ai') ? 'Oh, I can think!' : 'Now I need a brain', real('ai') ? 'Which one do you want me to use? You can switch at any time.' : 'Use the ChatGPT you already have, or OpenRouter. You can change it later.'), real('ai') ? pick('brain', brains().map(([k, b]) => [k, b[0], `${b[1]}, ${b[2]}`])) : `<div class="card">${WAYS()}</div>`, real('ai') ? NEXT() : '<button class="btn q" data-do="next">Later</button>'],
   apps: () => { const can = home.offered; return [B('What do you use?', 'Then I can look things up for you. I can read and add, never send or delete.'), can.length ? `<div class="card">${Object.keys(APPS).filter(a => can.includes(a)).map(appRow).join('')}</div>` : '', NEXT(home.apps.length || !can.length ? 'Continue' : 'Maybe later')]; },
   party: () => [B('That’s it. Hi, I’m yours!', 'Hold the button on top and talk to me. Try “What can you do?”'), NEXT('Let’s go'), `<div class="confetti" aria-hidden="true">${Object.keys(COLOURS).concat(Object.keys(COLOURS), Object.keys(COLOURS), Object.keys(COLOURS)).map((c, i) => `<i style="--c:${c};--x:${(i * 37 + 11) % 100};--t:${(i * 53) % 90};--r:${(i * 71) % 360}deg"></i>`).join('')}</div>`],
 };
@@ -246,7 +252,7 @@ function setup(calm) {
   if (calm && page) { const t = document.createElement('div'); t.innerHTML = html; morph(page, t.firstElementChild); } else main.innerHTML = html;
   if (!calm) { main.scrollTop = 0; look(); seek(); } if (!calm && innerWidth > 820) $('.ask input:not([type=color])')?.focus({ preventScroll: true });
 }
-const hint = (t, bad) => { const h = $('.hint'); if (h) { h.textContent = t; h.className = bad ? 'hint err' : 'hint'; } };
+const hint = (t, bad, at = document) => { const h = $('.hint', at); if (h) { h.textContent = t; h.className = bad ? 'hint err' : 'hint'; } };
 function finish() { S.first = false; S.step = ''; main.classList.remove('calm'); history.replaceState(null, '', '/#home'); go('home'); }
 async function pair() {
   const f = [...main.querySelectorAll('[data-code]')], code = f.map(i => i.value).join(''); if (code.length < 4) return; f.forEach(i => { i.disabled = true; }); hint('Looking for it…');
@@ -287,8 +293,11 @@ const steps = l => `<ul class="can">${l.map(([ic, t]) => `<li>${X(ic)}<span>${t}
 const paints = (k, t) => { const v = V(k), own = !(v in COLOURS); return `<section><h2>${t}${W(k)}</h2><div class="paints" role="radiogroup" aria-label="${t}">${Object.entries(COLOURS).map(([c, n]) => `<button role="radio" aria-checked="${v === c}" aria-label="${n}" title="${n}" style="--c:${c}" class="${contrast(c, '#ffffff') < 1.6 ? 'pale' : ''}" data-set="${k}" data-v="${c}"></button>`).join('')}<label class="own" title="Another colour" ${own ? `data-on style="--c:${esc(v)}"` : ''}>${I('plus')}<input type="color" value="${esc(v)}" data-paint="${k}" aria-label="Another colour for the ${t.toLowerCase()}"></label></div></section>`; };
 const L = {
   which: () => D('Your Yampers', '', `<div class="card" role="radiogroup">${[...home.yampers.values()].map(y => `<button class="row" role="radio" aria-checked="${y.id === S.id}" data-yamper="${esc(y.id)}"><div>${esc(y.s.robot_name || 'Yamper')}<p>${y.leaving ? 'Saying goodbye' : y.online ? 'Online' : `Offline, last seen ${ago(y.seen)}`}</p></div>${I('yes', 'tick')}</button>`).join('')}</div>`, `<button class="btn q" data-do="add">Add another</button><button class="btn" data-do="close">Done</button>`),
-  brain: () => real('ai') ? D('Choose a brain', 'You can switch whenever you like.', pick('brain', Object.entries(BRAINS).map(([k, b]) => [k, b[0], b[1], `${b[3]}, ${b[2]}`]))) : L.login(),
-  login: () => D(`${name()} needs a brain`, 'Log in to OpenRouter once. Normal use costs about $1 a month, and you set the limit. The key goes straight to Yamper, not to this website.', '', Q('Not now') + `<button class="btn" data-do="login" ${away() ? 'disabled' : ''}>Connect</button>`),
+  brain: () => real('ai') || brains().length ? D('Choose a brain', 'You can switch whenever you like.', pick('brain', brains().map(([k, b]) => [k, b[0], b[1], `${b[3]}, ${b[2]}`]))) : D(`${name()} needs a brain`, 'You can change it later, or connect both.', `<div class="card">${WAYS()}</div>`, Q('Not now')),
+  gpt: () => D('Use your ChatGPT plan', `${name()} then thinks with your ChatGPT Plus or Pro. The login stays on ${name()}, not on this website.`, `<ol class="card todo"><li><a class="btn dark" id="gpturl" target="_blank" rel="noopener noreferrer" aria-disabled="true">Continue with ChatGPT</a></li><li>Allow it there. Then your browser says it <b>can’t open a page</b>. That’s how it should be.</li><li>Copy the <b>address</b> of that page, and paste it here.</li></ol><form id="gptback" class="stack"><input class="field" placeholder="http://127.0.0.1:1455/…" aria-label="The address you copied" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><p class="hint" role="status"></p><button class="btn">Connect</button></form>`, Q('Not now')),
+  plan: () => D(thinks() ? 'You’re using your ChatGPT plan' : 'Your ChatGPT plan', `Questions to ${name()} count for the limits of your plan. How much it may use, you set at ChatGPT.`, `<div class="card">${nav('spark', 'Model', esc(modelName()), 'model', '', 'gpt_model')}<a class="row" href="${USAGE}" target="_blank" rel="noopener noreferrer">${X('card')}<div>Manage usage</div>${GO}</a></div>`, `<button class="btn bad" data-do="gptout" ${away() ? 'disabled' : ''}>Disconnect</button><button class="btn" data-do="close">Got it</button>`),
+  model: () => D('Which ChatGPT?', 'The first one is what ChatGPT suggests.', pick('gpt_model', [['', 'Automatic', 'What ChatGPT suggests'], ...real('models').map(([k, n]) => [esc(k), esc(n)])])),
+  login: () => D('Connect OpenRouter', 'Log in to OpenRouter once. Normal use costs about $1 a month, and you set the limit. The key goes straight to Yamper, not to this website.', '', Q('Not now') + `<button class="btn" data-do="login" ${away() ? 'disabled' : ''}>Connect</button>`),
   account: () => D(`${money(real('used'))} of $${V('monthly_limit')} used`, `You pay OpenRouter for what you use. At $${V('monthly_limit')}, chatting stops until next month. Timers and alarms keep working.`, '', '<button class="btn q" data-dlg="limit">Change limit</button><button class="btn" data-do="close">Done</button>'),
   limit: () => D('Stop at how much?', 'For one month. OpenRouter can be a few cents behind.', pick('monthly_limit', [...new Set([...LIMITS, V('monthly_limit')])].sort((a, b) => a - b).map(v => [v, `$${v} a month`]))),
   name: () => D('What’s its name?', '', `<input class="field" id="nm" value="${name()}" maxlength="20" aria-label="Name">`, Q('Cancel') + '<button class="btn" data-do="rename">Save</button>'),
@@ -312,12 +321,26 @@ const L = {
   nowifi: () => D('Let’s get online', '', steps([['wifi', '“Yamper Setup” is not in the list? Wait a minute, or hold my dial and choose “WiFi setup”.'], ['page', 'No page opened? Stay on “Yamper Setup” and go to 192.168.4.1 in your browser.'], ['find', 'I only know 2.4 GHz WiFi, not 5 GHz. Most routers have both.'], ['again', 'Wrong password? Pick “Yamper Setup” again, and try once more.']])),
   help: () => D('Let’s find it', '', steps([['up', 'Is it on? Press its power button briefly, then hold it.'], ['card', 'Still dark? Charge it for ten minutes.'], ['wifi', 'New WiFi? Pick “Yamper Setup” in your phone’s WiFi list.']])),
 };
+const modelName = () => real('models').find(m => m[0] === V('gpt_model'))?.[1] || 'Automatic';
 const appDlg = id => { const a = APPS[id], c = home.apps.includes(id); return D(a[0], `Then you can ask ${a[2]}`, `<ul class="can"><li>${I('yes')}<span>${a[3]}</span></li><li>${I('no')}<span>Never send, change or delete anything</span></li><li>${I('ppl')}<span>Answers anyone in the room</span></li></ul>`, c ? `<button class="btn bad" data-link="${id}">Disconnect</button><button class="btn" data-do="close">Keep</button>` : Q('Not now') + `<button class="btn" data-link="${id}">Connect</button>`); };
 const personDlg = p => { const at = houses.find(h => h.people.includes(p)); return D(esc(p), 'Which household is this person in?', `<div class="card" role="radiogroup">${houses.map(h => `<button class="row" role="radio" aria-checked="${h === at}" data-move="${h.id}" data-who="${esc(p)}"><div>${esc(h.name)}</div>${I('yes', 'tick')}</button>`).join('')}</div>`, `<button class="btn bad" data-remove="${esc(p)}">Remove</button><button class="btn" data-do="close">Done</button>`); };
 const local = t => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 const dialog = k => k in CHOICES ? D(CHOICES[k][0], CHOICES[k][1], pick(k, CHOICES[k][2])) : k.startsWith('app:') ? appDlg(k.slice(4)) : k.startsWith('person:') ? personDlg(k.slice(7)) : L[k]();
 // A name that someone is typing must not change under their hands, so that dialog stays as it is.
-const show = k => { dlg.innerHTML = dialog(k); dlg.dataset.live = ['name', 'owner', 'zone', 'timer', 'say'].includes(k) ? '' : k; if (!dlg.open) dlg.showModal(); };
+const show = k => { dlg.innerHTML = dialog(k); dlg.dataset.live = ['name', 'owner', 'zone', 'timer', 'say', 'gpt'].includes(k) ? '' : k; if (!dlg.open) dlg.showModal(); if (k === 'gpt') gptStart(); };
+const OPENAI = u => u.origin === 'https://auth.openai.com' || me.local && u.hostname === 'localhost';
+/** Yamper makes the login. Its address must be there before the click, or the browser blocks the new page. */
+async function gptStart() {
+  try { await soon(() => !away()); const { url } = await home.act(S.id, 'gpt'), to = new URL(url), a = $('#gpturl'); if (!OPENAI(to)) throw new Problem('That did not work. Try again.'); if (a) { a.href = to.href; a.removeAttribute('aria-disabled'); } } catch (e) { if ($('#gpturl')) hint(e instanceof Problem ? e.message : 'That did not work. Try again.', 1, dlg); }
+}
+/** The address of the page that could not open. It goes sealed to Yamper; our server cannot read it. */
+async function gptBack(form, text) {
+  const q = new URLSearchParams(text.slice(text.indexOf('?') + 1)), say = t => hint(t, 1, dlg), b = $('button', form); if (b.disabled) return;
+  if (q.get('error')) return say('You did not allow it. Press the black button to try again.'); if (!text.includes('?') || !q.get('code') || !q.get('state')) return say('That is another address. It starts with http://127.0.0.1:1455/ and is quite long.');
+  busy(b, 'Connecting'); hint('', 0, dlg);
+  try { await home.secretly(S.id, 'gptkey', { code: q.get('code'), state: q.get('state'), client: q.get('client_id') || '' }); feel({ jump: 1 }); if (S.first) cheer(); await soon(() => real('gpt') && thinks(), 5e3).catch(() => { }); show('plan'); refresh(); }
+  catch (e) { b.disabled = false; b.textContent = 'Connect'; $('input', form).value = ''; say(e instanceof Problem ? e.message : 'That did not work. Try again.'); if (dlg.open) gptStart(); }
+}
 let toastEnd, undo; function toast(t, u, ms) { undo = u; const e = $('#toast'); e.innerHTML = `<span>${t}</span>${u ? '<button data-do="undo">Undo</button>' : ''}`; e.classList.add('on'); clearTimeout(toastEnd); toastEnd = setTimeout(() => e.classList.remove('on'), ms || (u ? 5000 : 2600)); }
 
 const act = (n, data) => home.act(S.id, n, data).catch(oops), hush = () => $('#toast').classList.remove('on');
@@ -330,6 +353,7 @@ const DO = {
   nap: () => act(real('asleep') ? 'wake' : 'sleep'), find: () => act('find'), hello() { dlg.close(); act('hello'); },
   rename() { const v = $('#nm', dlg).value.trim(); dlg.close(); if (v) save('robot_name', v); },
   wipe() { dlg.close(); act('wipe'); },
+  async gptout() { dlg.close(); try { const { sure } = await home.act(S.id, 'gptout'); toast(sure ? 'ChatGPT disconnected' : 'Disconnected here. Also remove Yamper in the settings of ChatGPT.', null, sure ? 0 : 8e3); } catch (e) { oops(e); } },
   async logout() { await ask('logout', {}).catch(() => { }); location.href = '/'; },
   next() {
     if (S.step === 'name') { const v = $('#nm').value.trim(), own = $('#me').value.trim(); if (v && v !== V('robot_name')) home.set(S.id, { robot_name: v }); if (own) soon(() => home.sealed(S.id), 12e3).then(() => home.secretly(S.id, 'personal', { owner_name: own })).catch(() => { }); feel({ jump: 1 }); }
@@ -339,7 +363,7 @@ const DO = {
     S.step = { hello: ORDER[0], apps: 'party' }[S.step] || ORDER[ORDER.indexOf(S.step) + 1]; setup();
   },
 };
-const NOW = { help: () => show('help'), brain: () => show('login'), hush: () => act('hush'), wake: () => act('wake') };
+const NOW = { help: () => show('help'), brain: () => show('brain'), usage: () => open(USAGE, '_blank', 'noopener'), hush: () => act('hush'), wake: () => act('wake') };
 async function admin(data, text) { try { houses = (await ask('admin', data)).households; if (text) toast(text); } catch (e) { oops(e); } if (dlg.open) dlg.close(); refresh(); }
 
 document.addEventListener('click', async e => {
@@ -367,6 +391,7 @@ document.addEventListener('input', e => {
     if (d.r === 'volume' && V('muted')) save('muted', false); home.slide(S.id, d.r, v); feel({ view: d.r === 'volume' ? DIALVIEW : { ...VIEWS.character, yaw: 0 } }, 1300);
   }
   if (d.paint) home.slide(S.id, d.paint, i.value);
+  if (i.form?.id === 'gptback' && /[?&]state=/.test(i.value) && /[?&](code|error)=/.test(i.value) && (e.inputType !== 'insertText' || e.data?.length > 1)) gptBack(i.form, i.value.trim());
   if (d.code) { const f = [...main.querySelectorAll('[data-code]')], v = i.value.replace(/[^a-z0-9]/gi, '').toUpperCase(); let at = +d.code; i.value = ''; [...v].forEach(c => { if (f[at]) f[at++].value = c; }); if (v) f[Math.min(at, 3)].focus(); pair(); }
 });
 document.addEventListener('change', e => { const { r, paint: p } = e.target.dataset; if (r) { S.sliding = null; setTimeout(() => { S.dimming = false; }, 1500); save(r, +e.target.value); refresh(); } if (p) { save(p, e.target.value); refresh(); } });
@@ -375,7 +400,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, i = $('input,textarea', f), v = i.value.trim(), b = $('button:not([type=button])', f);
   if (f.id === 'wishes') { i.blur(); try { await home.secretly(S.id, 'personal', { wishes: v }); toast(v ? 'Got it. It keeps that in mind.' : 'Cleared'); } catch (x) { oops(x); } return; }
   if (f.id === 'timer') { const at = Date.parse(f.at.value) / 1000; dlg.close(); return home.secretly(S.id, 'timer', { at, label: v }).catch(oops); }
-  if (!v) return i.focus(); if (f.id === 'ask') { i.value = ''; return question(v); }
+  if (!v) return i.focus(); if (f.id === 'gptback') return gptBack(f, v); if (f.id === 'ask') { i.value = ''; return question(v); }
   if (f.id === 'learn') { i.value = ''; return home.secretly(S.id, 'learn', { text: v }).catch(x => { i.value = v; oops(x); }); }
   if (f.id === 'wifi') { const w = $('[type=password]', f); try { await home.secretly(S.id, 'wifi', { name: v, password: w.value }); i.value = w.value = ''; toast('Added. It joins when that network is near.'); } catch (x) { oops(x); } return; }
   if (f.id === 'email') { busy(b, 'Sending'); S.email = v; try { S.local = (await ask('login', { email: v })).code || ''; S.step = 'mail'; setup(); } catch (x) { setup(1); hint(x.message, 1); } return; }

@@ -1,6 +1,6 @@
 # Set up the Pi
 
-From an empty memory card to a talking robot. You need a computer with a card reader, your WiFi password, and an account at [OpenRouter](https://openrouter.ai).
+From an empty memory card to a talking robot. You need a computer with a card reader, your WiFi password, and ChatGPT Plus or Pro or an account at [OpenRouter](https://openrouter.ai).
 
 ## 1. Write the memory card
 
@@ -40,7 +40,7 @@ Open `yamper.ssoggy.com` on your phone and log in with the code from your mail. 
 1. **WiFi.** Without a WiFi that it knows, Yamper makes its own network, **Yamper Setup**. Pick that in the WiFi list of your phone, choose your WiFi on the page that opens, and type the password. When something is wrong, the eyes and the page say what.
 2. **Press the dial.** The website finds a Yamper that is on the same internet connection by itself. Press the dial, and tap the picture that its eyes show then. That proves that this Yamper is yours, and that the page found the real one.
 3. **Or type the code.** With a different connection, or with more than one new Yamper, you type the four characters from its eyes. They work once, for ten minutes. New ones: hold the dial, and choose **Pairing code**.
-4. Give it a name, choose the colours that you printed, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
+4. Give it a name, choose the colours that you printed, and connect a brain: your ChatGPT Plus or Pro, or OpenRouter. Yamper logs in itself; the website never sees the key.
 
 Without the website you can type a key into `software/.env` on the Pi, also one of [Hack Club](https://ai.hackclub.com/dashboard) or [OpenAI](https://platform.openai.com/api-keys). That file lists every setting. What you choose on the website wins over the file.
 

@@ -40,7 +40,7 @@ export class Yamper {
   log = ''; states = []; starts = 0;
   constructor({ site, folder, openrouter, software = `${REPO}software`, updates = false, clean = true }) {
     if (clean) rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true });
-    this.options = { cwd: software, env: { PATH: process.env.PATH, HOME: folder, YAMPER_STATE_DIR: folder, OPENROUTER_URL: openrouter, PYTHONUNBUFFERED: '1', INVOCATION_ID: 'checks', LLM_PROVIDER: 'openrouter', AUDIO_PROVIDER: 'free', OPENROUTER_API_KEY: '', HACKCLUB_API_KEY: '', OPENAI_API_KEY: '', SENTRY_DSN: '', TIMEZONE: '', BATTERY_POLL_SECONDS: '1', ...(updates ? { YAMPER_SIM_UPDATES: '1' } : {}) } };
+    this.options = { cwd: software, env: { PATH: process.env.PATH, HOME: folder, YAMPER_STATE_DIR: folder, OPENROUTER_URL: openrouter, CHATGPT_LOGIN_URL: openrouter, CHATGPT_URL: `${openrouter}/v1`, PYTHONUNBUFFERED: '1', INVOCATION_ID: 'checks', LLM_PROVIDER: 'openrouter', AUDIO_PROVIDER: 'free', OPENROUTER_API_KEY: '', HACKCLUB_API_KEY: '', OPENAI_API_KEY: '', SENTRY_DSN: '', TIMEZONE: '', BATTERY_POLL_SECONDS: '1', ...(updates ? { YAMPER_SIM_UPDATES: '1' } : {}) } };
     this.site = site; this.updates = updates; this.start();
   }
   start() {
