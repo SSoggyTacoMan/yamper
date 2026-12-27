@@ -136,6 +136,8 @@ class Link:
         self._code_until = 0.0
         self._ask, self._ask_until = "", 0.0  # which question of the website, and until when
         self._asked = ""  # the question that is really on the eyes
+        self._pressed = ""  # the question that was answered with the dial
+        self._face, self._face_until = "", 0.0
         self._code_wanted = not self.paired  # a new Yamper shows a code as soon as it is online
         self._hurry = False
         self._strange = 0
@@ -198,10 +200,18 @@ class Link:
         """The dial was pressed: yes, this one."""
         with self._lock:
             self._outbox.append({"t": "press", "k": self._asked})
+        pressed = self._asked
         self._forget_question()
+        self._pressed = pressed
+
+    @property
+    def face(self) -> str:
+        """The person has to say on the website which face this is."""
+        return self._face if self._monotonic() < self._face_until else ""
 
     def _forget_question(self) -> None:
-        self._ask, self._asked, self._ask_until = "", "", 0.0
+        self._ask, self._asked, self._pressed, self._ask_until = "", "", "", 0.0
+        self._face, self._face_until = "", 0.0
 
     def ask_for_code(self) -> None:
         self._code_wanted = True
@@ -434,7 +444,7 @@ class Link:
             self._code = str(message.get("code", ""))[:4]
             self._code_until = self._monotonic() + float(message.get("seconds", 600))
         elif kind == "ask":
-            if not self.paired and self._code:
+            if not self.paired and self._code and message.get("k") != self._pressed:
                 wanted, now = str(message.get("k", "")), self._monotonic()
                 new = wanted != self._ask or now >= self._ask_until
                 if new:
@@ -443,6 +453,12 @@ class Link:
                 self._ask_until = now + min(float(message.get("seconds", 0)), 30.0)
                 if new:
                     self._robot.submit(self._robot.ask_for_press)
+        elif kind == "show":
+            if self._pressed and message.get("k") == self._pressed:
+                self._face = str(message.get("face", ""))
+                self._face_until = self._monotonic() + min(float(message.get("seconds", 0)), 120.0)
+        elif kind == "hide":
+            self._forget_question()
         elif kind == "paired":
             self._code_wanted, self._code = False, ""
             self._forget_question()

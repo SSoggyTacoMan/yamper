@@ -5,7 +5,10 @@
  * after too many wrong ones every code is replaced, so guessing never gets closer.
  *
  * Someone who is on the same internet connection does not have to type it: the Yamper asks
- * for a press on its dial. The address that shows this stays with the open connection only.
+ * for a press on its dial, and then the person says which face its eyes show. The press proves
+ * that someone holds this Yamper, and the face that it is the one they are looking at: a program
+ * that pretends to be a Yamper can press by itself, but cannot change the eyes of the real one.
+ * The address that shows the connection stays with the open socket only.
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -16,10 +19,12 @@ const MINUTES = 10;
 const WRONG_GUESSES = 20;
 const ROOM = 200;
 const ASK_SECONDS = 12; // the page looks again every three seconds
+const PICK_SECONDS = 60;
+export const FACES = ["love", "excited", "dizzy", "cool"] as const; // hearts, stars, swirls, sunglasses
 
-type Question = { key: string; household: string; until: number };
+type Question = { key: string; household: string; until: number; face?: string };
 type Guest = { id: string; hash: string; code: string; until: number; net: string; ask?: Question | undefined };
-export type Found = "none" | "ask" | "many";
+export type Found = "none" | "ask" | "pick" | "many";
 
 export class Lobby extends DurableObject<Env> {
   private wrong = 0;
@@ -91,11 +96,32 @@ export class Lobby extends DurableObject<Env> {
     if (!socket || here.length > 1) return socket ? "many" : "none";
     const guest = this.guest(socket);
     const old = guest.ask && guest.ask.until > now() ? guest.ask : undefined;
-    if (old && old.household !== household) return "none"; // one household at a time
+    if (old && old.household !== household) {
+      this.onlyCode(socket); // whose is it? The code tells.
+      return "none";
+    }
+    if (old?.face) return "pick";
     const key = old?.key ?? randomText(LETTERS, 12);
     socket.serializeAttachment({ ...guest, ask: { key, household, until: now() + ASK_SECONDS * 1000 } } satisfies Guest);
     socket.send(JSON.stringify({ t: "ask", k: key, seconds: ASK_SECONDS }));
     return "ask";
+  }
+
+  private onlyCode(socket: WebSocket): void {
+    socket.serializeAttachment({ ...this.guest(socket), net: "", ask: undefined } satisfies Guest);
+    socket.send(JSON.stringify({ t: "hide" }));
+  }
+
+  /** Someone says which face they see. One try, because there are only four. */
+  async pick(face: string, household: string): Promise<string | null> {
+    const socket = this.guests().find((other) => {
+      const { ask, until } = this.guest(other);
+      return ask?.face && ask.household === household && Math.min(ask.until, until) > now();
+    });
+    if (!socket) return null;
+    if (this.guest(socket).ask?.face === face) return this.move(socket, household);
+    this.onlyCode(socket);
+    return null;
   }
 
   private async move(socket: WebSocket, household: string): Promise<string> {
@@ -119,9 +145,12 @@ export class Lobby extends DurableObject<Env> {
     } catch {
       return;
     }
-    const { ask, until } = this.guest(socket);
-    if (said?.t !== "press" || !ask || said.k !== ask.key || Math.min(ask.until, until) <= now()) return;
-    await this.move(socket, ask.household);
+    const guest = this.guest(socket);
+    const { ask, until } = guest;
+    if (said?.t !== "press" || !ask || ask.face || said.k !== ask.key || Math.min(ask.until, until) <= now()) return;
+    const face = FACES[crypto.getRandomValues(new Uint8Array(1))[0]! % FACES.length]!;
+    socket.serializeAttachment({ ...guest, ask: { ...ask, face, until: now() + PICK_SECONDS * 1000 } } satisfies Guest);
+    socket.send(JSON.stringify({ t: "show", k: ask.key, face, seconds: PICK_SECONDS }));
   }
 
   override async webSocketClose(socket: WebSocket): Promise<void> {

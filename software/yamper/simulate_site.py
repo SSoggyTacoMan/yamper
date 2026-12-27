@@ -10,6 +10,7 @@ AI are pretend. Lines on standard input are what happens around it:
   :tool NAME JSON    the next answer uses this tool first
   :battery N [plug]  set the battery
   :wifi on|off       lose the internet, or get it back
+  :setup             a place with new WiFi: opens "Yamper Setup" and its WiFi page
   :timer N [LABEL]   a timer of N seconds
   :learn TEXT        remember a fact
   :update            install the newest version now instead of at night
@@ -36,8 +37,12 @@ from .eyes import Eyes
 from .hardware import FakeButton, FakeDial, FakeDisplay, FakeLed, FakeMicrophone, FakeSpeaker
 from .link import Link
 from .network import SETUP, Network
+from .portal import Portal
 from .robot import Robot
 from .update import UpdateManager
+from .wifi import AccessPoint
+
+AROUND = (AccessPoint("Home WiFi", 82, True), AccessPoint("Free WiFi", 35, False))
 
 
 class SimAI(simulate.MockAI):
@@ -72,7 +77,9 @@ class SimMicrophone(FakeMicrophone):
 def build(site: str) -> Robot:
     eyes = Eyes(FakeDisplay(), FakeDisplay())
     eyes.start()
-    net = Network(wifi=simulate.SimWifi(name="Home WiFi"))
+    wifi = simulate.SimWifi(name="Home WiFi")
+    wifi.scan = lambda: list(AROUND)  # type: ignore[method-assign]
+    net = Network(wifi=wifi)
     net.step()
     robot = Robot(
         eyes=eyes,
@@ -90,6 +97,7 @@ def build(site: str) -> Robot:
         reboot=lambda: True,
     )
     robot.voice.prepare = lambda *_args, **_options: None  # type: ignore[method-assign]
+    robot.portal = Portal(net, host="127.0.0.1", ports=(0,))
     commit = diagnostics.git_commit()
     robot.link = Link(robot, site=site, version=f"{__version__} {commit}".strip())
     return robot
@@ -124,6 +132,7 @@ def state(robot: Robot) -> dict[str, Any]:
         "eyes": face.state,
         "asleep": robot.asleep,
         "net": robot.net.state,
+        "page": robot.portal.address() if robot.portal.running else "",
         "settings": robot.settings.as_dict(),
         "facts": robot.memory.facts,
         "timers": len(robot.timers.pending),
@@ -170,6 +179,9 @@ def command(robot: Robot, line: str) -> None:
         wifi.name = "Home WiFi" if wifi.is_online else None
         if robot.net.state == SETUP and wifi.is_online:
             robot.net.connect("Home WiFi", "")
+    elif name == ":setup":
+        wifi.is_online = False
+        robot.net.open_setup()
     elif name == ":timer":
         seconds, _, label = value.partition(" ")
         robot.timers.add_countdown(float(seconds), label=label)

@@ -104,7 +104,7 @@ export const ACTIONS: Record<string, Record<string, Check>> = {
   untimer: { timer: number(0, 1e9) },
   login: { back: text(300) },
   key: { code: text(500), state: text(100) },
-  ...Object.fromEntries(["hello", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update"].map((name) => [name, nothing])),
+  ...Object.fromEntries(["hello", "cheer", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update"].map((name) => [name, nothing])),
 };
 
 /** The fields of an action, or null when it is not an action. */

@@ -95,6 +95,11 @@ async function api(env: Env, ctx: ExecutionContext, request: Request, url: URL):
     if (path === "pair/near") {
       return json({ found: await env.LOBBY.getByName("lobby").near(connection(request), person.household) });
     }
+    if (path === "pair/face") {
+      const id = await env.LOBBY.getByName("lobby").pick(String(data.face), person.household);
+      if (!id) throw new Refused("Then that was another Yamper. Type the code from my eyes.", 404);
+      return json({ id });
+    }
     if (path === "pair") return pair(env, person, data.code);
     if (path === "apps/check") return json({ on: await home.checkApps() });
     if (path === "apps/connect" && isApp(data.app)) {

@@ -20,6 +20,7 @@ console.log(`\nOpen ${site.url}\nLog in as ${admin}. The code is on the page its
   :timer 20 Pasta     set a timer
   :battery 60 plug    dock it, and :battery 60 to take it along again
   :wifi off           and :wifi on
+  :setup              as if it is new here; :state shows the address of its WiFi page
   :state              what it looks like from the inside
   Ctrl+C              stop\n`);
 let shown = yamper.log.length; setInterval(() => { const text = yamper.log.slice(shown); shown = yamper.log.length; for (const line of text.split('\n')) if (/^(STATE|that did not|website:)/.test(line)) console.log(line); }, 200);

@@ -975,6 +975,9 @@ class Robot:
             return "wifi_try", {}
         if self.link and self.link.asking:
             return "press_dial", {}
+        if self.link and (seen := self.link.face):
+            self.eyes.set_emotion(seen)
+            return "speaking", {}
         if self.link and (code := self.link.code):
             return "words", {"left": code[:2], "right": code[2:]}
         if self.net.state == network.STARTING and not self._greeted:

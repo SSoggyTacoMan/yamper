@@ -1,6 +1,7 @@
 /** Pairing without typing: the same internet connection, and a press on the dial. */
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { FACES } from "../src/lobby";
 import type { Data } from "../src/util";
 import { BOSS, families, Person, until, wait, Yamper } from "./tools";
 
@@ -21,6 +22,11 @@ describe("pairing with the dial", () => {
     await until(() => lobby.heard.filter((m) => m.t === "ask").length === 2);
     expect(lobby.heard.filter((m) => m.t === "ask").every((m) => m.k === k)).toBe(true);
     lobby.tell({ t: "press", k });
+    const { face } = await lobby.find({ t: "show", k });
+    expect(FACES).toContain(face);
+    expect(lobby.heard.some((m) => m.t === "paired")).toBe(false); // a press alone is not enough
+    expect(await look(boss, "192.0.2.10")).toBe("pick");
+    expect(await boss.ask("pair/face", { face })).toEqual({ status: 200, data: { id: yamper.id } });
     await lobby.find({ t: "paired" });
     await page.find({ t: "new", id: yamper.id });
     expect(await look(boss, "192.0.2.10")).toBe("none");
@@ -45,7 +51,21 @@ describe("pairing with the dial", () => {
     });
     lobby.tell({ t: "press", k });
     await wait(50);
-    expect(lobby.heard.some((m) => m.t === "paired")).toBe(false);
+    expect(lobby.heard.some((m) => m.t === "show")).toBe(false);
+    expect((await boss.ask("pair/face", { face: "love" })).status).toBe(404);
+    expect(await yampers(boss)).toEqual([]);
+  });
+
+  it("refuses something that only pretends to be this Yamper", async () => {
+    const boss = await new Person(BOSS).login();
+    const fake = await new Yamper().wait("192.0.2.16");
+    await look(boss, "192.0.2.16");
+    fake.tell({ t: "press", k: (await fake.find({ t: "ask" })).k });
+    const { face } = await fake.find({ t: "show" });
+    // The real eyes show something else. After one wrong answer the right one does not count either.
+    for (const seen of ["none", face]) expect((await boss.ask("pair/face", { face: seen })).status).toBe(404);
+    await fake.find({ t: "hide" });
+    expect(await look(boss, "192.0.2.16")).toBe("none");
     expect(await yampers(boss)).toEqual([]);
   });
 
@@ -71,16 +91,29 @@ describe("pairing with the dial", () => {
     expect(await look(boss, "2001:db8:0:8:1:2:3:4")).toBe("none");
   });
 
-  it("is for one household at a time, and only for people who were let in", async () => {
+  it("only lets the household answer that asked", async () => {
     const { boss, noor } = await families();
     const yamper = new Yamper();
     const lobby = await yamper.wait("192.0.2.15");
-    expect((await new Person("stranger@example.com").ask("pair/near", {}, { "CF-Connecting-IP": "192.0.2.15" })).status).toBe(401);
+    const stranger = await new Person("stranger@example.com").ask("pair/near", {}, { "CF-Connecting-IP": "192.0.2.15" });
+    expect(stranger.status).toBe(401);
     expect(await look(noor, "192.0.2.15")).toBe("ask");
-    expect(await look(boss, "192.0.2.15")).toBe("none");
     lobby.tell({ t: "press", k: (await lobby.find({ t: "ask" })).k });
-    await lobby.find({ t: "paired" });
+    const { face } = await lobby.find({ t: "show" });
+    expect((await boss.ask("pair/face", { face })).status).toBe(404);
+    expect((await noor.ask("pair/face", { face })).status).toBe(200);
     expect(await yampers(noor)).toEqual([yamper.id]);
     expect(await yampers(boss)).toEqual([]);
+  });
+
+  it("leaves it to the code when two households ask", async () => {
+    const { boss, noor } = await families();
+    const lobby = await new Yamper().wait("192.0.2.17");
+    const { code } = await lobby.find({ t: "code" });
+    expect(await look(noor, "192.0.2.17")).toBe("ask");
+    expect(await look(boss, "192.0.2.17")).toBe("none");
+    await lobby.find({ t: "hide" });
+    expect(await look(noor, "192.0.2.17")).toBe("none");
+    expect((await noor.ask("pair", { code })).status).toBe(200);
   });
 });

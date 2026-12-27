@@ -665,6 +665,25 @@ def test_a_press_only_counts_for_the_question_on_the_eyes(newcomer):
     assert list(link._outbox) == [{"t": "press", "k": "q2"}] and not link.asking
 
 
+def test_after_the_press_the_eyes_show_the_face_to_pick(newcomer):
+    robot, link, site = newcomer
+    link._code, link._code_until = "K7M4", 600.0
+    link._receive({"t": "ask", "k": "q1", "seconds": 12})
+    link._receive({"t": "show", "k": "q1", "face": "love", "seconds": 60})
+    assert not link.face  # nobody pressed
+    robot.tick()
+    tap(robot)
+    link._receive({"t": "ask", "k": "q1", "seconds": 12})  # was on its way already
+    assert not link.asking and robot._jobs.empty()
+    link._receive({"t": "show", "k": "q1", "face": "love", "seconds": 60})
+    robot.test.clock.advance(5)
+    robot.tick()
+    assert robot.eyes.state == "speaking" and robot.eyes.face.emotion == "love"
+    link._receive({"t": "hide"})
+    robot.tick()
+    assert robot.eyes.state == "words"
+
+
 def test_cheering(world):
     robot, link, site = world
     site.tell(t="do", n=4, do="cheer")

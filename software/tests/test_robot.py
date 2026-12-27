@@ -178,7 +178,7 @@ def test_offline_and_missing_key_show_between_normal_eyes(robot):
         shown.add(robot.eyes.state)
     assert shown == {"idle", "setup_needed"}
 
-    robot.link = SimpleNamespace(code="K7M4", paired=False, asking=False)
+    robot.link = SimpleNamespace(code="K7M4", paired=False, asking=False, face="")
     robot.tick()
     assert robot.eyes.state == "words"
     assert robot.eyes.face.data == {"left": "K7", "right": "M4"}
