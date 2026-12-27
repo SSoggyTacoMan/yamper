@@ -91,11 +91,13 @@ function pose(n) {
   const turning = ['level', 'muted'].includes(n.eyes[0]) && 'volume' in (Y()?.s || {}) && !S.dimming, v = (turning && DIALVIEW) || S.react?.view || VIEWS[S.first ? S.step === 'colours' ? 'colours' : 'first' : S.page] || VIEWS.home;
   Object.assign(model.want, v, { knob: (real('volume') - 50) / 100 * TURN, press: n.eyes[0] === 'muted' ? .5 : 0, glow: Y()?.live.light && Y()?.online ? 1 : 0, tint: n.tone === 'off' ? .96 : 0, roll: n.eyes[0] === 'asleep' ? .025 : 0 }); model.sway = n.sway || 0; model.pad(); model.dirty = 9;
 }
-let said = '', about = '';
+let said = '', about = '', called = '';
 function stage() {
   const n = now(), html = n.title ? `<h1>${n.title}</h1><p>${n.text}</p>${n.act ? `<button class="btn" data-now="${n.act[0]}">${n.act[1]}</button>` : ''}` : '';
   if (html !== said) $('#say').innerHTML = said = html; paint(n.tone); document.body.classList.toggle('first', S.first);
-  const who = $('#who'); who.hidden = S.first || !Y(); who.innerHTML = name() + I('down'); const b = real('battery');
+  const who = $('#who'); who.hidden = S.first || !Y();
+  // Only when it is really different: Safari loses a click when the button changes under the finger.
+  if (name() !== called) who.innerHTML = (called = name()) + I('down'); const b = real('battery');
   const facts = away() || S.first ? '' : `${b == null ? '' : `<span aria-label="Battery ${b}%${real('plugged') ? ', charging' : ''}">${I('bat')}${b}%</span>`}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
   if (facts !== about) $('#facts').innerHTML = about = facts; $('#stage').classList.toggle('short', !S.first && S.page !== 'home' && !n.act); pose(n);
 }
@@ -364,14 +366,16 @@ addEventListener('hashchange', () => { const h = location.hash.slice(1); if (PAG
 
 function changed(kind, id, news) {
   if (kind === 'refused') toast(esc(news.no)); if (kind === 'left' && id === S.id) { S.id = null; toast('It’s wiped, and ready for someone else'); if (dlg.open) dlg.close(); }
+  // Just logged in: the setup or the dashboard, without a flash of the other one in between.
+  if (S.step === 'mail' && home.ready) { if (!home.yampers.size) { S.step = 'hello'; return setup(); } if (!Y()) choose(home.yampers.keys().next().value); return finish(); }
   if (!Y() && !(S.first && ALONE.includes(S.step))) { const next = home.yampers.keys().next().value; if (next) { choose(next); if (!S.first) return go(S.page); } else if (home.ready) { S.step = 'hello'; return setup(); } }
   if (S.first && ALONE.includes(S.step)) return stage(); if (Y() && !S.first && main.classList.contains('sk') && S.page !== 'people') return go(S.page); refresh();
 }
 /** After logging in, or when someone was still logged in. */
 async function start() {
   try { me = await ask('me'); } catch (e) { if (e.status === 401) { S.step = 'email'; return setup(); } hint(e.message, 1); return setTimeout(start, 5000); }
-  const { pathname, searchParams, hash } = new URL(location.href), page = hash.slice(1); S.first = false; S.step = ''; S.page = PAGES[page] ? page : 'home';
-  if (!pathname.startsWith('/back/')) { if (pathname !== '/') history.replaceState(null, '', '/' + hash); go(S.page); } home?.stop(); home = new Home(changed);
+  const { pathname, searchParams, hash } = new URL(location.href), page = hash.slice(1); const entering = S.step === 'mail'; S.page = PAGES[page] ? page : 'home'; if (!entering) { S.first = false; S.step = ''; }
+  if (!pathname.startsWith('/back/')) { if (pathname !== '/') history.replaceState(null, '', '/' + hash); if (!entering) go(S.page); } home?.stop(); home = new Home(changed);
   if (pathname.startsWith('/back/')) { history.replaceState(null, '', '/#connect'); await soon(() => home.ready).catch(() => { }); cameBack(pathname, searchParams); }
   if (globalThis.yamper) globalThis.yamper.home = home;
 }

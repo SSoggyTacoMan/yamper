@@ -30,7 +30,7 @@ export class Home {
   open() {
     clearTimeout(this.#timer); if (this.#stopped) return;
     const s = this.#socket = new WebSocket(location.origin.replace('http', 'ws') + '/api/live'); this.#seal = new Seal();
-    s.onopen = () => this.#alive(s); s.onmessage = e => { this.#heard = true; if (e.data !== 'o') this.#hear(JSON.parse(e.data)); }; s.onclose = ({ code }) => this.#lost(s, code);
+    s.onopen = () => this.#alive(s); s.onmessage = e => { this.#heard = true; if (e.data === 'o') return; let m; try { m = JSON.parse(e.data); } catch { this.#lost(s); return s.close(); } /* damaged on its way: start again with everything */ this.#hear(m); }; s.onclose = ({ code }) => this.#lost(s, code);
   }
   #lost(s, code) {
     if (this.#socket !== s) return; clearTimeout(this.#pulse); this.#socket = null; this.connected = false; for (const r of this.#refs.values()) r.no('No connection. Try again in a moment.'); this.#refs.clear();

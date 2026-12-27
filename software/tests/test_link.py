@@ -457,6 +457,27 @@ def test_giving_away_wipes_everything(world, tmp_path):
                 assert word not in data, path
 
 
+def test_a_sleeping_yamper_wakes_up_for_its_next_owner(world):
+    robot, link, site = world
+    robot.sleep()
+    do(robot, link, site, "wipe")
+    site.tell(t="gone")
+    link.visit()
+    robot.net.step()
+    robot.test.clock.advance(10)
+    robot.tick()
+    assert not robot.asleep and robot.eyes.state == "wifi_setup"
+
+
+def test_it_stays_awake_while_it_shows_a_code(world):
+    robot, link, _ = world
+    link._code, link._code_until = "K7M4", 1e9
+    for _ in range(20):
+        robot.test.clock.advance(30)
+        robot.tick()
+    assert not robot.asleep and robot.eyes.state == "words"
+
+
 def test_a_wipe_that_lost_its_answer_still_ends_well(world):
     robot, link, site = world
     do(robot, link, site, "wipe")

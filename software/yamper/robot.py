@@ -573,6 +573,7 @@ class Robot:
 
         The WiFi goes last, in ``link.py``: the website still has to hear that it is done.
         """
+        self.wake(quiet=True)  # the next owner has to see what to do
         self.eyes.set_emotion("sad")
         self.eyes.set_state("speaking")
         self.factory_reset()
@@ -766,6 +767,8 @@ class Robot:
                 self.portal.start()
         elif self.portal:
             self.portal.stop()
+        if self.link and self.link.code:
+            self.touch()  # stay awake while someone may be reading the code
 
     def _greet(self, now: float) -> None:
         """Say hello once after starting, as soon as there is a voice to do it with."""
