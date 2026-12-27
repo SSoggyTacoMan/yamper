@@ -55,6 +55,8 @@ def main() -> int:
     printed = {name: make() for name, (make, _) in case.PARTS.items()}
     flat = {name: on_bed(part, case.PARTS[name][1]) for name, part in printed.items()}
     flat["fit_test_face"] = on_bed(case.fit_test(), case.FACE_DOWN)
+    stand = case.dock()
+    flat["dock"] = on_bed(stand, case.Rot(0, 0, 0))
 
     folders = {kind: CAD / kind for kind in ("stl", "step", "print-plates")}
     if not write:
@@ -76,12 +78,13 @@ def main() -> int:
             folders["step"].mkdir(parents=True, exist_ok=True)
             export_step(part, folders["step"] / f"{PREFIX}{name}.step")
     problems += check.fit(printed) + check.drawer(printed) + check.screw_tips()
-    problems += check.eyes() + check.dial()
+    problems += check.eyes() + check.dial() + check.dock(printed, stand)
 
     if write:
         small = [meshes[name] for name in case.PARTS if name not in ("body", "back")]
         folders["print-plates"].mkdir(parents=True, exist_ok=True)
         plates = {"1_body": [meshes["body"]], "2_back_and_small_parts": [meshes["back"], *small]}
+        plates["3_dock"] = [meshes["dock"]]
         for name, content in plates.items():
             plate(content).export(folders["print-plates"] / f"{PREFIX}plate_{name}.stl")
         # Everything in its place, printed and bought, for pictures and for looking around in CAD.
@@ -93,7 +96,7 @@ def main() -> int:
     if options.render_to:
         options.render_to.mkdir(parents=True, exist_ok=True)
         groups = check.bought()
-        for name, part in {**printed, **groups["body"], **groups["back"]}.items():
+        for name, part in {**printed, "dock": stand, **groups["body"], **groups["back"]}.items():
             file = options.render_to / f"{name.replace(' ', '_')}.stl"
             export_stl(part, file, tolerance=0.03, angular_tolerance=0.15)
 

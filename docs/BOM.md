@@ -15,7 +15,7 @@ Everything that goes into one Yamper. The case is made for exactly these sizes, 
 | 1 | Speaker 3525, 4 ohm, 3 W | A closed box of 35 x 25 mm, 6.2 to 6.5 mm thick |
 | 1 | Metal push button, 16 mm, momentary, with light ring | Ring for **3 to 6 V**. Not a latching one |
 | 1 | Bourns **PEC11L-4115F-S0020**, the dial | Exactly this number: 15 mm shaft with a flat side, push switch, 20 clicks. Nut and washer are in the bag. About $2.50 at Mouser, DigiKey, Farnell or Newark. [Datasheet](https://www.bourns.com/docs/product-datasheets/pec11l.pdf) |
-| 1 | USB-C charger and cable | 5 V, 2 A or more |
+| 1 | USB-C charger and cable | 5 V, 2 A or more. For the dock: a straight plug of at most 12.3 x 6.5 mm |
 
 ## Small things
 
@@ -27,13 +27,14 @@ Everything that goes into one Yamper. The case is made for exactly these sizes, 
 | 1 strip | Soft foam, 2 to 3 mm | Under the battery |
 | 4 | Rubber feet, 8 mm wide, about 2 mm thick | Bottom |
 | 1 | Small cable tie, up to 2.5 mm wide | Wires on the drawer |
+| 1 | M3 x 8 screw, the same kind | Holds the USB-C plug in the dock |
 | some | Heat-shrink tube and solder | 5 split wires, the button, the dial and the microphone pins |
 
 Never use a screw longer than 8 mm: the next size comes out of the face.
 
 ## Printed parts
 
-About 115 g of PETG in total. Which file is which: [PRINTING.md](../hardware/docs/PRINTING.md).
+About 150 g of PETG in total, 35 g of that for the dock. Which file is which: [PRINTING.md](../hardware/docs/PRINTING.md).
 
 | Part | Holds |
 |---|---|
@@ -45,3 +46,4 @@ About 115 g of PETG in total. Which file is which: [PRINTING.md](../hardware/doc
 | Amp clamp | Amplifier |
 | Keeper | Closes the tray with the Pi |
 | Knob | Goes on the dial. Print it in another colour if you like |
+| Dock | Stands on your desk with the USB-C cable in it. You can leave it out |

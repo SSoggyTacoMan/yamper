@@ -29,6 +29,7 @@ When something does not fit, change the number at the top of [`parts.py`](../cad
 |---|---|
 | `yamper_v12_plate_1_body.stl` | Body, 2 h 35, about 73 g |
 | `yamper_v12_plate_2_back_and_small_parts.stl` | Everything else, 2 h 10, about 41 g |
+| `yamper_v12_plate_3_dock.stl` | The dock, 1 h 45, about 35 g. Print it last, when a USB-C cable clicks in nicely |
 
 The same parts as separate files:
 
@@ -42,6 +43,7 @@ The same parts as separate files:
 | `yamper_v12_amp_clamp.stl` | 28 x 9 x 3.4 |
 | `yamper_v12_keeper.stl` | 71 x 17 x 3.2 |
 | `yamper_v12_knob.stl` | 13.2 x 13.2 x 10.2 |
+| `yamper_v12_dock.stl` | 103 x 78 x 41 |
 
 The times and weights come from Bambu Studio on 26 December 2026, for the A1 mini with its profiles "0.20mm Standard" and "Generic PETG", and the settings below. They are estimates, not measured prints.
 

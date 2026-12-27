@@ -15,9 +15,12 @@ from __future__ import annotations
 from math import sqrt
 
 from build123d import (
+    Align,
     Axis,
+    Box,
     Circle,
     Cone,
+    Cylinder,
     FontStyle,
     Part,
     Plane,
@@ -30,6 +33,7 @@ from build123d import (
     Text,
     chamfer,
     extrude,
+    fillet,
 )
 from parts import (
     AMP_L,
@@ -457,6 +461,38 @@ def fit_test() -> Part:
 # Name, function, and how to turn it so that the flat side is on the printer.
 FACE_DOWN = Rot(90, 0, 0)  # -Y becomes down
 BACK_DOWN = Rot(-90, 0, 0)  # +Y becomes down
+# The dock: Yamper slides backwards onto a USB-C plug that waits at the right place.
+FEET = 2.0  # rubber feet under the case, so it stands this much higher
+DOCK_SIDE, DOCK_LOW, DOCK_RIM = 4.0, 7.0, 12.0
+DOCK_BACK = 20.0  # length of the block that holds the plug
+MID, MIN = Align.CENTER, Align.MIN
+
+
+def dock() -> Part:
+    half = W / 2 + FIT + DOCK_SIDE
+    floor = -FEET - DOCK_LOW
+    base = Pos(0, (D - 4) / 2, floor + (DOCK_RIM - floor) / 2) * Box(
+        2 * half, D + 4, DOCK_RIM - floor
+    )
+    base = fillet(base.edges().filter_by(Axis.Z), 9.0)
+    base = chamfer(base.faces().sort_by(Axis.Z)[0].edges(), 1.0)
+    # The room for Yamper, open at the front and at the back, a bit wider at the entrance.
+    room = outline(-FIT) + Pos(0, RADIUS / 2 - FEET) * Rectangle(W - 2 * RADIUS + 2, RADIUS)
+    base -= slab(room, (-20, D + 20))
+    base -= box((-half - 1, half + 1), (-20, 4), (3.0, DOCK_RIM + 1))  # low at the front
+    x, z = USB_X, USB_Z
+    block = box((x - 13, x + 13), (D + 0.8, D + 0.8 + DOCK_BACK), (floor, z + 12))
+    block += box((x - 13, x + 13), (D - 6, D + 2), (floor, -FEET - 1))
+    block = fillet(block.faces().sort_by(Axis.Y)[-1].edges().filter_by(Axis.Z), 4.0)
+    base += block
+    # A pocket for the plug and a way out for its cable. One screw from above holds it.
+    base -= slab(Pos(x, z) * RectangleRounded(12.9, 7.0, 2.7), (D, D + 1 + DOCK_BACK))
+    base -= Pos(x, D + 0.8 + DOCK_BACK / 2, z) * Cylinder(SCREW / 2, 30, align=(MID, MID, MIN))
+    # A roof instead of a flat ceiling, so the pocket needs no support.
+    roof = Pos(x, z + 3.5) * Polygon((-5.2, -0.2), (5.2, -0.2), (1.0, 4.0), (-1.0, 4.0), align=None)
+    return base - slab(roof, (D, D + 1 + DOCK_BACK))
+
+
 PARTS = {
     "body": (body, FACE_DOWN),
     "back": (back, BACK_DOWN),

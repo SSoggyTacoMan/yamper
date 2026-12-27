@@ -48,6 +48,15 @@ Lay the body on its face, on something soft.
 5. Slide the drawer in slowly. Nothing should push back. If it does, a wire is between the button and the Pi: pull the drawer out and fold the wires to the sides.
 6. Fasten the back with 4 screws.
 
+## Dock
+
+![Yamper in its dock](../images/docked.jpg)
+
+1. Put the USB-C plug in the pocket from the back, wide side flat. Leave about 7 mm sticking out at the front.
+2. Slide Yamper in backwards. Push the plug forward until it clicks in completely.
+3. Drive one M3 x 8 screw into the hole on top of the block, only until the plug no longer moves.
+4. Take Yamper out and put it back a few times. It must click in without lifting the dock. Rubber feet under the dock help.
+
 ## Opening it again
 
 Hold the power button until the lights go out, unplug USB-C, take out the 4 screws in the back, and pull the drawer out about 10 cm. The wires are long enough to leave them connected.

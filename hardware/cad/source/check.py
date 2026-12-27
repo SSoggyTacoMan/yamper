@@ -162,6 +162,26 @@ def dial() -> list[str]:
     return problems
 
 
+def dock(printed: dict[str, Part], stand: Part) -> list[str]:
+    """Yamper stands in it, slides out to the front, and the plug lines up with its port."""
+    problems = []
+    for name in ("body", "back"):
+        for away in (0, -6, -15, -40, -70):
+            volume = overlap(case.Pos(0, away, 0) * printed[name], stand)
+            if volume > 0.5:
+                problems.append(f"the dock touches {name} at {-away} mm ({volume:.1f} mm3)")
+    volume = overlap(parts.usb_plug(), stand)
+    if volume > 0.5:
+        problems.append(f"the plug does not fit in the dock ({volume:.1f} mm3)")
+    if overlap(case.Pos(0, 0, -3) * parts.usb_plug(), stand) < 5:
+        problems.append("the dock does not hold the plug")
+    for height, what in ((case.POWER_Z, "power button"),):
+        finger = parts.rod(12, (case.D + 0.5, case.D + 30), case.POWER_X, height)
+        if overlap(finger, stand) > 0.5:
+            problems.append(f"the dock covers the {what}")
+    return problems
+
+
 def printable(name: str, mesh: trimesh.Trimesh) -> list[str]:
     """Closed, on the bed, small enough, and with little hanging in the air."""
     problems = []

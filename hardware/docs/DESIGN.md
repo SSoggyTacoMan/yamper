@@ -27,6 +27,7 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 - **Heavy at the bottom.** The battery lies flat on the floor, so pressing the button on top does not tip Yamper over.
 - **Charging without opening.** The USB-C port, the power button and the charge lights of the PiSugar are all on one edge of its board. That edge is against the back panel.
 - **A small dial in a well.** The nut and the lower half of the knob are inside the case, so only 3.5 mm of a 10 mm knob stands on top. A rim just under the surface hides the nut. The dial is turned so that its pins point sideways, away from the plugs of the eyes.
+- **A dock that is only a place to stand.** Yamper slides backwards onto a normal USB-C plug, so there is nothing to solder and it also charges without the dock.
 - **One kind of screw**, no glue, no inserts, no supports.
 - **Clamps with foam** instead of tight pockets, because cheap modules differ by a few tenths of a millimetre.
 
@@ -53,6 +54,7 @@ Checked with `build.py`, on every change in CI:
 - A USB-C plug of the largest allowed size goes in completely.
 - No screw comes near the outside.
 - The knob is not too big, can be pressed 0.5 mm, and its nut has enough thread.
+- Yamper stands in the dock and slides out without touching it, the plug lines up with the port, and the power button stays free.
 - Every part is one closed shape, fits on the printer and has almost nothing hanging in the air.
 
 Also checked once, on 26 December 2026: PiSugar's own 3D models of the PiSugar 3 and the Pi Zero do not touch the back or the keeper, and Bambu Studio slices all files without warnings.

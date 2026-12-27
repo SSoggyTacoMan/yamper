@@ -16,10 +16,11 @@ SOURCE, TARGET = (Path(p).resolve() for p in sys.argv[sys.argv.index("--") + 1 :
 
 BODY, BACK, CLAMP = (0.80, 0.21, 0.05), (0.80, 0.21, 0.05), (0.85, 0.80, 0.68)
 KNOB = (0.90, 0.82, 0.66)
+DOCK = (0.85, 0.80, 0.68)
 METAL, BLACK, WIRE = (0.55, 0.55, 0.57), (0.015, 0.015, 0.018), (0.12, 0.12, 0.13)
 COLORS = {
     "body": BODY, "back": BACK, "eye_clamp": CLAMP, "speaker_clamp": CLAMP, "mic_clamp": CLAMP,
-    "amp_clamp": CLAMP, "keeper": CLAMP, "knob": KNOB, "encoder": METAL, "button": METAL, "speaker": BLACK, "OLED_left": (0.03, 0.07, 0.22),
+    "amp_clamp": CLAMP, "keeper": CLAMP, "dock": DOCK, "knob": KNOB, "encoder": METAL, "button": METAL, "speaker": BLACK, "OLED_left": (0.03, 0.07, 0.22),
     "OLED_right": (0.03, 0.07, 0.22), "microphone": (0.05, 0.05, 0.07), "Pi": (0.02, 0.22, 0.07),
     "PiSugar": BLACK, "battery": WIRE, "amplifier": (0.2, 0.05, 0.3), "GPIO_wires": WIRE,
 }  # fmt: skip
@@ -34,6 +35,7 @@ SHOTS = {
     "inside": ((0.3, 1, 0.3), 400, dict.fromkeys(("body", *FACE_PARTS, *CLAMPS, "button", "encoder"), 0)),
     "drawer": ((-0.65, -1, 0.75), 400, dict.fromkeys(DRAWER, 0)),
     "dial": ((-0.35, -1, 1.25), 330, dict.fromkeys((*OUTSIDE, *FACE_PARTS), 0)),
+    "docked": ((-0.75, -1, 0.45), 520, dict.fromkeys((*OUTSIDE, *FACE_PARTS, "dock"), 0)),
     "exploded": (
         (-1, -0.75, 0.5),
         760,
@@ -96,12 +98,12 @@ def shot(name, direction, distance, moved):
         item.data.materials.append(
             material(part, COLORS[part], metallic, 0.35 if metallic else 0.6)
         )
-    if name in ("front", "dial"):
+    if name in ("front", "dial", "docked"):
         screens()
 
     middle = (low + high) / 2
-    if low.z > -1 and name in ("front", "back", "dial"):
-        bpy.ops.mesh.primitive_plane_add(size=4000, location=(0, 0, -0.5))
+    if name in ("front", "back", "dial", "docked"):
+        bpy.ops.mesh.primitive_plane_add(size=4000, location=(0, 0, low.z - 0.5))
         bpy.context.object.data.materials.append(
             material("table", (0.86, 0.83, 0.77), roughness=0.9)
         )

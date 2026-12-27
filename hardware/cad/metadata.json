@@ -88,5 +88,15 @@
   ],
   "volume_cm3": 29.8,
   "closed": true
+ },
+ "dock": {
+  "file": "stl/yamper_v12_dock.stl",
+  "size_mm": [
+   102.6,
+   77.8,
+   41.1
+  ],
+  "volume_cm3": 71.8,
+  "closed": true
  }
 }
