@@ -12,6 +12,7 @@ AI are pretend. Lines on standard input are what happens around it:
   :wifi on|off       lose the internet, or get it back
   :setup             a place with new WiFi: opens "Yamper Setup" and its WiFi page
   :timer N [LABEL]   a timer of N seconds
+  :plan full|ok      ChatGPT says that its limit is reached, or not
   :learn TEXT        remember a fact
   :update            install the newest version now instead of at night
   :state             print one line of JSON
@@ -50,6 +51,9 @@ class SimAI(simulate.MockAI):
     """Needs a login like the real one, and takes about as long to speak."""
 
     def has_chat_key(self) -> bool:
+        return self.gpt.connected if self.brain() == config.CHATGPT else self.has_key()
+
+    def has_key(self) -> bool:
         return self.account.connected
 
     def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip:
@@ -142,7 +146,7 @@ def state(robot: Robot) -> dict[str, Any]:
         "settings": robot.settings.as_dict(),
         "facts": robot.memory.facts,
         "timers": len(robot.timers.pending),
-        "ai": robot.ai.account.connected,
+        "ai": robot.ai.has_chat_key(),
         "apps": list(robot.apps.connected),
         "version": __version__,
         "update": robot.update_state(),
@@ -191,6 +195,8 @@ def command(robot: Robot, line: str) -> None:
     elif name == ":timer":
         seconds, _, label = value.partition(" ")
         robot.timers.add_countdown(float(seconds), label=label)
+    elif name == ":plan":
+        robot.ai.plan_full = value == "full"
     elif name == ":learn":
         robot.memory.remember(value)
     elif name == ":update":

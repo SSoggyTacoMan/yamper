@@ -15,6 +15,7 @@ from typing import Any
 from . import errors
 from .apps import ToolCall
 from .battery import BatteryReading
+from .chatgpt import ChatGPT
 from .clock import Clock
 from .dsp import Clip
 from .errors import ServiceError
@@ -48,7 +49,9 @@ class MockAI:
         clock: Clock | None = None,
     ):
         self.account = Account()
-        self.refused = False
+        self.gpt = ChatGPT()
+        self.refused = self.plan_full = False
+        self.gpt_model: Any = lambda: ""
         self.searched: list[str] = []
         self.brain: Any = lambda: "free"
         self.limit: Any = lambda: 5.0
@@ -147,7 +150,11 @@ class MockAI:
     def has_chat_key(self) -> bool:
         return True
 
+    def has_key(self) -> bool:
+        return True
+
     def unblock(self) -> None:
+        self.plan_full = False
         self.llm_error = None
         self.stt_error = None
         self.tts_error = None

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, config, power, resources
-from .state import state_dir
+from .state import JsonFile, state_dir
 
 NETWORK_PERMISSIONS = (
     "org.freedesktop.NetworkManager.network-control",
@@ -403,6 +403,8 @@ def known_secrets(cfg: config.Config | None = None) -> list[str]:
             value = getattr(cfg, name)
             if value and not config.is_placeholder_secret(value):
                 secrets.append(value)
+        login = JsonFile(state_dir() / "chatgpt.json").load()
+        secrets += [login[k] for k in ("access_token", "refresh_token") if login.get(k)]
         if cfg.wifi_setup_ap_password:
             secrets.append(cfg.wifi_setup_ap_password)
     for name, value in os.environ.items():

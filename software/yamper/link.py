@@ -57,7 +57,7 @@ SHARED = (
     *("learn_from_chat", "wake_word", "idle_sleep_seconds", "brain", "monthly_limit"),
     *("case_color", "dial_color", "timezone", "speech_rate", "sounds", "talk_mode", "talk_length"),
     *("follow_up_seconds", "led_effects", "idle_dim_seconds", "idle_shutdown_minutes", "web"),
-    "when_docked",
+    *("when_docked", "gpt_model"),
 )
 # These say something about a person, so they only travel sealed.
 PERSONAL = ("owner_name", "wishes")
@@ -329,6 +329,10 @@ class Link:
                 for timer in robot.timers.pending
             ],
             "ai": robot.ai.has_chat_key() and not robot.ai.refused,
+            "gpt": robot.ai.gpt.connected,
+            "router": robot.ai.has_key(),
+            "models": robot.ai.gpt.models,
+            "plan_full": robot.ai.plan_full,
             "used": round(robot.ai.account.used(), 2),
             "update": robot.update_state(),
         }
@@ -701,9 +705,36 @@ class Link:
             robot = self._robot
             robot.ai.account.finish_login(str(message["code"]), str(message["state"]))
             robot.ai.unblock()
-            if robot.settings.brain == "free":
+            unused = robot.settings.brain == config.CHATGPT and not robot.ai.gpt.connected
+            if robot.settings.brain == "free" or unused:
                 robot.settings.set("brain", "everyday")
             robot.ai.account.refresh()
+
+        self._aside(number, work)
+
+    def _do_gpt(self, number: Any, message: dict[str, Any]) -> None:
+        self._answer(number, {"url": self._robot.ai.gpt.start_login()})
+
+    def _do_gptkey(self, number: Any, message: dict[str, Any]) -> None:
+        pasted = self._seal.open(message["x"])
+
+        def work() -> None:
+            robot = self._robot
+            code, state, client = (str(pasted.get(k) or "") for k in ("code", "state", "client"))
+            robot.ai.gpt.finish_login(code, state, client)
+            robot.settings.update({"brain": config.CHATGPT, "gpt_model": ""})
+            robot.ai.unblock()
+            robot.ai.gpt.refresh()
+
+        self._aside(number, work)
+
+    def _do_gptout(self, number: Any, message: dict[str, Any]) -> None:
+        def work() -> dict[str, Any]:
+            robot = self._robot
+            sure = robot.ai.gpt.disconnect()
+            if robot.settings.brain == config.CHATGPT:
+                robot.settings.set("brain", "free")  # never by itself to one that costs money
+            return {"sure": sure}
 
         self._aside(number, work)
 

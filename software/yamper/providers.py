@@ -18,8 +18,9 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol, TypeVar
 
-from . import config, errors
+from . import config, errors, responses
 from .apps import ToolCall
+from .chatgpt import ChatGPT
 from .dsp import Clip, decode
 from .errors import ServiceError, classify
 from .openrouter import Account
@@ -50,6 +51,7 @@ class AI(Protocol):
     def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip: ...
     def prewarm(self) -> None: ...
     def has_chat_key(self) -> bool: ...
+    def has_key(self) -> bool: ...
     def unblock(self) -> None: ...
     def can_search(self) -> bool: ...
     def search(
@@ -57,9 +59,12 @@ class AI(Protocol):
     ) -> tuple[str, list[list[str]]]: ...
 
     account: Account
+    gpt: ChatGPT
+    plan_full: bool  # ChatGPT said that the limit is reached
     refused: bool  # the login of the chosen model does not work any more
     brain: Callable[[], str]
     limit: Callable[[], float]
+    gpt_model: Callable[[], str]
 
 
 def has_key(provider: str) -> bool:
@@ -76,9 +81,13 @@ class CloudAI:
         sleep: Callable[[float], None] = time.sleep,
         on_error: Callable[[ServiceError], None] | None = None,
         account: Account | None = None,
+        gpt: ChatGPT | None = None,
     ):
         self.account = account or Account()
-        self.refused = False
+        self.gpt = gpt or ChatGPT()
+        self.refused = self.plan_full = False
+        self.gpt_model: Callable[[], str] = lambda: ""
+        self._no_effort: set[str] = set()  # models that do not want to hear how hard to think
         self.brain: Callable[[], str] = lambda: config.BRAIN
         self.limit: Callable[[], float] = lambda: config.MONTHLY_LIMIT
         self._monotonic = monotonic
@@ -92,6 +101,9 @@ class CloudAI:
 
     def order(self, service: str) -> list[str]:
         if service == "llm":
+            # Only ChatGPT, also when its limit is reached: what is next can cost money.
+            if self.brain() == config.CHATGPT and config.LLM_PROVIDER != "mock":
+                return [config.CHATGPT]
             selected, others = config.LLM_PROVIDER, ["openrouter", "hackclub", "openai"]
         elif service == "stt":
             selected, others = config.STT_PROVIDER, ["free", "openrouter", "openai"]
@@ -103,7 +115,11 @@ class CloudAI:
         return [name for name in names if has_key(name)]
 
     def has_chat_key(self) -> bool:
-        return bool(self.order("llm"))
+        return self.gpt.connected if self.brain() == config.CHATGPT else self.has_key()
+
+    def has_key(self) -> bool:
+        """Is there another brain than ChatGPT?"""
+        return any(has_key(name) for name in (config.LLM_PROVIDER, *ENDPOINTS))
 
     def _costs_money(self, service: str) -> bool:
         return service != "llm" or bool(config.CHAT_MODEL) or self.brain() != "free"
@@ -126,7 +142,7 @@ class CloudAI:
 
     def unblock(self) -> None:
         """Forget earlier failures, for example after the internet came back."""
-        self.refused = False
+        self.refused = self.plan_full = False
         self._blocked.clear()
 
     def _available(self, service: str) -> list[str]:
@@ -151,8 +167,9 @@ class CloudAI:
         error.service = f"{service}/{provider}"
         print(f"service problem: {error}")
         self._block(service, provider, error)
-        if (service, provider, error.kind) == ("llm", config.LLM_PROVIDER, errors.AUTH):
-            self.refused = True
+        if service == "llm" and provider in (config.LLM_PROVIDER, config.CHATGPT):
+            self.refused = self.refused or error.kind == errors.AUTH
+            self.plan_full = error.kind == errors.PLAN
         if self._on_error:
             self._on_error(error)
         return error
@@ -177,11 +194,17 @@ class CloudAI:
     # --- OpenAI-compatible clients ---
 
     def _client(self, provider: str, timeout: float) -> Any:
-        key_name, base_url = ENDPOINTS[provider]
-        if provider == "openrouter" and base_url is None:
-            base_url = f"{config.OPENROUTER_URL}/api/v1"
-        key = getattr(config, key_name)
+        if provider == config.CHATGPT:
+            key, base_url = self.gpt.token(), config.CHATGPT_URL
+        else:
+            key_name, base_url = ENDPOINTS[provider]
+            if provider == "openrouter" and base_url is None:
+                base_url = f"{config.OPENROUTER_URL}/api/v1"
+            key = getattr(config, key_name)
         with self._lock:
+            if provider == config.CHATGPT:  # a new key every hour
+                for old in [k for k in self._clients if k[0] == provider and k[1] != key]:
+                    del self._clients[old]
             if (provider, key) not in self._clients:
                 from openai import OpenAI
 
@@ -294,6 +317,11 @@ class CloudAI:
         if provider == "mock":
             yield f"[happy] You said: {messages[-1]['content']}"
             return
+        if provider == config.CHATGPT:
+            body = responses.request(messages, tools)
+            yield from responses.read(self._ask_chatgpt(body, config.LLM_TIMEOUT))
+            self.plan_full = False
+            return
         # Current OpenAI models reject max_tokens; the other providers document it.
         limit = "max_completion_tokens" if provider == "openai" else "max_tokens"
         options: dict[str, Any] = {limit: MAX_REPLY_TOKENS}
@@ -325,10 +353,30 @@ class CloudAI:
                 values = {}
             yield ToolCall(number, name, values if isinstance(values, dict) else {})
 
+    def _ask_chatgpt(self, body: dict[str, Any], timeout: float) -> Any:
+        """Start an answer. Logs in again once, and leaves out what the model does not know."""
+        body = {**body, "model": self.gpt.model(self.gpt_model())}
+        renewed = False
+        while True:
+            # Someone is waiting for the first word, so it should not think for long.
+            effort = {} if body["model"] in self._no_effort else {"reasoning": {"effort": "low"}}
+            try:
+                return self._client(config.CHATGPT, timeout).responses.create(**body, **effort)
+            except Exception as exc:
+                status, about = getattr(exc, "status_code", None), getattr(exc, "param", None)
+                if status == 400 and effort and str(about).startswith("reasoning"):
+                    self._no_effort.add(body["model"])
+                elif status == 401 and not renewed:
+                    renewed = bool(self.gpt.token(fresh=True))
+                else:
+                    raise responses.translate(exc) from None
+
     # --- The web ---
 
     def can_search(self) -> bool:
-        """Through OpenRouter only, and not with the free brain: every search costs money."""
+        """With ChatGPT, or through OpenRouter when the brain may cost money."""
+        if self.brain() == config.CHATGPT:
+            return self.gpt.connected
         return (
             "openrouter" in self.order("llm")
             and self.brain() != "free"
@@ -339,13 +387,16 @@ class CloudAI:
         self, question: str, instructions: str, *, deep: bool = False
     ) -> tuple[str, list[list[str]]]:
         """Ask the web. Returns the answer and its sources as (title, address)."""
+        seconds = RESEARCH_SECONDS if deep else SEARCH_SECONDS
+        if self.brain() == config.CHATGPT:
+            return self._search_chatgpt(question, instructions, seconds, deep)
         parameters = {
             "engine": "parallel",
             "mode": "advanced" if deep else "fast",
             "max_uses": 6 if deep else 2,
             "max_results": 6 if deep else 5,
         }
-        client = self._client("openrouter", RESEARCH_SECONDS if deep else SEARCH_SECONDS)
+        client = self._client("openrouter", seconds)
         try:
             answer = client.chat.completions.create(
                 model=self._model("openrouter"),
@@ -368,6 +419,25 @@ class CloudAI:
             address = str(getattr(cited, "url", "") or "")
             if address.startswith("https://"):
                 sources.setdefault(address[:500], str(getattr(cited, "title", "") or address)[:160])
+        return text, [[title, address] for address, title in sources.items()]
+
+    def _search_chatgpt(
+        self, question: str, instructions: str, seconds: float, deep: bool
+    ) -> tuple[str, list[list[str]]]:
+        asked = [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": question},
+        ]
+        body = responses.request(asked, None)
+        body["tools"] = [{"type": "web_search", "search_context_size": "high" if deep else "low"}]
+        sources: dict[str, str] = {}
+        try:
+            pieces = responses.read(self._ask_chatgpt(body, seconds), sources)
+            text = "".join(piece for piece in pieces if isinstance(piece, str)).strip()
+        except Exception as exc:
+            raise responses.translate(exc) from exc
+        if not text:
+            raise ServiceError(errors.EMPTY, "search")
         return text, [[title, address] for address, title in sources.items()]
 
     # --- Text to speech ---

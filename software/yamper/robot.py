@@ -200,6 +200,7 @@ class Robot:
         eyes.set_brightness(self.settings.brightness)
         ai.brain = lambda: self.settings.brain
         ai.limit = lambda: self.settings.monthly_limit
+        ai.gpt_model = lambda: self.settings.gpt_model
 
     # --- What the skills and the website may ask (DeviceInfo) ---
 
@@ -264,7 +265,9 @@ class Robot:
             self.voice.drop_memory()
         elif name == "wake_word":
             self.ears.retry()
-        elif name in REACTIONS:
+        if name in ("brain", "gpt_model"):
+            self.ai.unblock()
+        if name in REACTIONS:
             self.react(REACTIONS[name] if value else "neutral", 1.6)
         if name in ("volume", "muted"):
             self._show_volume()
@@ -589,6 +592,7 @@ class Robot:
         self.stats.reset()
         self.settings.reset()
         self.ai.account.forget()
+        self.ai.gpt.forget()
 
     def give_away(self) -> None:
         """Become a new Yamper: nothing of this home stays.
@@ -604,8 +608,13 @@ class Robot:
     # --- Money and updates ---
 
     def check_usage(self) -> None:
-        """Ask OpenRouter in the background what this month has cost."""
-        threading.Thread(target=self.ai.account.refresh, name="usage", daemon=True).start()
+        """Ask in the background what this month has cost, and stay logged in to ChatGPT."""
+
+        def look() -> None:
+            self.ai.account.refresh()
+            self.ai.gpt.refresh()
+
+        threading.Thread(target=look, name="usage", daemon=True).start()
 
     @property
     def updating(self) -> bool:

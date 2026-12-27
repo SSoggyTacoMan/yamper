@@ -45,6 +45,7 @@ BRAINS = {
     "smart": "anthropic/claude-sonnet-5.6",
     "free": "openrouter/free",
 }
+CHATGPT = "chatgpt"  # the other choice: the plan that the owner already has
 DEFAULT_STT_MODELS = {
     "openai": "gpt-transcribe",
     "openrouter": "openai/whisper-large-v3-turbo",
@@ -102,6 +103,8 @@ class Config:
     brain: str = "free"  # logging in on the website chooses "everyday"
     monthly_limit: float = 5.0
     openrouter_url: str = "https://openrouter.ai"
+    chatgpt_login_url: str = "https://auth.openai.com"
+    chatgpt_url: str = "https://api.openai.com/v1"
     tts_model: str = ""
     tts_voice: str = ""
     tts_pcm_rate: int = 24000
@@ -413,6 +416,8 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         brain=_provider(values, "BRAIN", "free", frozenset(BRAINS)),
         monthly_limit=_parse_float(values, "MONTHLY_LIMIT", 5.0, minimum=1.0),
         openrouter_url=_get(values, "OPENROUTER_URL", "https://openrouter.ai").rstrip("/"),
+        chatgpt_login_url=_get(values, "CHATGPT_LOGIN_URL", "https://auth.openai.com").rstrip("/"),
+        chatgpt_url=_get(values, "CHATGPT_URL", "https://api.openai.com/v1").rstrip("/"),
         tts_model=_model(values, "TTS_MODEL", ""),
         tts_voice=_get(values, "TTS_VOICE", ""),
         tts_pcm_rate=_parse_int(values, "TTS_PCM_RATE", 24000, minimum=8000, maximum=48000),

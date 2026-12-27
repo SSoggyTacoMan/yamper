@@ -390,6 +390,26 @@ def test_login_only_goes_back_to_the_website(world):
     assert do(robot, link, site, "login", back=f"{SITE}.evil.example/")["no"]
 
 
+def test_chatgpt_login_travels_sealed_and_changes_the_brain(world, monkeypatch):
+    robot, link, site = world
+    gpt, got = robot.ai.gpt, []
+    answer = do(robot, link, site, "gpt")
+    assert answer["r"]["url"].startswith("https://auth.openai.com/api/accounts/authorize?")
+    browser = Browser()
+    browser.accept(link._seal.invite(browser.public()))
+    pasted = {"code": "the-code", "state": "s", "client": "oaiapp_1"}
+    monkeypatch.setattr(gpt, "finish_login", lambda *a: got.append(a))
+    monkeypatch.setattr(gpt, "refresh", lambda: None)
+    monkeypatch.setattr(link, "_aside", lambda number, work: link._answer(number, work()))
+    robot.settings.set("gpt_model", "old")
+    do(robot, link, site, "gptkey", x=browser.close(pasted))
+    assert got == [("the-code", "s", "oaiapp_1")]
+    assert robot.settings.brain == "chatgpt" and robot.settings.gpt_model == ""
+    monkeypatch.setattr(gpt, "disconnect", lambda: False)
+    assert do(robot, link, site, "gptout")["r"] == {"sure": False}
+    assert robot.settings.brain == "free"  # not to one that costs money
+
+
 # --- Pairing and giving away ---
 
 

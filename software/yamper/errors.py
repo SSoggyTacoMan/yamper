@@ -16,6 +16,8 @@ BAD_REQUEST = "bad_request"
 NO_SPEECH = "no_speech"
 EMPTY = "empty"
 LIMIT = "limit"
+PLAN = "plan"  # ChatGPT says that the plan, or its part for Yamper, is used up
+NOT_ALLOWED = "not_allowed"
 
 SPOKEN = {
     OFFLINE: "I can't reach the internet right now.",
@@ -28,16 +30,26 @@ SPOKEN = {
     NO_SPEECH: "I didn't hear anything.",
     EMPTY: "I lost my words. Please ask me again.",
     LIMIT: "I used up my chatting money for this month. Timers and alarms still work.",
+    PLAN: "I reached the limit of your ChatGPT plan. My website shows where to look.",
+    NOT_ALLOWED: "ChatGPT won't let me use this plan. Please choose another brain on my website.",
 }
 
-EYES = {OFFLINE: "wifi_error", NO_KEY: "setup_needed", AUTH: "setup_needed"}
+EYES = {
+    OFFLINE: "wifi_error",
+    NO_KEY: "setup_needed",
+    AUTH: "setup_needed",
+    NOT_ALLOWED: "setup_needed",
+}
 
 # A second try only helps when the cause is likely gone a moment later. Repeating a
 # timeout doubles a wait that was already too long, and repeating the rest cannot work.
 RETRYABLE = frozenset({OFFLINE, UNAVAILABLE, EMPTY})
 
 # How long to leave a provider alone after it failed in this way, in seconds.
-COOLDOWN = {AUTH: 600.0, BAD_REQUEST: 600.0, RATE_LIMIT: 60.0, UNAVAILABLE: 20.0, TIMEOUT: 20.0}
+COOLDOWN = {
+    **{AUTH: 600.0, BAD_REQUEST: 600.0, NOT_ALLOWED: 600.0},
+    **{PLAN: 60.0, RATE_LIMIT: 60.0, UNAVAILABLE: 20.0, TIMEOUT: 20.0},
+}
 
 
 class ServiceError(Exception):

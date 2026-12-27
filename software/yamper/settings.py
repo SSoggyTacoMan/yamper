@@ -120,8 +120,16 @@ def _definitions(cfg: config.Config) -> list[Setting]:
             str,
             cfg.brain,
             "AI",
-            choices=tuple(config.BRAINS),
-            help="Which model answers through OpenRouter.",
+            choices=(*config.BRAINS, config.CHATGPT),
+            help="Which model answers through OpenRouter, or the owner's ChatGPT plan.",
+        ),
+        Setting(
+            "gpt_model",
+            "ChatGPT model",
+            str,
+            "",
+            "AI",
+            help="Which model of the ChatGPT plan answers. Empty takes the first one.",
         ),
         Setting(
             "monthly_limit",
