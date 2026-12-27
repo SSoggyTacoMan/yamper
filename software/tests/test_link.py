@@ -679,6 +679,12 @@ def test_after_the_press_the_eyes_show_the_face_to_pick(newcomer):
     robot.test.clock.advance(5)
     robot.tick()
     assert robot.eyes.state == "speaking" and robot.eyes.face.emotion == "love"
+    robot.dial._source.turn(40)  # this makes it dizzy at any other time
+    robot.tick()
+    assert robot.eyes.face.emotion == "love"
+    robot.test.clock.advance(5)
+    robot.tick()
+    assert robot.eyes.state == "speaking"
     link._receive({"t": "hide"})
     robot.tick()
     assert robot.eyes.state == "words"

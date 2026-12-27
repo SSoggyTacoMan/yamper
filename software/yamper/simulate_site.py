@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -97,7 +98,10 @@ def build(site: str) -> Robot:
         reboot=lambda: True,
     )
     robot.voice.prepare = lambda *_args, **_options: None  # type: ignore[method-assign]
-    robot.portal = Portal(net, host="127.0.0.1", ports=(0,))
+    # The WiFi page of a real Yamper always comes back at the same address.
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    robot.portal = Portal(net, host="127.0.0.1", ports=(port, 0))
     commit = diagnostics.git_commit()
     robot.link = Link(robot, site=site, version=f"{__version__} {commit}".strip())
     return robot
@@ -130,6 +134,8 @@ def state(robot: Robot) -> dict[str, Any]:
         "watched": robot.link.watched,
         "code": robot.link.code,
         "eyes": face.state,
+        "mood": face.emotion,
+        "face": robot.link.face,
         "asleep": robot.asleep,
         "net": robot.net.state,
         "page": robot.portal.address() if robot.portal.running else "",

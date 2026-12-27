@@ -301,7 +301,9 @@ class Robot:
             self._spin.append((now, abs(moved.clicks)))
             volume = min(max(self.settings.volume + moved.clicks * VOLUME_STEP, 0), 100)
             self.settings.update({"volume": volume, "muted": False})
-            if sum(clicks for _, clicks in self._spin) >= SPIN_CLICKS and not self._busy:
+            picking = self.link and self.link.face  # swirls would be a wrong answer now
+            enough = sum(clicks for _, clicks in self._spin) >= SPIN_CLICKS
+            if enough and not self._busy and not picking:
                 self._spin.clear()
                 self.react("dizzy", 2.4)
 

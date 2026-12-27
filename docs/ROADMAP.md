@@ -211,5 +211,7 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
   Still nothing that can send, change or delete.
 - [x] **More faces** for what you do and what the AI does.
 - [x] **A dock**, and different behaviour in the dock and on the go.
+- [x] **An easier setup**: one question at a time from the first power-on, eyes and a voice that say
+  what happens to the WiFi, and pairing with a press on the dial. *Simulated only.*
 - [x] **A dashboard**: chat, timers, research and every setting, and a setup in which Yamper asks.
 - [~] **Tried with real accounts and on a real Pi.** *Only with stand-ins and simulated Yampers.*

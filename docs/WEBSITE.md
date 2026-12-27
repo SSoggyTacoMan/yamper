@@ -10,7 +10,7 @@ npm ci
 npm run try
 ```
 
-Open the address it prints. It starts with the setup, like the first time; `npm run try -- --keep` goes on where you were. A simulated Yamper is connected, and so are stand-ins for OpenRouter and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. Stop with Ctrl+C.
+Open the address it prints. It starts with the setup, like the first time; `npm run try -- --keep` goes on where you were. A simulated Yamper is connected, and so are stand-ins for OpenRouter and the apps, so nothing real happens and nothing costs money. In the terminal you play the outside world: `:dial 3`, `:hold`, `:hear how are you`, `:wifi off`. `:setup` makes it start without WiFi, and `:state` shows the address of its WiFi page. Stop with Ctrl+C.
 
 The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOFTWARE.md)).
 
@@ -21,11 +21,12 @@ The first time, it needs the Python environment of `software` ([SOFTWARE.md](SOF
 | `site/web` | The page: no framework, only three.js for the picture |
 | `site/src/index.ts` | The front door: who is it, and to which household does it go |
 | `site/src/household.ts` | One object for each household, with its Yampers and everyone who looks |
-| `site/src/lobby.ts` | Where a new Yamper waits, with a code on its eyes |
+| `site/src/lobby.ts` | Where a new Yamper waits, until someone presses its dial or types its code |
 | `site/src/apps.ts` | The list of what Yamper may do in apps |
 | `software/yamper/link.py` | The other end, on Yamper |
 
 - **One connection for each Yamper**, and Yamper opens it. A heartbeat every 90 seconds, and changes at most every ten minutes. Only while someone has the page open does it tell at once what it does.
+- **Pairing with the dial.** The page asks whether a new Yamper waits on the same internet connection. If there is exactly one, its eyes ask for a press on the dial. After the press it shows one of four faces, and the person taps the same one. The press protects the Yamper of somebody else; the face protects the person, because a program that pretends to be a Yamper can press by itself but cannot change the eyes of the real one. There is one try. After a mistake, or when two households ask, only the code works.
 - **The eyes are never sent.** Yamper says "listening", and the page draws that itself.
 - **The site has the colour of your Yamper.** You choose the colours of the case and the dial when you set it up, and later under **Settings, Colours**. The picture, the background, the cards and the buttons follow the case. `web/colour.js` works out every shade, and a check measures that all text stays readable for 135 cases in light and dark mode.
 - **A change counts when Yamper confirms it.** Until then the page shows that it waits, and the picture stays as it was. When Yamper is offline, the server keeps the last value of every setting and gives it when Yamper is back.

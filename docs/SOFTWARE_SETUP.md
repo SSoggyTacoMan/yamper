@@ -35,11 +35,12 @@ sudo reboot
 
 ## 3. Give it a home
 
-A new Yamper shows a code of four characters on its eyes, two on each eye.
+Open `yamper.ssoggy.com` on your phone and log in with the code from your mail. Only people that the admin let in get one. The page takes you through the rest, one question at a time:
 
-1. Open `yamper.ssoggy.com` and log in with the code from your mail. Only people that the admin let in get one.
-2. Type the code from the eyes. It works once, for ten minutes. A new one: hold the dial, and choose **Pairing code**.
-3. Give it a name, choose the colours that you printed, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
+1. **WiFi.** Without a WiFi that it knows, Yamper makes its own network, **Yamper Setup**. Pick that in the WiFi list of your phone, choose your WiFi on the page that opens, and type the password. When something is wrong, the eyes and the page say what.
+2. **Press the dial.** The website finds a Yamper that is on the same internet connection by itself. Press the dial, and tap the picture that its eyes show then. That proves that this Yamper is yours, and that the page found the real one.
+3. **Or type the code.** With a different connection, or with more than one new Yamper, you type the four characters from its eyes. They work once, for ten minutes. New ones: hold the dial, and choose **Pairing code**.
+4. Give it a name, choose the colours that you printed, and log in to OpenRouter. Yamper gets the key itself; the website never sees it.
 
 Without the website you can type a key into `software/.env` on the Pi, also one of [Hack Club](https://ai.hackclub.com/dashboard) or [OpenAI](https://platform.openai.com/api-keys). That file lists every setting. What you choose on the website wins over the file.
 
@@ -96,6 +97,8 @@ cd ~/yamper/software && .venv/bin/python3 -m yamper --doctor --hardware
 | "I can't hear you" or it never understands you | Is L/R joined to GND on the microphone? Is the small hole free? Change the gain, `ttable.0.0`, in `/etc/asound.conf`: higher when it is too quiet, lower when it cracks |
 | It stops listening too early, or never stops | Change `SILENCE_THRESHOLD` in `software/.env`: higher in a noisy room, lower for a quiet voice |
 | No sound, or it cracks | Is VIN of the amplifier on 5 V? Are both speaker wires tight? Turn the volume down |
+| "Wrong password" on the eyes | Join **Yamper Setup** again. The page still has your network and what you typed |
+| The website does not find it | Turn off mobile data or a VPN on your phone, so that both use the same WiFi. Or type the code from its eyes |
 | Eyes with a crossed-out WiFi sign | No internet. After five minutes without WiFi it opens the setup hotspot |
 | No setup hotspot | `journalctl -u yamper` with "Not authorized" means that the permission is missing: run `install.sh` again |
 | The dial does nothing | `python3 -m yamper --doctor --hardware` must say `dial: OK`. Run `install.sh` again and restart |

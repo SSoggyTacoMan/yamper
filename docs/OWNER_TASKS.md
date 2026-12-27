@@ -52,7 +52,8 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] The button light is steady while it records and never at another moment, also with the wake word on. No audio files are left in `/dev/shm` or `/tmp`, and the words you said are absent from `journalctl -u yamper` unless `DEBUG_LOG_TRANSCRIPTS=1`.
 - [ ] Yamper does not answer to its own voice during a follow-up, also at full volume.
 - [ ] Turn on the wake word (**Settings** on the website) and plug in the charger. Choose "hey yamper", say it 20 times from 2 metres, and count how often it reacts. Let someone else try too. Leave it on for an evening with the TV and count false alarms. `top` shows how much of the processor it takes; above 50 % of one core, try "hey jarvis" instead, and `--doctor` shows the temperature. Unplug the charger: the blinking stops.
-- [ ] Pair it with the website, open that on your phone and your Mac, and try every page. Turn the real dial and look at both.
+- [ ] Do the whole setup on the website with a new Yamper, on your phone. It must find Yamper by itself, ask for a press on the dial, and show the same face as its eyes. Write down where you hesitated.
+- [ ] Open the website on your phone and your Mac, and try every page. Turn the real dial and look at both.
 - [ ] Log in to OpenRouter from the website and have a conversation. Look at [openrouter.ai/activity](https://openrouter.ai/activity) whether the amount fits.
 - [ ] Ask something about today's news, and then "research" something. Check the answer and its sources, and what it cost.
 - [ ] Take it outside on the hotspot of your phone (**Settings, WiFi**), and have a conversation there.
@@ -61,7 +62,7 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] Let it sleep (5 minutes) and wake it with a tap. Set a timer first, and check that it rings while asleep.
 - [ ] Hold the button for 10 seconds; the Pi turns off cleanly, and the lights of the PiSugar go out a little later.
 - [ ] Hold the power button on the back while it runs; the eyes say goodbye before the power goes. If not, `echo "get soft_poweroff" | nc -q 1 127.0.0.1 8423` must say `true`.
-- [ ] Turn the router off while Yamper runs and verify the `wifi_error` eyes, then turn it on and verify that they recover. Start the Pi with the router off, join `Yamper Setup` with an iPhone and with an Android phone: the page must open by itself. Try a wrong password first.
+- [ ] Turn the router off while Yamper runs and verify the `wifi_error` eyes, then turn it on and verify that they recover. Start the Pi with the router off, join `Yamper Setup` with an iPhone and with an Android phone: the page must open by itself. Try a wrong password first: the eyes must say "Wrong password", not only that it failed, and the page must come back with your network still chosen.
 - [ ] Verify the low-battery eyes and one spoken warning, and turning off at a critical level, with the safe commands at the end of [SOFTWARE_SETUP.md](SOFTWARE_SETUP.md).
 - [ ] Confirm that the service runs as `pi`, is `inactive` with a reason in the journal when `software/.env` is missing, comes back 10 seconds after `sudo systemctl kill -s SIGKILL yamper`, and comes back after `sudo systemctl kill -s SIGSTOP yamper` (watchdog, about a minute).
 - [ ] Leave it charging for a night after you pushed something. In the morning the website shows the new version.
