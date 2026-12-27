@@ -19,9 +19,9 @@ export async function overview(env: Env): Promise<{ households: House[] }> {
   const [houses, people] = await env.DB.batch<Record<string, string | number>>([
     env.DB.prepare(
       `SELECT h.id, h.name, COUNT(y.id) AS yampers FROM households h
-       LEFT JOIN yampers y ON y.household = h.id GROUP BY h.id ORDER BY h.created`,
+       LEFT JOIN yampers y ON y.household = h.id GROUP BY h.id ORDER BY h.created, h.rowid`,
     ),
-    env.DB.prepare("SELECT email, household FROM people ORDER BY created"),
+    env.DB.prepare("SELECT email, household FROM people ORDER BY created, rowid"),
   ]);
   return {
     households: (houses?.results ?? []).map((house) => ({
