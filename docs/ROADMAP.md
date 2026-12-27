@@ -139,6 +139,23 @@ Legend: `[ ]` open, `[~]` partly done, `[x]` done on software/simulation (not Pi
   keep history clean and report changed files/tests; never claim Pi/hardware verified.
 
 
+### Robustness pass (27 December 2026)
+
+Mistakes found by looking behind the boxes above. Each has a test in
+`software/tests/test_robustness.py`. Checked on a computer only, not on a Pi.
+
+- [x] **Memory**: learns only what someone says about themselves ("my sister thinks I like
+  trains" is not that), a changed opinion replaces the old one, and facts are said back in
+  correct English. A button press can no longer cancel "forget everything" after a yes.
+- [x] **Voice**: the `<think>` text of some free models is not read aloud, an answer without
+  words is explained instead of silent, and an answer that reuses the words of the question is
+  not taken for an echo.
+- [x] **Timers**: they ring when sound effects are off, and an alarm for the morning after the
+  clocks change is on time when no timezone is set.
+- [x] **Reliability**: damaged state files and a loose OLED wire during a reconnect do not stop
+  Yamper or its eyes, reading the battery does not hold up the main loop, and lines copied from
+  `.env.example` work.
+
 ## 7. Hardware, CAD, parts and product coherence (owner 2026-12-26)
 
 Owner: Yamper is currently half-baked and pieced together — it was mostly about the 3D

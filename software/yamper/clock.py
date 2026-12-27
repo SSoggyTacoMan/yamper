@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime, tzinfo
+from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
@@ -14,6 +17,22 @@ def load_timezone(name: str) -> tzinfo | None:
     try:
         return ZoneInfo(name)
     except (KeyError, ValueError, OSError):
+        return None
+
+
+@lru_cache(maxsize=4)
+def _system_timezone(name: str) -> tzinfo | None:
+    """The timezone of the computer, with its summer time.
+
+    Python itself only gives the offset of this moment. An alarm for the morning after the
+    clocks change would then ring an hour early or late.
+    """
+    if name:
+        return load_timezone(name)
+    try:
+        with Path("/etc/localtime").open("rb") as file:
+            return ZoneInfo.from_file(file)
+    except (OSError, ValueError):
         return None
 
 
@@ -28,9 +47,8 @@ class Clock:
         time.sleep(seconds)
 
     def now(self, timezone: str = "") -> datetime:
-        return datetime.fromtimestamp(self.time(), load_timezone(timezone)).astimezone(
-            load_timezone(timezone)
-        )
+        zone = load_timezone(timezone) or _system_timezone(os.environ.get("TZ", ""))
+        return datetime.fromtimestamp(self.time(), zone).astimezone(zone)
 
 
 class VirtualClock(Clock):

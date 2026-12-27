@@ -8,6 +8,7 @@ instead of crashing the robot or being silently overwritten.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -51,6 +52,18 @@ def write_atomic(path: Path, data: bytes, mode: int = 0o600) -> None:
         except OSError:
             pass
         raise
+
+
+def as_list(value: Any) -> list[Any]:
+    """A list from a file that someone may have edited by hand."""
+    return value if isinstance(value, list) else []
+
+
+def as_number(value: Any, default: float = 0.0) -> float:
+    """A normal number. JSON files can also contain NaN and Infinity, which spread."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return value if math.isfinite(value) else default
 
 
 class JsonFile:
