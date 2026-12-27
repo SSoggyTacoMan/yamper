@@ -600,11 +600,11 @@ def newcomer(world):
 
 def test_the_dial_pairs_while_someone_is_looking(newcomer):
     robot, link, site = newcomer
-    site.tell(t="ask", seconds=12)
+    site.tell(t="ask", k="q1", seconds=12)
     muted, seen = robot.settings.muted, []
 
     def person():
-        if link.asking and not seen:
+        if link._ask and not seen:
             robot.tick()
             seen.append(robot.eyes.state)
             robot.dial._source.press()
@@ -615,13 +615,13 @@ def test_the_dial_pairs_while_someone_is_looking(newcomer):
     visit(link, site, seconds=3, each=person)
     assert site.opened[0] and seen == ["press_dial"]
     assert robot.ai.spoken == ["Found you! Press my dial."]
-    assert {"t": "press"} in [json.loads(text) for text in site.heard if text != "p"]
+    assert {"t": "press", "k": "q1"} in [json.loads(text) for text in site.heard if text != "p"]
     assert robot.settings.muted == muted and not link.asking
 
 
 def test_too_late_is_a_normal_press(newcomer):
     robot, link, site = newcomer
-    site.tell(t="ask", seconds=2)
+    site.tell(t="ask", k="q1", seconds=2)
     visit(link, site, seconds=5)
     assert not link.asking
     robot.dial._source.press()
@@ -634,13 +634,35 @@ def test_too_late_is_a_normal_press(newcomer):
 def test_asking_again_is_told_once_and_never_for_a_yamper_with_a_home(newcomer):
     robot, link, site = newcomer
     for _ in range(3):
-        site.tell(t="ask", seconds=12)
+        site.tell(t="ask", k="q1", seconds=12)
     visit(link, site, seconds=1)
     assert robot._jobs.qsize() == 1
     link._set_home(True)
-    link._ask_until = 0.0
-    link._receive({"t": "ask", "seconds": 12})
-    assert not link.asking
+    link._receive({"t": "ask", "k": "q2", "seconds": 12})
+    assert not link._ask
+
+
+def tap(robot):
+    robot.dial._source.press()
+    robot._read_dial()
+    robot.dial._source.release()
+    robot._read_dial()
+
+
+def test_a_press_only_counts_for_the_question_on_the_eyes(newcomer):
+    robot, link, site = newcomer
+    link._code, link._code_until = "K7M4", 600.0
+    link._receive({"t": "ask", "k": "q1", "seconds": 12})
+    tap(robot)  # the eyes do not show it yet, so this is about the sound
+    assert robot.settings.muted and not link._outbox
+    robot.tick()
+    assert link.asking and robot.eyes.state == "press_dial"
+    link._receive({"t": "ask", "k": "q2", "seconds": 12})  # somebody else
+    tap(robot)
+    assert not robot.settings.muted and not link._outbox
+    robot.tick()
+    tap(robot)
+    assert list(link._outbox) == [{"t": "press", "k": "q2"}] and not link.asking
 
 
 def test_cheering(world):

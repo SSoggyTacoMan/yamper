@@ -21,6 +21,19 @@ function forward(request: Request, headers: Record<string, string>): Request {
   return new Request(request.url, { headers: { Upgrade: "websocket", ...headers } });
 }
 
+/** The internet connection of someone. Devices at one home share the first half of a long address. */
+function connection(request: Request): string {
+  const from = request.headers.get("CF-Connecting-IP") ?? "local";
+  if (from === "::1" || from.startsWith("127.")) return "local";
+  if (!from.includes(":")) return from;
+  const [start = "", end] = from.toLowerCase().split("::");
+  const front = start ? start.split(":") : [];
+  const back = end ? end.split(":") : [];
+  const gap = end === undefined ? 0 : Math.max(8 - front.length - back.length, 0);
+  const groups = [...front, ...Array<string>(gap).fill("0"), ...back];
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+}
+
 /** A Yamper. Only the household that it belongs to can get it. */
 async function device(env: Env, request: Request): Promise<Response> {
   const [, id, secret] = KEY.exec(request.headers.get("Authorization") ?? "") ?? [];
@@ -35,7 +48,8 @@ async function device(env: Env, request: Request): Promise<Response> {
   }
   const from = request.headers.get("CF-Connecting-IP") ?? "local";
   await limit(env.DB, `lobby:${from}`, 30, 600, "Too many tries.");
-  return env.LOBBY.getByName("lobby").fetch(forward(request, { "X-Yamper": id, "X-Hash": hash }));
+  const net = request.headers.get("X-Yamper-Dial") === "1" ? connection(request) : ""; // older ones only know codes
+  return env.LOBBY.getByName("lobby").fetch(forward(request, { "X-Yamper": id, "X-Hash": hash, "X-Net": net }));
 }
 
 async function pair(env: Env, person: Person, value: unknown): Promise<Response> {
@@ -78,6 +92,9 @@ async function api(env: Env, ctx: ExecutionContext, request: Request, url: URL):
   }
   if (request.method === "POST") {
     const data = await body(request);
+    if (path === "pair/near") {
+      return json({ found: await env.LOBBY.getByName("lobby").near(connection(request), person.household) });
+    }
     if (path === "pair") return pair(env, person, data.code);
     if (path === "apps/check") return json({ on: await home.checkApps() });
     if (path === "apps/connect" && isApp(data.app)) {

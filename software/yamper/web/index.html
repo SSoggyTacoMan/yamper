@@ -8,28 +8,39 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header aria-hidden="true"><div class="bot"><i></i><i></i></div></header>
+<header aria-hidden="true">
+  <div class="bot" id="bot"><b class="dial"></b><b class="button"></b><div class="eye"><i></i></div><div class="eye"><i></i></div><b class="mouth"></b></div>
+</header>
 <main>
   <section id="choose">
-    <h1>Let’s get Yamper online</h1>
-    <p class="soft">Which WiFi do you use at home?</p>
-    <p id="problem" class="bad" role="alert" hidden></p>
+    <div class="bubble">
+      <h1 id="title">Which WiFi can I use?</h1>
+      <p id="text">Pick yours, and I’ll do the rest.</p>
+      <p id="problem" class="bad" role="alert" hidden></p>
+    </div>
     <form id="join">
       <div id="networks" class="card" role="radiogroup" aria-label="WiFi networks"><p class="empty">Looking around…</p></div>
-      <input id="name" class="field" placeholder="Name of the network" aria-label="Name of the network" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
-      <label id="secret" hidden><span>Password</span><input id="password" class="field" type="password" autocomplete="off" maxlength="63"></label>
-      <button class="btn" disabled>Connect</button>
+      <input id="name" class="field" placeholder="Name of the network" aria-label="Name of the network" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" hidden>
+      <div id="secret" class="secret" hidden>
+        <input id="password" class="field" type="password" placeholder="Password" aria-label="Password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
+        <button id="show" type="button" aria-pressed="false" aria-controls="password">Show</button>
+      </div>
+      <button id="connect" class="btn" disabled>Connect</button>
     </form>
+    <details>
+      <summary>Is yours not in the list?</summary>
+      <p>I only know 2.4 GHz WiFi, not 5 GHz. Most routers have both, sometimes under two names. For the hotspot of an iPhone, turn on <b>Maximise Compatibility</b>.</p>
+    </details>
   </section>
   <section id="trying" hidden>
-    <h1>Yamper is trying it now</h1>
-    <p class="soft">This network goes away. That’s normal.</p>
+    <div class="bubble" role="status">
+      <h1>I’m trying it. Look at my eyes!</h1>
+      <p>This network goes away for a moment. That’s normal.</p>
+    </div>
     <ol class="card">
-      <li>Put your phone back on your own WiFi.</li>
-      <li>Open <b id="site"></b>.</li>
-      <li>Type the code from Yamper’s eyes.</li>
+      <li><b>I’m happy?</b> Go back to <b id="site"></b>. Your phone returns to its own WiFi by itself.</li>
+      <li><b>“Wrong password”?</b> Pick “Yamper Setup” again, and we’ll have another go.</li>
     </ol>
-    <p class="soft">No code after a minute? Then the password was wrong. Join “Yamper Setup” again.</p>
   </section>
 </main>
 </body>

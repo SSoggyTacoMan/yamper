@@ -67,6 +67,14 @@ def test_networks_and_connecting(page):
     assert status == 200 and page.net._request == ("Cafe", "password1")
 
 
+def test_page_hears_what_went_wrong_after_the_hotspot_is_back(page):
+    page.net._wifi.connect_ok, page.net._wifi.reason = False, "password"
+    ask(page, "POST", "/wifi", json.dumps({"name": "Cafe", "password": "password1"}))
+    assert json.loads(ask(page, "GET", "/wifi")[2])["problem"] == ""  # still trying
+    page.net.step()
+    assert "password is not right for Cafe" in json.loads(ask(page, "GET", "/wifi")[2])["problem"]
+
+
 def test_bad_requests_change_nothing(page):
     good = json.dumps({"name": "Cafe"})
     assert ask(page, "POST", "/wifi", good, kind="text/plain")[0] == 404  # another website

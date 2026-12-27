@@ -3,6 +3,9 @@
  *
  * A code lives ten minutes and works once. Only someone who is logged in can try one, and
  * after too many wrong ones every code is replaced, so guessing never gets closer.
+ *
+ * Someone who is on the same internet connection does not have to type it: the Yamper asks
+ * for a press on its dial. The address that shows this stays with the open connection only.
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -12,8 +15,11 @@ const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // nothing that looks like s
 const MINUTES = 10;
 const WRONG_GUESSES = 20;
 const ROOM = 200;
+const ASK_SECONDS = 12; // the page looks again every three seconds
 
-type Guest = { id: string; hash: string; code: string; until: number };
+type Question = { key: string; household: string; until: number };
+type Guest = { id: string; hash: string; code: string; until: number; net: string; ask?: Question | undefined };
+export type Found = "none" | "ask" | "many";
 
 export class Lobby extends DurableObject<Env> {
   private wrong = 0;
@@ -33,9 +39,9 @@ export class Lobby extends DurableObject<Env> {
     return code;
   }
 
-  private show(socket: WebSocket, id: string, hash: string): void {
+  private show(socket: WebSocket, id: string, hash: string, net: string): void {
     const code = this.newCode();
-    socket.serializeAttachment({ id, hash, code, until: now() + MINUTES * 60_000 } satisfies Guest);
+    socket.serializeAttachment({ id, hash, code, until: now() + MINUTES * 60_000, net } satisfies Guest);
     socket.send(JSON.stringify({ t: "code", code, seconds: MINUTES * 60 }));
   }
 
@@ -45,7 +51,7 @@ export class Lobby extends DurableObject<Env> {
     for (const old of this.ctx.getWebSockets(id)) old.close(4001, "a newer connection");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [id]);
-    this.show(server, id, hash);
+    this.show(server, id, hash, request.headers.get("X-Net") ?? "");
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now() + MINUTES * 60_000);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -65,12 +71,36 @@ export class Lobby extends DurableObject<Env> {
       this.wrong += 1;
       if (this.wrong >= WRONG_GUESSES) {
         this.wrong = 0;
-        for (const other of this.guests()) this.show(other, this.guest(other).id, this.guest(other).hash);
+        for (const other of this.guests()) {
+          const { id, hash, net } = this.guest(other);
+          this.show(other, id, hash, net);
+        }
       }
       return null;
     }
+    return this.move(socket, household);
+  }
+
+  /** Is there one Yamper on this connection? Then it asks for a press on its dial. */
+  near(net: string, household: string): Found {
+    const here = this.guests().filter((socket) => {
+      const guest = this.guest(socket);
+      return net && guest.net === net && guest.code && guest.until > now();
+    });
+    const [socket] = here;
+    if (!socket || here.length > 1) return socket ? "many" : "none";
     const guest = this.guest(socket);
-    socket.serializeAttachment({ ...guest, code: "", until: 0 }); // before anything else: it works once
+    const old = guest.ask && guest.ask.until > now() ? guest.ask : undefined;
+    if (old && old.household !== household) return "none"; // one household at a time
+    const key = old?.key ?? randomText(LETTERS, 12);
+    socket.serializeAttachment({ ...guest, ask: { key, household, until: now() + ASK_SECONDS * 1000 } } satisfies Guest);
+    socket.send(JSON.stringify({ t: "ask", k: key, seconds: ASK_SECONDS }));
+    return "ask";
+  }
+
+  private async move(socket: WebSocket, household: string): Promise<string> {
+    const guest = this.guest(socket);
+    socket.serializeAttachment({ ...guest, code: "", until: 0, ask: undefined } satisfies Guest); // before anything else: it works once
     await this.env.DB.prepare("INSERT INTO yampers (id, hash, household, created) VALUES (?, ?, ?, ?)")
       .bind(guest.id, guest.hash, household, now())
       .run();
@@ -80,8 +110,18 @@ export class Lobby extends DurableObject<Env> {
     return guest.id;
   }
 
-  override async webSocketMessage(): Promise<void> {
-    // A guest has nothing to say yet.
+  /** A guest can say one thing: its dial was pressed, for the question that is still open. */
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string" || message.length > 100) return;
+    let said: { t?: unknown; k?: unknown } | null;
+    try {
+      said = JSON.parse(message) as typeof said;
+    } catch {
+      return;
+    }
+    const { ask, until } = this.guest(socket);
+    if (said?.t !== "press" || !ask || said.k !== ask.key || Math.min(ask.until, until) <= now()) return;
+    await this.move(socket, ask.household);
   }
 
   override async webSocketClose(socket: WebSocket): Promise<void> {

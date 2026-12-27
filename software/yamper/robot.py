@@ -836,7 +836,7 @@ class Robot:
 
     def ask_for_press(self) -> None:
         """Someone on the website found this Yamper, and wants to know that it is this one."""
-        if self.link and self.link.asking:
+        if self.link and self.link.show_question():
             self._tell(PRESS_LINE, "press_dial")
 
     def _greet(self, now: float) -> None:

@@ -79,14 +79,21 @@ export class Yamper {
     readonly secret = hex(21),
   ) {}
 
-  async call(secret = this.secret): Promise<Response> {
+  async call(secret = this.secret, headers: Record<string, string> = {}): Promise<Response> {
     return worker.fetch(`${HERE}/api/device`, {
-      headers: { Upgrade: "websocket", Authorization: `Yamper ${this.id}.${secret}` },
+      headers: { Upgrade: "websocket", Authorization: `Yamper ${this.id}.${secret}`, ...headers },
     });
   }
 
   async open(): Promise<Socket> {
     const answer = await this.call();
+    if (!answer.webSocket) throw new Error(`no socket: ${answer.status}`);
+    return new Socket(answer.webSocket);
+  }
+
+  /** A new one that can ask for a press on its dial, on this internet connection. */
+  async wait(from: string): Promise<Socket> {
+    const answer = await this.call(this.secret, { "X-Yamper-Dial": "1", "CF-Connecting-IP": from });
     if (!answer.webSocket) throw new Error(`no socket: ${answer.status}`);
     return new Socket(answer.webSocket);
   }

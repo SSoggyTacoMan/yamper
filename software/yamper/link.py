@@ -134,7 +134,8 @@ class Link:
         self._seal = Seal()
         self._code = ""
         self._code_until = 0.0
-        self._ask_until = 0.0
+        self._ask, self._ask_until = "", 0.0  # which question of the website, and until when
+        self._asked = ""  # the question that is really on the eyes
         self._code_wanted = not self.paired  # a new Yamper shows a code as soon as it is online
         self._hurry = False
         self._strange = 0
@@ -185,14 +186,22 @@ class Link:
 
     @property
     def asking(self) -> bool:
-        """Someone on the same internet connection wants this Yamper: is it this one?"""
-        return self._monotonic() < self._ask_until
+        """The eyes show "Press my dial" for a question that still counts."""
+        return bool(self._ask) and self._ask == self._asked and self._monotonic() < self._ask_until
+
+    def show_question(self) -> bool:
+        """The eyes show it from now on. Before that a press on the dial is about something else."""
+        self._asked = self._ask
+        return self.asking
 
     def confirm(self) -> None:
         """The dial was pressed: yes, this one."""
-        self._ask_until = 0.0
         with self._lock:
-            self._outbox.append({"t": "press"})
+            self._outbox.append({"t": "press", "k": self._asked})
+        self._forget_question()
+
+    def _forget_question(self) -> None:
+        self._ask, self._asked, self._ask_until = "", "", 0.0
 
     def ask_for_code(self) -> None:
         self._code_wanted = True
@@ -240,7 +249,8 @@ class Link:
         finally:
             self.connected = False
             self.watched = False
-            self._code, self._ask_until = "", 0.0
+            self._code = ""
+            self._forget_question()
             for question in self._waiting.values():
                 question.cancel()
             self._waiting.clear()
@@ -425,12 +435,17 @@ class Link:
             self._code_until = self._monotonic() + float(message.get("seconds", 600))
         elif kind == "ask":
             if not self.paired and self._code:
-                before = self.asking
-                self._ask_until = self._monotonic() + min(float(message.get("seconds", 0)), 30.0)
-                if self.asking and not before:
+                wanted, now = str(message.get("k", "")), self._monotonic()
+                new = wanted != self._ask or now >= self._ask_until
+                if new:
+                    self._forget_question()
+                self._ask = wanted
+                self._ask_until = now + min(float(message.get("seconds", 0)), 30.0)
+                if new:
                     self._robot.submit(self._robot.ask_for_press)
         elif kind == "paired":
-            self._code_wanted, self._code, self._ask_until = False, "", 0.0
+            self._code_wanted, self._code = False, ""
+            self._forget_question()
             self._set_home(True)
             self._hurry = True
             self._robot.submit(self._robot.welcome)
