@@ -25,7 +25,7 @@
   ],
   "send_email": [{ "name": "EMAIL" }],
   "vars": {
-    "MAIL_FROM": "hello@yamper.ssoggy.com",
+    "MAIL_FROM": "login@yamper.ssoggy.com",
     "COMPOSIO_URL": "https://backend.composio.dev",
     // Not secret: which login of each app Composio uses. Empty means the app is not offered.
     "COMPOSIO_AUTH": {
