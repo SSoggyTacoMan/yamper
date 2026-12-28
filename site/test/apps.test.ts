@@ -202,6 +202,7 @@ describe("connections", () => {
   it("are not offered before they are set up", async () => {
     const boss = await new Person(BOSS).login();
     expect((await boss.look()).heard[0]?.offered).toEqual(["googlecalendar", "todoist", "gmail"]);
+    await new Yamper().join(boss);
     const refused = await boss.ask("apps/connect", { app: "slack" });
     expect(refused).toMatchObject({ status: 400, data: { error: "This app is not set up yet." } });
     expect((await boss.ask("apps/connect", { app: "dropbox" })).status).toBe(404);

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BOSS, families, HERE, Person, wait, Yamper } from "./tools";
 
 const everything = async () => {
@@ -10,12 +10,36 @@ const everything = async () => {
 };
 
 describe("logging in", () => {
-  it("lets in who the admin let in, and tells nobody who that is", async () => {
-    await families();
+  it("gives everyone a household of their own, also when they click twice", async () => {
+    const { boss } = await families();
+    await new Yamper().join(boss);
     const stranger = new Person("stranger@example.com");
-    expect(await stranger.ask("login", { email: stranger.email })).toEqual({ status: 200, data: { ok: true } });
-    expect((await stranger.ask("login/check", { email: stranger.email, code: "123456" })).status).toBe(403);
+    const { code } = (await stranger.ask("login", { email: stranger.email })).data;
     expect((await stranger.ask("me")).status).toBe(401);
+    expect((await stranger.ask("login/check", { email: stranger.email, code })).status).toBe(200);
+    await new Person(stranger.email).login();
+    expect((await stranger.look()).heard[0]?.yampers).toEqual([]);
+    const { data } = await stranger.ask("household");
+    expect(data).toMatchObject({ name: "Home", owner: true, people: [{ email: stranger.email, owner: true }] });
+    expect(((await boss.ask("admin")).data.households as unknown[]).length).toBe(3);
+  });
+
+  it("keeps out who the admin removed, without a reason, until they are welcome again", async () => {
+    const { boss, noor } = await families();
+    await boss.ask("admin", { do: "remove", email: noor.email });
+    expect(await noor.ask("login", { email: noor.email })).toEqual({ status: 200, data: { ok: true } });
+    expect((await boss.ask("admin")).data.blocked).toEqual([noor.email]);
+    await boss.ask("admin", { do: "unblock", email: noor.email });
+    await noor.login();
+    expect((await noor.ask("me")).status).toBe(200);
+  });
+
+  it("sends codes to a limited number of new addresses a day, and always to people it knows", async () => {
+    const boss = await new Person(BOSS).login();
+    await boss.ask("admin");
+    await env.DB.prepare("INSERT INTO limits (key, count, until) VALUES ('mail-new', 70, 9e15)").run();
+    expect((await new Person("new@example.com").ask("login", { email: "new@example.com" })).status).toBe(429);
+    await boss.login();
   });
 
   it("uses a code once, and only the newest one", async () => {
@@ -25,7 +49,7 @@ describe("logging in", () => {
     if (old !== code) expect((await boss.ask("login/check", { email: BOSS, code: old })).status).toBe(403);
     expect((await boss.ask("login/check", { email: BOSS, code })).status).toBe(200);
     expect((await new Person(BOSS).ask("login/check", { email: BOSS, code })).status).toBe(403);
-    expect((await boss.ask("me")).data).toEqual({ email: BOSS, admin: true, local: true });
+    expect((await boss.ask("me")).data).toEqual({ email: BOSS, admin: true, local: true, invitations: [] });
   });
 
   it("stops after five wrong guesses, also at the same moment", async () => {
@@ -45,13 +69,35 @@ describe("logging in", () => {
     expect((await boss.ask("login", { email: BOSS })).status).toBe(429);
   });
 
-  it("only shows the code on the page on this very computer", async () => {
-    const answer = await (exports.default as unknown as Fetcher).fetch("https://yamper.ssoggy.com/api/login", {
-      method: "POST",
-      headers: { Origin: "https://yamper.ssoggy.com" },
-      body: JSON.stringify({ email: "nobody@example.com" }),
+  it("online, only sends a code to a person with a browser, and never shows it", async () => {
+    const LIVE = "https://yamper.ssoggy.com";
+    let verdict: unknown = { success: true, hostname: "yamper.ssoggy.com" };
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      asked.push(String(init.body));
+      if (verdict instanceof Error) throw verdict;
+      return Response.json(verdict);
     });
-    expect(await answer.json()).toEqual({ ok: true });
+    const send = async (proof?: unknown) => {
+      const answer = await (exports.default as unknown as Fetcher).fetch(`${LIVE}/api/login`, {
+        method: "POST",
+        headers: { Origin: LIVE },
+        body: JSON.stringify({ email: "nobody@example.com", proof }),
+      });
+      return { status: answer.status, data: await answer.json() };
+    };
+    try {
+      expect(await send("good")).toEqual({ status: 200, data: { ok: true } });
+      expect(JSON.parse(asked[0]!)).toEqual({ secret: "turnstile-secret", response: "good" });
+      for (const proof of [undefined, "", 5, "x".repeat(3000)]) expect((await send(proof)).status).toBe(403);
+      expect(asked).toHaveLength(1);
+      for (const no of [{ success: false }, { success: true, hostname: "evil.example" }, {}, new Error("down")]) {
+        verdict = no;
+        expect((await send("bad")).status).toBe(403);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps no code, session or secret that could be used", async () => {
@@ -142,7 +188,7 @@ describe("the admin", () => {
 });
 
 it("tells a visitor without a login nothing", async () => {
-  for (const path of ["me", "admin", "live", "apps/check", "nothing"]) {
+  for (const path of ["me", "admin", "household", "live", "apps/check", "nothing"]) {
     const answer = await (exports.default as unknown as Fetcher).fetch(`${HERE}/api/${path}`, { headers: { Origin: HERE } });
     expect(answer.status).toBe(401);
   }

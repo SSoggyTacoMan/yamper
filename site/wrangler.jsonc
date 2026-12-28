@@ -32,11 +32,13 @@
       "googlecalendar": "ac_c_3ETRvyRiof", "todoist": "ac_kj-WAE9Ig7pS", "gmail": "ac_PeSZUlcR5Ln0", "notion": "ac_iFapSHvkv-A7", "slack": "ac_q3pv52sNfvDM",
       "googledrive": "ac_uzw4XZw3VUJ1", "github": "ac_5yJH-TaYYeOR", "linear": "ac_S0Nuz6VZdmlb", "spotify": ""
     },
+    // Not secret either: the bot check on the login page, for this address only. See docs/WEBSITE.md.
+    "TURNSTILE_SITEKEY": "",
     // Only .dev.vars on your own computer turns this on.
     "LOCAL": ""
   },
   // Set with "wrangler secret put".
-  "secrets": { "required": ["ADMIN_EMAIL", "COMPOSIO_API_KEY"] },
+  "secrets": { "required": ["ADMIN_EMAIL", "COMPOSIO_API_KEY", "TURNSTILE_SECRET"] },
   "observability": {
     "enabled": true,
     // No addresses of pages in the logs: they can have a login code in them.

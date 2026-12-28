@@ -18,12 +18,13 @@ const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // nothing that looks like s
 const MINUTES = 10;
 const WRONG_GUESSES = 20;
 const ROOM = 200;
+const ROOM_EACH = 10; // from one internet connection
 const ASK_SECONDS = 12; // the page looks again every three seconds
 const PICK_SECONDS = 60;
 export const FACES = ["love", "excited", "dizzy", "cool"] as const; // hearts, stars, swirls, sunglasses
 
 type Question = { key: string; household: string; until: number; face?: string };
-type Guest = { id: string; hash: string; code: string; until: number; net: string; ask?: Question | undefined };
+type Guest = { id: string; hash: string; code: string; until: number; net: string; from: string; ask?: Question | undefined };
 export type Found = "none" | "ask" | "pick" | "many";
 
 export class Lobby extends DurableObject<Env> {
@@ -44,19 +45,22 @@ export class Lobby extends DurableObject<Env> {
     return code;
   }
 
-  private show(socket: WebSocket, id: string, hash: string, net: string): void {
+  private show(socket: WebSocket, { id, hash, net, from }: Pick<Guest, "id" | "hash" | "net" | "from">): void {
     const code = this.newCode();
-    socket.serializeAttachment({ id, hash, code, until: now() + MINUTES * 60_000, net } satisfies Guest);
+    socket.serializeAttachment({ id, hash, code, until: now() + MINUTES * 60_000, net, from } satisfies Guest);
     socket.send(JSON.stringify({ t: "code", code, seconds: MINUTES * 60 }));
   }
 
   override async fetch(request: Request): Promise<Response> {
     if (this.guests().length >= ROOM) return new Response("full", { status: 503 });
     const [id, hash] = [request.headers.get("X-Yamper") ?? "", request.headers.get("X-Hash") ?? ""];
+    const from = request.headers.get("X-From") ?? "";
+    const others = this.guests().map((socket) => this.guest(socket)).filter((guest) => guest.from === from && guest.id !== id);
+    if (others.length >= ROOM_EACH) return new Response("full", { status: 503 });
     for (const old of this.ctx.getWebSockets(id)) old.close(4001, "a newer connection");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [id]);
-    this.show(server, id, hash, request.headers.get("X-Net") ?? "");
+    this.show(server, { id, hash, net: request.headers.get("X-Net") ?? "", from });
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now() + MINUTES * 60_000);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -76,10 +80,7 @@ export class Lobby extends DurableObject<Env> {
       this.wrong += 1;
       if (this.wrong >= WRONG_GUESSES) {
         this.wrong = 0;
-        for (const other of this.guests()) {
-          const { id, hash, net } = this.guest(other);
-          this.show(other, id, hash, net);
-        }
+        for (const other of this.guests()) this.show(other, this.guest(other));
       }
       return null;
     }

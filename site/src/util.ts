@@ -39,6 +39,19 @@ export function randomText(alphabet: string, length: number): string {
   return text;
 }
 
+/** The internet connection of someone. Devices at one home share the first half of a long address. */
+export function connection(request: Request): string {
+  const from = request.headers.get("CF-Connecting-IP") ?? "local";
+  if (from === "::1" || from.startsWith("127.")) return "local";
+  if (!from.includes(":")) return from;
+  const [start = "", end] = from.toLowerCase().split("::");
+  const front = start ? start.split(":") : [];
+  const back = end ? end.split(":") : [];
+  const gap = end === undefined ? 0 : Math.max(8 - front.length - back.length, 0);
+  const groups = [...front, ...Array<string>(gap).fill("0"), ...back];
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+}
+
 export const randomId = (length = 24) => randomText("0123456789abcdefghijklmnopqrstuvwxyz", length);
 
 /** Counts something, and refuses when it happens too often. */

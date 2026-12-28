@@ -1,11 +1,13 @@
 /** Who is on the website: a code by email, no passwords. */
 
-import { fingerprint, limit, now, randomId, randomText, Refused, same } from "./util";
+import { settle } from "./family";
+import { connection, type Data, fingerprint, limit, now, randomId, randomText, Refused, same } from "./util";
 
 const CODE_MINUTES = 10;
 const TRIES = 5;
 const SESSION_DAYS = 180;
 const DAY = 86_400_000;
+const NEW_A_DAY = 70; // codes for addresses that are not here yet, for the whole website together
 const EMAIL = /^[^\s@<>"',;:()[\]\\]{1,64}@[a-z0-9.-]{1,180}\.[a-z]{2,}$/;
 
 export interface Person {
@@ -27,16 +29,36 @@ export const isAdmin = (env: Env, email: string) =>
 export const isLocal = (env: Env, request: Request) =>
   String(env.LOCAL) === "yes" && ["localhost", "127.0.0.1"].includes(new URL(request.url).hostname);
 
+/** Everyone may, except an address that the admin keeps out. */
 async function mayEnter(env: Env, email: string): Promise<boolean> {
   if (isAdmin(env, email)) return true;
-  return !!(await env.DB.prepare("SELECT 1 FROM people WHERE email = ?").bind(email).first());
+  return !(await env.DB.prepare("SELECT 1 FROM blocked WHERE email = ?").bind(email).first());
+}
+
+/** Is this a person with a browser? Turnstile knows. Without its key nobody gets in: open is not the default. */
+async function checkPerson(env: Env, request: Request, proof: unknown): Promise<void> {
+  if (isLocal(env, request)) return;
+  const sure = async () => {
+    if (!env.TURNSTILE_SECRET || typeof proof !== "string" || !proof || proof.length > 2048) return false;
+    const answer = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: proof }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const { success, hostname } = await answer.json<{ success?: boolean; hostname?: string }>();
+    return success === true && hostname === new URL(request.url).hostname;
+  };
+  if (!(await sure().catch(() => false))) {
+    throw new Refused("I couldn’t check that you’re not a robot. Funny, coming from me. Try again.", 403);
+  }
 }
 
 /** The answer is the same for everyone, and just as fast, so it does not tell who has an account. */
-export async function sendCode(env: Env, ctx: ExecutionContext, request: Request, address: unknown): Promise<{ code?: string }> {
-  const email = cleanEmail(address);
-  const from = request.headers.get("CF-Connecting-IP") ?? "local";
-  await limit(env.DB, `mail-ip:${from}`, 20, 3600, "Too many codes. Wait an hour and try again.");
+export async function sendCode(env: Env, ctx: ExecutionContext, request: Request, data: Data): Promise<{ code?: string }> {
+  const email = cleanEmail(data.email);
+  await limit(env.DB, `mail-ip:${connection(request)}`, 20, 3600, "Too many codes. Wait an hour and try again.");
+  await checkPerson(env, request, data.proof);
   await limit(env.DB, `mail:${email}`, 5, 3600, "Too many codes. Wait an hour and try again.");
   if (isLocal(env, request)) return { code: await makeCode(env, email) };
   ctx.waitUntil(
@@ -49,6 +71,8 @@ export async function sendCode(env: Env, ctx: ExecutionContext, request: Request
 
 async function makeCode(env: Env, email: string): Promise<string | undefined> {
   if (!(await mayEnter(env, email))) return undefined;
+  const known = isAdmin(env, email) || (await env.DB.prepare("SELECT 1 FROM people WHERE email = ?").bind(email).first());
+  if (!known) await limit(env.DB, "mail-new", NEW_A_DAY, 86_400, "Too many new people today. Try again tomorrow.");
   const code = randomText("0123456789", 6);
   await env.DB.prepare("INSERT OR REPLACE INTO codes (email, hash, expires, tries) VALUES (?, ?, ?, 0)")
     .bind(email, await fingerprint(`${email} ${code}`), now() + CODE_MINUTES * 60_000)
@@ -60,13 +84,32 @@ async function mail(env: Env, email: string): Promise<void> {
   const code = await makeCode(env, email);
   if (!code) return;
   const words = `Your code for Yamper is ${code}. It works once, for ${CODE_MINUTES} minutes.`;
-  await env.EMAIL.send({
+  const message = {
     to: email,
-    from: { email: env.MAIL_FROM, name: "Yamper" },
     subject: `${code} is your code for Yamper`,
     text: `${words}\n\nDidn't ask for it? Then you can ignore this mail.`,
     html: `<p style="font:16px sans-serif">Your code for Yamper is</p><p style="font:700 34px sans-serif;letter-spacing:4px">${code}</p><p style="font:16px sans-serif">It works once, for ${CODE_MINUTES} minutes. Didn't ask for it? Then you can ignore this mail.</p>`,
+  };
+  await deliver(env, message);
+}
+
+export async function deliver(
+  env: Pick<Env, "MAIL_FROM" | "EMAIL"> & { RESEND_API_KEY?: string },
+  message: { to: string; subject: string; text: string; html: string },
+): Promise<void> {
+  if (!env.RESEND_API_KEY) {
+    await env.EMAIL.send({ ...message, from: { email: env.MAIL_FROM, name: "Yamper" } });
+    return;
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...message, from: `Yamper <${env.MAIL_FROM}>` }),
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
   });
+  await response.body?.cancel();
+  if (!response.ok) throw new Error("Mail provider refused delivery");
 }
 
 export async function useCode(env: Env, address: unknown, value: unknown): Promise<string> {
@@ -82,6 +125,7 @@ export async function useCode(env: Env, address: unknown, value: unknown): Promi
   if (!row || !same(row.hash, await fingerprint(`${email} ${code}`))) throw wrong;
   const used = await env.DB.prepare("DELETE FROM codes WHERE email = ? AND hash = ?").bind(email, row.hash).run();
   if (!used.meta.changes || !(await mayEnter(env, email))) throw wrong;
+  await settle(env, email);
 
   const token = randomId(40);
   await env.DB.batch([
@@ -109,22 +153,12 @@ export async function whoIs(env: Env, request: Request): Promise<Person | null> 
   const value = token(request);
   if (!value) return null;
   const row = await env.DB.prepare(
-    `SELECT s.email, p.household FROM sessions s LEFT JOIN people p ON p.email = s.email
+    `SELECT s.email, p.household FROM sessions s JOIN people p ON p.email = s.email
      WHERE s.hash = ? AND s.expires > ?`,
   )
     .bind(await fingerprint(value), now())
-    .first<{ email: string; household: string | null }>();
-  if (!row) return null;
-  const admin = isAdmin(env, row.email);
-  if (row.household) return { email: row.email, household: row.household, admin };
-  if (!admin) return null;
-  // The first time that the admin comes in, there is nothing yet.
-  const household = randomId();
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO households (id, name, created) VALUES (?, 'Home', ?)").bind(household, now()),
-    env.DB.prepare("INSERT INTO people (email, household, created) VALUES (?, ?, ?)").bind(row.email, household, now()),
-  ]);
-  return { email: row.email, household, admin };
+    .first<{ email: string; household: string }>();
+  return row && { email: row.email, household: row.household, admin: isAdmin(env, row.email) };
 }
 
 export async function leave(env: Env, request: Request): Promise<void> {
