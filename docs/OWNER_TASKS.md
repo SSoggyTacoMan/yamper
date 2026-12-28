@@ -15,7 +15,7 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] If Yamper has ever run with your `SENTRY_DSN` before 25 December: look in that Sentry project for old conversations or WiFi passwords, and delete them.
 - [ ] Order the dial: Bourns **PEC11L-4115F-S0020**, exactly that number.
 - [ ] Push the commits. The Pi downloads from GitHub.
-- [ ] Put the website online: the six steps at the end of [WEBSITE.md](WEBSITE.md). First try it on your Mac with `npm run try`.
+- [ ] Put the website online: the seven steps at the end of [WEBSITE.md](WEBSITE.md). First try it on your Mac with `npm run try`.
 
 ## 2. Fit test
 

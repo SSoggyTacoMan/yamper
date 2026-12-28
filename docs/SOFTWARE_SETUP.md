@@ -35,7 +35,7 @@ sudo reboot
 
 ## 3. Give it a home
 
-Open `yamper.ssoggy.com` on your phone and log in with the code from your mail. Only people that the admin let in get one. The page takes you through the rest, one question at a time:
+Open `yamper.ssoggy.com` on your phone and log in with the code from your mail. Anyone can make an account. The page takes you through the rest, one question at a time:
 
 1. **WiFi.** Without a WiFi that it knows, Yamper makes its own network, **Yamper Setup**. Pick that in the WiFi list of your phone, choose your WiFi on the page that opens, and type the password. When something is wrong, the eyes and the page say what.
 2. **Press the dial.** The website finds a Yamper that is on the same internet connection by itself. Press the dial, and tap the picture that its eyes show then. That proves that this Yamper is yours, and that the page found the real one.

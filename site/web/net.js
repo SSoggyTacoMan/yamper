@@ -69,7 +69,7 @@ export class Home {
   /** Ask Yamper to do something. Resolves when Yamper says that it did. */
   act(id, name, data = {}) {
     return new Promise((yes, no) => {
-      const ref = ++this.#ref, end = text => { clearTimeout(timer); no(new Problem(text)); }, timer = setTimeout(() => { this.#refs.delete(ref); end('Yamper did not answer. Try again.'); }, ANSWER);
+      const ref = ++this.#ref, end = text => { clearTimeout(timer); no(new Problem(text)); }, timer = setTimeout(() => { this.#refs.delete(ref); end('Yamper did not answer. Try again.'); }, name === 'look' ? 60e3 : ANSWER);
       this.#refs.set(ref, { yes: r => { clearTimeout(timer); yes(r); }, no: end }); if (!this.#send({ t: 'do', id, do: name, ref, ...data })) { this.#refs.delete(ref); end('No connection. Try again in a moment.'); }
     });
   }

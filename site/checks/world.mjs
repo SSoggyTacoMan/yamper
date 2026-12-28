@@ -25,7 +25,7 @@ async function end(program, signal) {
 }
 
 export async function website({ port, folder, admin, apps, show = false }) {
-  const settings = { LOCAL: 'yes', ADMIN_EMAIL: admin, COMPOSIO_API_KEY: 'stand-in', COMPOSIO_URL: apps, COMPOSIO_AUTH: LOGINS };
+  const settings = { LOCAL: 'yes', ADMIN_EMAIL: admin, COMPOSIO_API_KEY: 'stand-in', TURNSTILE_SECRET: 'stand-in', COMPOSIO_URL: apps, COMPOSIO_AUTH: LOGINS };
   if (await taken(port)) throw new Error(`Another program already uses port ${port}.`);
   mkdirSync(folder, { recursive: true }); const file = `${folder}/settings.env`; writeFileSync(file, Object.entries(settings).map(([k, v]) => `${k}='${v}'\n`).join(''));
   execFileSync(wrangler, ['d1', 'migrations', 'apply', 'yamper', '--local', '--persist-to', folder], { cwd: SITE, env: { ...process.env, CI: '1' }, stdio: 'pipe' });

@@ -38,6 +38,7 @@ A page opens with your Yamper. Its two screens show the pixels that the firmware
 | `site/sim` | The window of the simulated Yamper that really talks; never put online |
 | `site/web` | The page: no framework, only three.js for the picture |
 | `site/src/index.ts` | The front door: who is it, and to which household does it go |
+| `site/src/family.ts` | What people do with their own household: its name, who is in it, joining another one |
 | `site/src/household.ts` | One object for each household, with its Yampers and everyone who looks |
 | `site/src/lobby.ts` | Where a new Yamper waits, until someone presses its dial or types its code |
 | `site/src/apps.ts` | The list of what Yamper may do in apps |
@@ -65,6 +66,25 @@ What is on the right side is sealed on Yamper for the browsers of your household
 What Yamper asks from an app, such as your calendar, passes through the server and through Composio. The server does not keep it and does not log it.
 
 **Apps can only read, add an event or a to-do, and control the music.** The server has a list of fifteen things it can ask, and it writes the question itself. Sending, changing and deleting are not in that list, so also a mail with a clever instruction in it cannot make Yamper do that.
+
+## Accounts and households
+
+Anyone can make an account with an email address, and gets an empty household of their own. Without a Yamper there is nothing to do in it. It does not matter whether you built yours or got it from someone: the server cannot tell a real Yamper from a simulated one, because all the software is open.
+
+- **Everyone manages their own household**, under **Settings, Household**: its name, who is in it, and which Yampers it has. The owner is the one who has been in it longest. When the owner leaves, the next person takes over.
+- **You choose who joins, and they choose too.** The owner invites an address, and that person sees it after logging in. Nobody is moved without saying yes. The site sends no mail for an invitation, so it cannot be used to bother strangers.
+- **Everyone pays for their own AI.** A Yamper thinks with the ChatGPT plan or the OpenRouter account that was connected to it. The one who runs the website pays for the website, the login mails and Composio, and nothing else.
+- **The admin** sees all addresses, and can move someone or keep an address out. Removing someone does that at once, on every device.
+
+What keeps it safe:
+
+| Against | What |
+|---|---|
+| Programs that ask for codes | Turnstile on the login page. Without its secret the server sends no codes at all |
+| Mail to many strangers | At most 70 codes a day to addresses without an account, 20 an hour from one connection and 5 an hour to one address |
+| Guessing codes | 5 tries for a login code; 10 for a pairing code in ten minutes, and 30 from one connection |
+| Filling the server | 10 Yampers and 20 people in a household, and 10 new Yampers waiting on one connection |
+| Using the apps for something else | Only for a household with a Yamper, and at most 30 requests a minute |
 
 ## The brain and the voice
 
@@ -129,11 +149,13 @@ Sometimes it says that the local runtime of Cloudflare crashed. That is the prog
 
 ## Putting it online
 
-The site is live, so changes to it follow the rules for maintenance. Everything here is done, except Spotify in step 5. These are the steps from the start:
+The site is live, so changes to it follow the rules for maintenance. Public sign-up still needs mail in step 3, the bot check in step 4 and the household migration. Spotify in step 6 is optional. After an update with a new file in `site/migrations`, run the second command of step 2 again before you deploy. These are the steps from the start:
 
 1. **Cloudflare.** Log in with `npx wrangler login`. The domain `ssoggy.com` must be in that account.
 2. **Database.** `npx wrangler d1 create yamper`, and put the id in `site/wrangler.jsonc`. Then `npx wrangler d1 migrations apply yamper --remote`.
-3. **Mail.** `npx wrangler email sending enable yamper.ssoggy.com`, and wait until it is verified. On the free plan of Cloudflare, mail only goes to addresses that are verified in your account under Email Routing, so add someone there before you let them in. Mail to any other address needs Workers Paid.
-4. **Secrets.** `npx wrangler secret put ADMIN_EMAIL` (the address you log in with) and `npx wrangler secret put COMPOSIO_API_KEY`.
-5. **Apps.** In [Composio](https://platform.composio.dev), make an auth config for every app you want. Spotify needs your own app from the [Spotify dashboard](https://developer.spotify.com/dashboard), and Premium to play music; the others work with the login of Composio. Put their ids (`ac_…`) in `COMPOSIO_AUTH` in `site/wrangler.jsonc`. An app without an id is not on the page.
-6. **Go.** `npm run deploy`. A redirect rule in Cloudflare sends `http://yamper.ssoggy.com` to `https://`. Open the site, log in, and pair a Yamper.
+3. **Mail.** For public sign-up on Workers Free, verify the sender domain `yamper.ssoggy.com` in [Resend](https://resend.com/docs/dashboard/domains/introduction). Add its DKIM and SPF records at the exact names shown, check DMARC alignment and leave inbox MX records alone. Disable click and open tracking. Store a sending-only key scoped to this domain with `npx wrangler secret put RESEND_API_KEY`. Only the operator needs an account. Resend receives the recipient and code. Check retention settings and test inbox placement before opening sign-up. The [free plan](https://resend.com/pricing) allows 100 messages per day across all users. New addresses share a limit of 70 attempts per 24 hours. If the provider quota runs out, even returning users must wait.
+   Without this secret, the Worker uses Cloudflare Email Sending. Run `npx wrangler email sending enable yamper.ssoggy.com` for that option. Workers Free only sends to verified recipients there. Public delivery through Cloudflare requires Workers Paid.
+4. **The bot check.** Make a widget for your address with `npx wrangler turnstile widget create yamper --domain yamper.ssoggy.com --mode managed`. Put its site key in `TURNSTILE_SITEKEY` in `site/wrangler.jsonc`, and its secret in `npx wrangler secret put TURNSTILE_SECRET`.
+5. **Secrets.** `npx wrangler secret put ADMIN_EMAIL` (the address you log in with) and `npx wrangler secret put COMPOSIO_API_KEY`.
+6. **Apps.** In [Composio](https://platform.composio.dev), make an auth config for every app you want. Spotify needs your own app from the [Spotify dashboard](https://developer.spotify.com/dashboard), and Premium to play music; the others work with the login of Composio. Put their ids (`ac_…`) in `COMPOSIO_AUTH` in `site/wrangler.jsonc`. An app without an id is not on the page.
+7. **Go.** `npm run deploy`. A redirect rule in Cloudflare sends `http://yamper.ssoggy.com` to `https://`. Open the site, log in, and pair a Yamper.

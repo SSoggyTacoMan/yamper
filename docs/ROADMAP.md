@@ -194,7 +194,7 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
 
 - [x] **A real website** instead of the design with pretend data: everything on it is what a
   Yamper reports, a change waits until Yamper confirms it. *Online since 27 December 2026; `docs/WEBSITE.md`.*
-- [x] **Households and pairing**: login by mail, only the admin lets people in, a code that works
+- [x] **Households and pairing**: login by mail, everyone manages their own household, a code that works
   once, and a Yamper that must be given away before someone else can have it.
 - [x] **A small dial** with a spoken menu that needs no internet, in the case, wiring and guides.
 - [x] **WiFi setup without a sticker or QR code**, and text on the eyes of at least 2.5 mm.

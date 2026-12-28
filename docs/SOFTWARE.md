@@ -40,7 +40,9 @@ Python 3.11 or newer. One process, one main loop.
 
 ## Updates
 
-At night between 3 and 5, while it charges and nobody has talked for half an hour, Yamper fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back, and the broken one is not tried again. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
+Open Settings → Updates and choose **Look now**. Yamper checks its configured Git remote and branch (normally GitHub, `SSoggyTacoMan/yamper` on `main`). It shows up to five recent changes under `software/`. **Update now** fetches the latest branch tip at installation time. Older firmware can update directly before it supports the change list. Keep the checkout clean and use a trusted remote.
+
+At night between 3 and 5, while it charges and nobody has talked for half an hour, Yamper fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back, and the broken one is not tried again. It also asks GitHub every six hours whether there is something newer. The website then shows what changed, with a button to install it at once. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
 
 ## Try things on a laptop
 
