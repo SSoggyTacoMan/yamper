@@ -24,6 +24,8 @@ TIMEOUT = 45.0
 PIP_TIMEOUT = 1200.0
 MAX_STARTS = 2  # a new version may crash this often before the old one comes back
 HEALTHY_SECONDS = 60.0
+NEWS = 5  # how many changes the website shows
+CODE = "software"  # the rest of the repository does not run on Yamper
 REQUIREMENTS = ("software/requirements.txt", "software/requirements-hw.txt")
 
 
@@ -60,6 +62,7 @@ class UpdateManager:
         self._failed = False
         self._last_check: dict[str, Any] | None = None
         self._updated_at = 0.0
+        self.news: list[str] = []  # what a newer version changes, newest first
 
     # --- git helpers ---
 
@@ -173,10 +176,36 @@ class UpdateManager:
 
     @property
     def state(self) -> str:
-        """For the website: "installing", "undone", "failed" or "ok"."""
+        """For the website: "installing", "undone", "failed", "ready" or "ok"."""
         if self._updating:
             return "installing"
-        return "failed" if self._failed else "ok"
+        if self._failed:
+            return "failed"
+        return "ready" if self.news else "ok"
+
+    def look(self) -> str:
+        """Is there something newer? Fills ``news``, and returns what went wrong, if anything."""
+        if not self._lock.acquire(blocking=False):
+            return "An update check or installation is already running."
+        try:
+            found = self.check()
+            if not found["checked"]:
+                return str(found["error"])
+            self.news = []
+            if found["available"] and undone_update() != found["latest"]:
+                target = f"{self._remote()}/{found['branch']}"
+                status, log, _ = self._git(
+                    "log", "--format=%s", "-n", str(NEWS), f"HEAD..{target}", "--", CODE
+                )
+                if status:
+                    return "Could not read the changes. Try again."
+                self.news = [line[:100] for line in log.splitlines()]
+            return ""
+        finally:
+            self._lock.release()
+
+    def look_soon(self) -> None:
+        threading.Thread(target=self.look, name="update-look", daemon=True).start()
 
     def install(self) -> tuple[bool, str]:
         """Fetch and fast-forward. Returns (ok, message safe to show the owner)."""
@@ -228,6 +257,7 @@ class UpdateManager:
             short = self._commit("HEAD")
             self._updated_at = self._clock()
             _pending_file().save({"old": old, "new": short, "starts": 0})
+            self.news = []
             self._message = f"Updated to {short}. Restarting..."
             return True, self._message
         except Exception as exc:

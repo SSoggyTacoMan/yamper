@@ -36,6 +36,7 @@ from .sealed import Seal, SealError
 from .settings import SettingError
 from .state import JsonFile, state_dir
 from .timers import ALARM, REMINDER, TIMER
+from .update import UpdateError
 
 if TYPE_CHECKING:
     from .robot import Robot
@@ -337,6 +338,7 @@ class Link:
             "used_today": round(robot.ai.account.today(), 2),
             "plan_used": robot.ai.gpt.used(),
             "update": robot.update_state(),
+            "update_news": list(robot.updater.news) if robot.updater else [],
         }
         return state
 
@@ -553,7 +555,7 @@ class Link:
         def run() -> None:
             try:
                 self._answer(number, work())
-            except LoginError as exc:
+            except (LoginError, UpdateError) as exc:
                 self._answer(number, problem=str(exc))
             except Exception as exc:
                 print(f"website request failed: {type(exc).__name__}")
@@ -627,6 +629,19 @@ class Link:
 
     def _do_restart(self, number: Any, message: dict[str, Any]) -> None:
         self._in_loop(number, self._robot.restart)
+
+    def _do_look(self, number: Any, message: dict[str, Any]) -> None:
+        """Ask GitHub for a new version, without installing it."""
+        updater = self._robot.updater
+        if updater is None:
+            return self._answer(number, problem="This Yamper cannot update itself.")
+
+        def work() -> dict[str, Any]:
+            if problem := updater.look():
+                raise UpdateError(problem)
+            return {"new": len(updater.news)}
+
+        self._aside(number, work)
 
     def _do_update(self, number: Any, message: dict[str, Any]) -> None:
         robot = self._robot

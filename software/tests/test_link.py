@@ -572,10 +572,32 @@ class Updater:
     updating, state = False, "ok"
 
     def __init__(self):
-        self.started = 0
+        self.started = self.looked = 0
+        self.news = []
+
+    def look_soon(self):
+        self.looked += 1
 
     def install_and_restart(self, restart):
         self.started += 1
+
+
+def test_the_page_looks_for_a_new_version_and_installs_it(world):
+    robot, link, site = world
+    assert "cannot update" in do(robot, link, site, "look")["no"]
+    robot.updater = updater = Updater()
+    answers = queue.Queue()
+    link._answer = lambda number, result=None, problem="": answers.put(result or problem)
+    heard = []
+    for news, problem in ((["Learn to whistle"], ""), ([], ""), ([], "Could not reach it.")):
+        updater.news, updater.look = news, lambda problem=problem: problem
+        link._do_look(9, {})
+        heard.append(answers.get(timeout=30))
+    assert heard == [{"new": 1}, {"new": 0}, "Could not reach it."]
+    assert updater.started == 0
+    updater.news, updater.state = ["Learn to whistle"], "ready"
+    state = link._state()
+    assert state["update"] == "ready" and state["update_news"] == ["Learn to whistle"]
 
 
 def test_updates_only_at_night_while_charging_and_once():
@@ -591,6 +613,7 @@ def test_updates_only_at_night_while_charging_and_once():
     battery.plugged = True
     robot.tick()
     assert updater.started == 0  # the charger was only just connected
+    assert updater.looked == 2  # at the start, and once in all those hours
     robot.test.clock.advance(1801)
     robot.tick()
     robot.tick()

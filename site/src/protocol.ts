@@ -81,7 +81,8 @@ const FACTS: Record<string, Check> = {
   used: number(0, 100_000),
   used_today: number(0, 100_000),
   plan_used: (value) => Array.isArray(value) && value.length === 2 && value.every(number(0, 1_000_000)),
-  update: oneOf("ok", "installing", "failed", "undone"),
+  update: oneOf("ok", "installing", "failed", "undone", "ready"),
+  update_news: (value) => Array.isArray(value) && value.length <= 5 && value.every(text(100)),
 };
 
 export function cleanState(value: unknown): Data {
@@ -117,7 +118,7 @@ export const ACTIONS: Record<string, Record<string, Check>> = {
   untimer: { timer: number(0, 1e9) },
   login: { back: text(300) },
   key: { code: text(500), state: text(100) },
-  ...Object.fromEntries(["hello", "cheer", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update", "gpt", "gptout"].map((name) => [name, nothing])),
+  ...Object.fromEntries(["hello", "cheer", "hush", "find", "pet", "sleep", "wake", "undo", "wipe", "fresh", "restart", "update", "look", "gpt", "gptout"].map((name) => [name, nothing])),
 };
 
 /** The fields of an action, or null when it is not an action. */

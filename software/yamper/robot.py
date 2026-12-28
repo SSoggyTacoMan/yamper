@@ -53,6 +53,7 @@ REACTIONS = {
 LEVEL_SECONDS = 1.3  # how long the eyes show a new volume
 UPDATE_HOURS = (3, 5)  # at night, when nobody needs Yamper
 UPDATE_IDLE_SECONDS = 1800.0
+UPDATE_LOOK_SECONDS = 6 * 3600.0  # how often it asks GitHub whether there is something newer
 DOCKED_HOURS = (7, 23)  # a docked Yamper sleeps at night
 CLOCK_AFTER_SECONDS = 20.0
 SPIN_CLICKS, SPIN_SECONDS = 14, 1.2  # turning the dial like this makes anyone dizzy
@@ -207,6 +208,7 @@ class Robot:
         self._own_words = False  # saying one of its own lines, outside a conversation
         self._menu_wanted = False
         self._updated_on = ""
+        self._looked_at = float("-inf")  # for a new version
         self._spin: list[tuple[float, int]] = []
         self._pets: list[float] = []
         self._started = self.clock.monotonic()
@@ -665,7 +667,10 @@ class Robot:
         return bool(self.updater and self.updater.updating)
 
     def _check_update(self, now: float) -> None:
-        """Once a night, while charging and when nobody has talked for a while."""
+        """Look for a new version now and then, and install it once a night.
+
+        That is while it charges and nobody has talked for a while. The website can do it sooner.
+        """
         moment = self.skills.now()
         today = f"{moment:%Y-%m-%d}"
         if (
@@ -676,6 +681,9 @@ class Robot:
             or not self.net.online
             or now - self._active_at < UPDATE_IDLE_SECONDS
         ):
+            if self.updater and self.net.online and now - self._looked_at >= UPDATE_LOOK_SECONDS:
+                self._looked_at = now
+                self.updater.look_soon()
             return
         self._updated_on = today
         self.updater.install_and_restart(lambda: self.submit(self.restart))

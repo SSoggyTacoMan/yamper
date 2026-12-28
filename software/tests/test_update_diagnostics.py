@@ -86,6 +86,47 @@ def test_update_check_and_fast_forward_install(repos):
     assert updater.updating is False
 
 
+def code(repos, message):
+    (repos.seed / "software").mkdir(exist_ok=True)
+    (repos.seed / "software" / "code.py").write_text(f"# {message}\n")
+    git(repos.seed, "add", "-A")
+    git(repos.seed, "commit", "-m", message)
+    git(repos.seed, "push", "origin", "main")
+
+
+def test_update_looks_for_news_without_installing(repos):
+    updater = manager(repos)
+    assert updater.look() == "" and updater.state == "ok"
+    advance(repos, "Only the website changed")
+    assert updater.look() == "" and updater.state == "ok" and updater.news == []
+    code(repos, "Learn to whistle")
+    code(repos, "x" * 200)
+    before = git(repos.robot, "rev-parse", "HEAD")
+    assert updater.look() == "" and updater.state == "ready"
+    assert updater.news == ["x" * 100, "Learn to whistle"]
+    assert git(repos.robot, "rev-parse", "HEAD") == before
+    assert updater.install()[0] and updater.news == [] and updater.state == "ok"
+
+
+def test_update_does_not_offer_a_version_that_was_undone(repos):
+    code(repos, "A mistake")
+    short = git(repos.seed, "rev-parse", "--short", "HEAD")
+    update._pending_file().save({"undone": short})
+    updater = manager(repos)
+    assert updater.look() == "" and updater.news == []
+    code(repos, "The repair")
+    assert updater.look() == "" and updater.news == ["The repair", "A mistake"]
+
+
+def test_update_look_says_when_it_cannot(repos):
+    updater = manager(repos)
+    code(repos, "Something")
+    updater.look()
+    git(repos.robot, "remote", "set-url", "origin", str(repos.origin) + "-gone")
+    assert "Could not reach" in updater.look()
+    assert updater.news == ["Something"]  # what it knew is still true
+
+
 def test_update_rolls_back_when_new_code_does_not_verify(repos):
     advance(repos, "Broken change")
     old = git(repos.robot, "rev-parse", "HEAD")
