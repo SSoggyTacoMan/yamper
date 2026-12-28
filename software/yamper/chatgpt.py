@@ -46,6 +46,8 @@ OVER = frozenset(
     "invalid_grant invalid_refresh_token token_expired refresh_token_expired "
     "refresh_token_invalidated refresh_token_reused".split()
 )
+# OpenAI's names for its small models: about three times faster, and easier on the plan.
+_LIGHT = re.compile(r"(^|-)(luna|mini|nano)(-|$)")
 _CLIENT = re.compile(r"[\w-]{1,200}")
 
 
@@ -152,6 +154,7 @@ class ChatGPT:
         }
         self._login: dict[str, Any] | None = None
         self._lock = threading.RLock()  # a refresh token works once, so one renewal at a time
+        self._reading = threading.Lock()  # a question at the start waits for the list
         self._models_at: float | None = None
         self.models: list[list[str]] = []
 
@@ -334,10 +337,13 @@ class ChatGPT:
         """Keep an unused login alive, and see which models there are. Never raises."""
         if not self.connected:
             return
-        at = self._monotonic()
-        if self._models_at is not None and at - self._models_at < MODELS_SECONDS:
-            return
-        self._models_at = at
+        with self._reading:
+            at = self._monotonic()
+            if self._models_at is None or at - self._models_at >= MODELS_SECONDS:
+                self._models_at = at
+                self._read_models()
+
+    def _read_models(self) -> None:
         try:
             token = self.token(fresh=self._now() - self._data["since"] > KEEP_ALIVE)
             found = self._request(f"{config.CHATGPT_URL}/models", token=token).get("models")
@@ -350,8 +356,12 @@ class ChatGPT:
             self._models_at = None
             print(f"could not read the ChatGPT models: {type(exc).__name__}")
 
-    def model(self, wanted: str) -> str:
-        """The chosen model while it still exists, or else the first one that ChatGPT lists."""
+    def model(self, wanted: str, *, quick: bool = False) -> str:
+        """The chosen model while it still exists, or else the first one that ChatGPT lists.
+
+        ``quick`` prefers a light one, when the owner did not choose. A hard question still
+        reaches the first one, because the light one can hand it over.
+        """
         if not self.models:
             self.refresh()
         if not self.connected:
@@ -361,7 +371,8 @@ class ChatGPT:
             return wanted
         if not names:
             raise ServiceError(errors.UNAVAILABLE, "chatgpt", "no models")
-        return names[0]
+        light = (name for name in names if _LIGHT.search(name))
+        return next(light, names[0]) if quick else names[0]
 
     # --- Logging out ---
 

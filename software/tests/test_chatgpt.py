@@ -230,6 +230,30 @@ def test_models_are_those_that_chatgpt_lists(gpt, openai):
     assert gpt.model("gpt-b") == "gpt-b" and gpt.model("gone") == "gpt-a"
 
 
+def test_a_question_waits_for_the_list_that_is_being_read(gpt, openai, monkeypatch):
+    log_in(gpt, openai)
+    reading, go_on, real = threading.Event(), threading.Event(), gpt._request
+
+    def slow(url, *args, **options):
+        reading.set()
+        go_on.wait(5)
+        return real(url, *args, **options)
+
+    monkeypatch.setattr(gpt, "_request", slow)
+    threading.Thread(target=gpt.refresh, daemon=True).start()
+    assert reading.wait(5)
+    threading.Timer(0.1, go_on.set).start()
+    assert gpt.model("") == "gpt-a"
+
+
+def test_a_quick_question_goes_to_a_light_model(gpt, openai):
+    log_in(gpt, openai)
+    assert gpt.model("", quick=True) == "gpt-a"  # there is no light one
+    gpt.models = [[n, n] for n in ("gpt-9-astra", "gpt-9-lunar", "gpt-9-luna", "gpt-8-luna")]
+    assert gpt.model("", quick=True) == "gpt-9-luna" and gpt.model("") == "gpt-9-astra"
+    assert gpt.model("gpt-9-astra", quick=True) == "gpt-9-astra"  # the owner chose
+
+
 def test_disconnecting_tells_openai(gpt, openai, tmp_path):
     log_in(gpt, openai)
     assert gpt.disconnect() is True and not gpt.connected
@@ -391,6 +415,17 @@ def test_a_hard_question_gets_more_thinking_from_the_same_model(ai, server, monk
     assert ai.can_think() and list(ai.stream(ASKED, deep=True)) == ["Hi."]
     body = server.seen[0][1]
     assert body["model"] == "gpt-a" and body["reasoning"] == {"effort": "medium"}
+
+
+def test_only_a_quick_question_goes_to_the_light_model(ai, gpt, server):
+    gpt.model("")
+    gpt.models = [["gpt-9-astra", "Astra"], ["gpt-9-luna", "Luna"]]
+    server.answers = [(200, [*text("Hi."), DONE]) for _ in range(3)]
+    list(ai.stream(ASKED))
+    list(ai.stream(ASKED, deep=True))
+    ai.search("Weather?", "Be short.")
+    used = [body["model"] for _, body, _ in server.seen]
+    assert used == ["gpt-9-luna", "gpt-9-astra", "gpt-9-astra"]
 
 
 def test_searching_is_part_of_the_plan(ai, server):

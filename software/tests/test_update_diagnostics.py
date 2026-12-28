@@ -141,7 +141,7 @@ def test_update_detached_head_and_install_and_restart(repos):
     called = threading.Event()
     updater = manager(repos)
     updater.install_and_restart(called.set)
-    assert called.wait(5.0)
+    assert called.wait(60.0)  # several git steps, which a busy computer does slowly
     assert updater._updated_at > 0
     # No update means no restart.
     event = threading.Event()

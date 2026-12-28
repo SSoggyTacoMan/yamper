@@ -9,7 +9,7 @@ await mkdir(pages, { recursive: true }); await mkdir(state, { recursive: true, m
 for (const file of ['index.html', 'sim.css']) await cp(`${here}sim/${file}`, `${pages}/${file}`);
 await build({ entryPoints: [`${here}sim/sim.js`], outdir: pages, bundle: true, minify: true, format: 'esm', target: 'safari17', legalComments: 'none' });
 // Empty keys win from software/.env: this Yamper uses only what you connected on the website.
-const none = Object.fromEntries(['OPENROUTER_API_KEY', 'HACKCLUB_API_KEY', 'OPENAI_API_KEY', 'SENTRY_DSN'].map(name => [name, '']));
+const none = Object.fromEntries(['OPENROUTER_API_KEY', 'HACKCLUB_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'SENTRY_DSN'].map(name => [name, '']));
 const yamper = spawn('.venv/bin/python', ['-m', 'yamper', '--simulate', '--site', process.env.SITE || 'https://yamper.ssoggy.com', '--window', pages], {
   cwd: `${here}../software`, stdio: 'inherit', env: { ...process.env, ...none, LLM_PROVIDER: 'openrouter', AUDIO_PROVIDER: 'free', YAMPER_STATE_DIR: state, PYTHONUNBUFFERED: '1' },
 });

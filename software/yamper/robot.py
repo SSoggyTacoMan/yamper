@@ -841,6 +841,8 @@ class Robot:
             prepare.daemon = True
             prepare.start()
             self.check_usage()
+            # Loading what talks to the AI takes seconds the first time; not after a question.
+            threading.Thread(target=self.ai.prewarm, name="prewarm", daemon=True).start()
         self._was_online = online
         if self.net.state == network.SETUP:
             self.touch()

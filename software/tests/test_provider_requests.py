@@ -68,6 +68,7 @@ def service(monkeypatch):
     monkeypatch.setattr(config, "RETRY_ATTEMPTS", 1)
     # Never the real Google during a test.
     monkeypatch.setattr(providers.CloudAI, "_transcribe_google", lambda *_: "google heard this")
+    monkeypatch.setattr(providers.GoogleSpeech, "warm", lambda _self: None)
     yield server
     server.shutdown()
     server.server_close()
@@ -170,6 +171,19 @@ def test_prewarm_opens_a_connection_and_never_fails(service, monkeypatch):
     service.shutdown()
     monkeypatch.setitem(providers.ENDPOINTS, "openai", ("OPENAI_API_KEY", "http://127.0.0.1:1/v1"))
     choose(monkeypatch, "openai").prewarm()
+
+
+def test_prewarm_gets_every_step_ready_and_keeps_it_ready(service, monkeypatch):
+    ready = []
+    monkeypatch.setattr(providers.GoogleSpeech, "warm", lambda self: ready.append(self))
+    ai = choose(monkeypatch, "openrouter")
+    monkeypatch.setattr(config, "STT_PROVIDER", "free")
+    ai.prewarm()
+    assert ready == [ai.google]
+    assert [method for method, *_ in service.seen] == ["GET", "GET"]  # to think, and to speak
+    # Longer than the 5 seconds of the client itself: a question can take longer than that.
+    pool = ai._client("openrouter", 5.0)._client._transport._pool
+    assert pool._keepalive_expiry == providers.KEEP_OPEN_SECONDS
 
 
 def test_google_voice_and_offline_voice(monkeypatch):

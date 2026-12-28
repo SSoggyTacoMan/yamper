@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -23,6 +24,7 @@ from .apps import ToolCall
 from .chatgpt import ChatGPT
 from .dsp import Clip, decode
 from .errors import ServiceError, classify
+from .google_speech import GoogleSpeech
 from .openrouter import Account
 
 T = TypeVar("T")
@@ -37,6 +39,8 @@ MAX_REPLY_TOKENS, MAX_DEEP_TOKENS = 2000, 6000
 # Someone is waiting for the first word. Models think at "medium" when nobody says anything.
 QUICK, DEEP = "low", "medium"
 SEARCH_SECONDS, RESEARCH_SECONDS, DEEP_SECONDS = 25.0, 90.0, 60.0
+# The client's own 5 seconds are over before someone finished their question.
+KEEP_OPEN_SECONDS = 60.0
 ESPEAK = "espeak-ng"
 GTTS_ACCENTS = ("com", "co.uk", "com.au", "ca", "co.in", "ie", "co.za")
 VOICE_STYLE = "Speak like a sharp, warm friend: natural, relaxed, a hint of a smile, never salesy."
@@ -94,6 +98,7 @@ class CloudAI:
     ):
         self.account = account or Account()
         self.gpt = gpt or ChatGPT()
+        self.google = GoogleSpeech()
         self.refused = self.plan_full = False
         self.gpt_model: Callable[[], str] = lambda: ""
         self.thinking: Callable[[], str] = lambda: "auto"
@@ -216,24 +221,45 @@ class CloudAI:
                 for old in [k for k in self._clients if k[0] == provider and k[1] != key]:
                     del self._clients[old]
             if (provider, key) not in self._clients:
-                from openai import OpenAI
+                from openai import DefaultHttpxClient, OpenAI
 
+                # Limits lives in httpx or in httpx2, depending on the version of openai.
+                limits = sys.modules[DefaultHttpxClient.__mro__[1].__module__].Limits
                 # max_retries=0: _call retries. Stacking the SDK's own retries on top
                 # would triple the wait when a provider is down.
                 self._clients[(provider, key)] = OpenAI(
-                    api_key=key, base_url=base_url, max_retries=0
+                    api_key=key,
+                    base_url=base_url,
+                    max_retries=0,
+                    http_client=DefaultHttpxClient(
+                        limits=limits(keepalive_expiry=KEEP_OPEN_SECONDS)
+                    ),
                 )
             return self._clients[(provider, key)].with_options(timeout=timeout)
 
     def prewarm(self) -> None:
-        """Open the connection to the language model while the owner is still talking."""
-        for provider in self.order("llm")[:1]:
-            if provider == "mock":
-                return
+        """Open the connections for the next question while the owner is still talking."""
+
+        def open_one(service: str, provider: str) -> None:
             try:
-                self._client(provider, 5.0).get("/", cast_to=object)
+                if service == "stt" and provider == "free":
+                    self.google.warm()
+                elif provider in ENDPOINTS or provider == config.CHATGPT:
+                    self._client(provider, 5.0).get("/", cast_to=object)
             except Exception:
                 pass  # any answer, even "not found", leaves an open connection
+
+        # All at once. Two for the same provider are two connections, and that is right:
+        # the first sentence is already spoken while the rest is still being written.
+        work = [
+            threading.Thread(target=open_one, args=(service, provider), daemon=True)
+            for service in ("stt", "llm", "tts")
+            for provider in self.order(service)[:1]
+        ]
+        for thread in work:
+            thread.start()
+        for thread in work:
+            thread.join()
 
     # --- Speech to text ---
 
@@ -263,25 +289,7 @@ class CloudAI:
         return text
 
     def _transcribe_google(self, wav: bytes) -> str:
-        import speech_recognition as sr
-
-        recognizer = sr.Recognizer()
-        recognizer.operation_timeout = config.STT_TIMEOUT
-        with sr.AudioFile(io.BytesIO(wav)) as source:
-            audio = recognizer.record(source)
-        key = None if config.is_placeholder_secret(config.GOOGLE_API_KEY) else config.GOOGLE_API_KEY
-        try:
-            try:
-                return recognizer.recognize_google(audio, key=key)
-            except sr.UnknownValueError:
-                raise
-            except Exception as exc:
-                if key is None or classify(exc, "google").kind != errors.AUTH:
-                    raise
-                print("Google API key refused, using the shared one")
-                return recognizer.recognize_google(audio, key=None)
-        except sr.UnknownValueError:
-            raise ServiceError(errors.NO_SPEECH, "google") from None
+        return self.google.recognise(wav)
 
     # --- Language model ---
 
@@ -359,7 +367,7 @@ class CloudAI:
             return
         if provider == config.CHATGPT:
             body = responses.request(messages, tools)
-            yield from responses.read(self._ask_chatgpt(body, seconds, effort))
+            yield from responses.read(self._ask_chatgpt(body, seconds, effort, quick=not deep))
             self.gpt.count()
             self.plan_full = False
             return
@@ -395,9 +403,11 @@ class CloudAI:
                 values = {}
             yield ToolCall(number, name, values if isinstance(values, dict) else {})
 
-    def _ask_chatgpt(self, body: dict[str, Any], timeout: float, wanted: str) -> Any:
+    def _ask_chatgpt(
+        self, body: dict[str, Any], timeout: float, wanted: str, *, quick: bool = False
+    ) -> Any:
         """Start an answer. Logs in again once, and leaves out what the model does not know."""
-        body = {**body, "model": self.gpt.model(self.gpt_model())}
+        body = {**body, "model": self.gpt.model(self.gpt_model(), quick=quick)}
         renewed = False
         while True:
             effort = {} if body["model"] in self._no_effort else {"reasoning": {"effort": wanted}}

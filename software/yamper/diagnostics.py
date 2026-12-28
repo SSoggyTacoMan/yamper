@@ -121,12 +121,6 @@ def check_audio_tools(cfg: config.Config) -> Check:
     missing = []
     if cfg.tts_provider == "free" and shutil.which("ffmpeg") is None:
         missing.append("ffmpeg")
-    if (
-        cfg.stt_provider == "free"
-        and sys.platform.startswith("linux")
-        and shutil.which("flac") is None
-    ):
-        missing.append("flac")
     if missing:
         hint = f"missing programs: sudo apt install {' '.join(missing)}"
         return _check("audio tools", "fail", hint)

@@ -58,10 +58,12 @@ class Tool:
 # Not a real tool: it hands the question to a stronger model, or to more thinking.
 THINK_TOOL = Tool(
     "",
-    "Hand this question to a slower and smarter version of you. Only for what is really hard: "
-    "maths or logic with several steps, weighing a big decision, planning with many conditions, "
-    "tricky code, or when someone asks you to think hard. Never for small talk, simple facts, or "
-    "anything another tool answers. Call it before you say a word.",
+    "Hand this question to a slower and smarter version of you. You are the quick version, and "
+    "make mistakes with hard questions. So always call this, also when you think you know the "
+    "answer, for: maths or logic with several steps, a proof, weighing a big decision, planning "
+    "with several conditions, tricky code, or when someone asks you to think hard. Never for "
+    "small talk, simple facts, a simple sum, or anything another tool answers. Call it before "
+    "you say a word.",
     {},
     {},
     "thinking",
