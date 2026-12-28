@@ -4,7 +4,7 @@ A personal assistant in a small robot that you build yourself. Take it along in 
 
 ![Yamper](hardware/images/front.jpg)
 
-> **Status:** the case, the software and the website are finished on the computer. Nothing has been printed or run on a real Pi yet, and the website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com) (connecting an app there is not tested yet). What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+> **Status:** the case, the software and the website are finished on the computer. Nothing has been printed or run on a real Pi yet, and the website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com) with Turnstile and Resend login codes (receiving a live login code and connecting an app there are not tested yet). What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
 
 ## What it does
 
@@ -40,6 +40,8 @@ Type a sentence, or `:help`. To try the website with a simulated Yamper, see [do
 3. Prepare the memory card: [docs/SOFTWARE_SETUP.md](docs/SOFTWARE_SETUP.md)
 4. Connect everything on the table: [docs/WIRING.md](docs/WIRING.md)
 5. Build it in: [hardware/docs/ASSEMBLY.md](hardware/docs/ASSEMBLY.md)
+
+You can use [yamper.ssoggy.com](https://yamper.ssoggy.com), or self-host the website on your own Cloudflare account with Resend (or Cloudflare Email Sending) and Turnstile: see [docs/WEBSITE.md](docs/WEBSITE.md#putting-it-online).
 
 ## What is where
 

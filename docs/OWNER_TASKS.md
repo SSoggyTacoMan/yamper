@@ -14,8 +14,9 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 - [ ] Check that the ring of the button is for 3 to 6 V.
 - [ ] If Yamper has ever run with your `SENTRY_DSN` before 25 December: look in that Sentry project for old conversations or WiFi passwords, and delete them.
 - [ ] Order the dial: Bourns **PEC11L-4115F-S0020**, exactly that number.
-- [ ] Push the commits. The Pi downloads from GitHub.
-- [ ] Put the website online: the seven steps at the end of [WEBSITE.md](WEBSITE.md). First try it on your Mac with `npm run try`.
+- [x] Push the commits. The Pi downloads from GitHub.
+- [x] Put the website online (including `0002_everyone.sql`, Resend login codes from `login@yamper.ssoggy.com`, and Turnstile; see [WEBSITE.md](WEBSITE.md#putting-it-online)).
+- [ ] Test a real login on `yamper.ssoggy.com` (check that the code from `login@yamper.ssoggy.com` lands in your inbox, not spam) and confirm open and click tracking are disabled in Resend.
 
 ## 2. Fit test
 
