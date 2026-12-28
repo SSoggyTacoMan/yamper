@@ -193,10 +193,10 @@ def test_a_press_does_not_cancel_forgetting(robot):
     robot.skills.handle("forget everything")
     speak = robot.ai.speak
 
-    def slow(text, voice="", rate=1.0):
+    def slow(text, voice="", rate=1.0, feeling=""):
         robot.button.tap()
         time.sleep(0.2)
-        return speak(text, voice, rate)
+        return speak(text, voice, rate, feeling)
 
     robot.ai.speak = slow
     robot.ai.scripts = [{"transcript": "yes"}]

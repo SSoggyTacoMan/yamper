@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from . import config, sounds
 from .dsp import Clip, decode, encode_wav, normalise, volume_gain
 from .errors import ServiceError
+from .providers import speech_model
 from .state import state_dir, write_atomic
 
 if TYPE_CHECKING:
@@ -41,23 +42,24 @@ class Voice:
 
     # --- Synthesis ---
 
-    def _key(self, text: str) -> str:
+    def _key(self, text: str, feeling: str = "") -> str:
         parts = (
             config.TTS_PROVIDER,
-            config.TTS_MODEL,
+            config.TTS_MODEL or speech_model(config.TTS_PROVIDER, self.settings.tts_voice),
             self.settings.tts_voice,
             f"{self.settings.speech_rate:.2f}",
+            feeling,
             text,
         )
         return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:32]
 
-    def synthesize(self, text: str, *, common: bool = False) -> Clip:
+    def synthesize(self, text: str, *, common: bool = False, feeling: str = "") -> Clip:
         """Turn text into sound. Raises ServiceError.
 
         ``common`` is for Yamper's own fixed sentences. Only those are kept on disk, so
         the cache never contains anything from a conversation.
         """
-        key = self._key(text)
+        key = self._key(text, feeling)
         with self._memory_lock:
             if key in self._memory:
                 self._memory.move_to_end(key)
@@ -72,7 +74,8 @@ class Voice:
             except (OSError, ValueError, EOFError):
                 path.unlink(missing_ok=True)
 
-        clip = normalise(self.ai.speak(text, self.settings.tts_voice, self.settings.speech_rate))
+        settings = self.settings
+        clip = normalise(self.ai.speak(text, settings.tts_voice, settings.speech_rate, feeling))
         if not clip.stand_in:
             self._keep(key, clip)
             if common:

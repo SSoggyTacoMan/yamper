@@ -7,7 +7,7 @@ import threading
 
 import numpy as np
 import pytest
-from yamper import config, dsp, errors, providers
+from yamper import config, dsp, errors, persona, providers
 
 TONE = np.full(2400, 900, dtype=np.int16)
 
@@ -107,10 +107,39 @@ def test_openrouter_speech_in_both_directions(service, monkeypatch):
     assert ai.transcribe(wav) == "What is a comet?"
     body = service.seen[-1][2]
     assert base64.b64decode(body["input_audio"]["data"]) == wav
-    clip = ai.speak("Hello!", rate=1.2)
+    clip = ai.speak("Hello!", feeling="laughing")
     assert clip.samples.tolist() == TONE.tolist() and clip.rate == 24000
     body = service.seen[-1][2]
-    assert body["voice"] == "af_heart" and body["speed"] == 1.2 and body["input"] == "Hello!"
+    assert body["model"] == "elevenlabs/eleven-v4-turbo" and body["voice"] == "jessica"
+    assert body["input"] == "[laughs] Hello!"
+
+
+def test_every_feeling_of_the_model_is_acted_or_left_out(service, monkeypatch):
+    ai = choose(monkeypatch, "openrouter")
+    assert set(providers.FEELINGS) <= set(persona.EMOTIONS)
+    ai.speak("Hello!", feeling="neutral")
+    assert service.seen[-1][2]["input"] == "Hello!"
+
+
+def test_elevenlabs_refuses_a_speed_so_yamper_changes_it_itself(service, monkeypatch):
+    ai = choose(monkeypatch, "openrouter")
+    tempo = []
+    decode = providers.decode
+    monkeypatch.setattr(
+        providers,
+        "decode",
+        lambda audio, **o: tempo.append(o.pop("tempo", 1.0)) or decode(audio, **o),
+    )
+    ai.speak("Hello!", rate=1.2)
+    assert "speed" not in service.seen[-1][2] and tempo == [1.2]
+
+
+def test_the_low_cost_voice_has_its_own_model_and_no_feelings(service, monkeypatch):
+    ai = choose(monkeypatch, "openrouter")
+    ai.speak("Hello!", voice="af_heart", rate=1.2, feeling="sad")
+    body = service.seen[-1][2]
+    assert body["model"] == "hexgrad/kokoro-82m" and body["voice"] == "af_heart"
+    assert body["speed"] == 1.2 and body["input"] == "Hello!"
 
 
 def test_openai_speech_in_both_directions(service, monkeypatch):

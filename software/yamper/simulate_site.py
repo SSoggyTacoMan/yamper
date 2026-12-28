@@ -71,7 +71,7 @@ class SimAI(simulate.MockAI):
     def has_key(self) -> bool:
         return self.account.connected
 
-    def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip:
+    def speak(self, text: str, voice: str = "", rate: float = 1.0, feeling: str = "") -> Clip:
         self.spoken.append(text)
         return Clip(np.ones(int(8000 * (0.5 + len(text) * 0.05)), dtype=np.int16), 8000)
 

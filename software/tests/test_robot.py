@@ -276,7 +276,7 @@ def test_slow_speech_keeps_the_watchdog_alive_and_a_press_interrupts(robot):
     robot.watchdog.alive = lambda: beats.append(1)
     waiting = threading.Event()
 
-    def slow(text, voice="", rate=1.0):
+    def slow(text, voice="", rate=1.0, feeling=""):
         waiting.wait(5)
         raise RuntimeError("too late")
 

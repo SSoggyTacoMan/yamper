@@ -74,9 +74,9 @@ Hearing, thinking and speaking are three separate things:
 |---|---|---|
 | Hearing | Google's free speech recognition | the same; Whisper takes over when it fails |
 | Thinking | your ChatGPT plan | the brain you pick |
-| Speaking | Google's free voice | Kokoro, a nicer voice that you can choose |
+| Speaking | Google's free voice | ElevenLabs v4 Turbo, a natural voice that you can choose |
 
-You can connect both: ChatGPT thinks, and OpenRouter speaks for a few cents. The wake word is recognised on Yamper itself. Without internet a simple voice on Yamper explains what is wrong.
+You can connect both: ChatGPT thinks, and OpenRouter speaks. An answer of two sentences (150 characters) costs about 0.6 cents to say; the voice Heart (Kokoro) sounds flatter and costs a fortieth of that. Both count for the monthly limit, and after that Yamper goes on with Google's free voice. ElevenLabs also gets the feeling that the eyes show, so it can sound sad or laugh. The wake word is recognised on Yamper itself. Without internet a simple voice on Yamper explains what is wrong.
 
 **ChatGPT Plus or Pro.** OpenAI [allows this](https://developers.openai.com/siwc/token-sharing-open-source) for open-source and personal apps that run on your own device, and it is a preview that can change. Yamper makes the login, and OpenAI sends your browser to `127.0.0.1`, a page that does not open because Yamper is another device. You paste the address of that page into the website. It holds a code that works once, it goes sealed to Yamper, and it is worthless without a secret that never leaves Yamper. When the limit of your plan is reached, Yamper says so and waits; it never moves to something that costs money by itself. You set how much Yamper may use at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage).
 

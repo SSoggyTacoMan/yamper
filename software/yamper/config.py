@@ -51,8 +51,9 @@ DEFAULT_STT_MODELS = {
     "openrouter": "openai/whisper-large-v3-turbo",
 }
 # OpenAI shuts its speech endpoint down on 2027-01-06; see docs/SOFTWARE_SETUP.md.
-DEFAULT_TTS_MODELS = {"openai": "gpt-4o-mini-tts", "openrouter": "hexgrad/kokoro-82m"}
-DEFAULT_TTS_VOICES = {"openai": "nova", "openrouter": "af_heart"}
+DEFAULT_TTS_MODELS = {"openai": "gpt-4o-mini-tts", "openrouter": "elevenlabs/eleven-v4-turbo"}
+DEFAULT_TTS_VOICES = {"openai": "nova", "openrouter": "jessica"}
+LOW_COST_TTS_MODEL = "hexgrad/kokoro-82m"  # sounds flatter, for a fortieth of the price
 
 _MODEL_NAME = re.compile(r"[\w.:~/-]+")
 

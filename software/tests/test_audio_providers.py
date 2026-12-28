@@ -142,7 +142,7 @@ class ScriptedVoiceAI:
         self.calls = []
         self.error = None
 
-    def speak(self, text, voice="", rate=1.0):
+    def speak(self, text, voice="", rate=1.0, feeling=""):
         self.calls.append((text, voice, rate))
         if self.error:
             raise self.error
@@ -181,6 +181,17 @@ def test_voice_caches_common_sentences_on_disk_and_in_memory(tmp_path):
     voice.synthesize("Hello!", common=True)
     assert len(ai.calls) == 3
     assert clip.samples.dtype == np.int16
+
+
+def test_another_feeling_or_voice_is_another_recording(tmp_path):
+    voice, ai, _, settings = _voice(tmp_path)
+    voice.synthesize("Hello!", feeling="happy")
+    voice.synthesize("Hello!", feeling="sad")
+    voice.synthesize("Hello!", feeling="sad")
+    assert len(ai.calls) == 2
+    before = voice._key("Hello!")
+    settings.set("tts_voice", "george")
+    assert voice._key("Hello!") != before
 
 
 def test_voice_corrupt_cache_file_is_rebuilt(tmp_path):

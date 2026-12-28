@@ -618,7 +618,7 @@ class Conversation:
                     if self.settings.muted or self.voice.silent:
                         continue
                     begin = self.clock.monotonic()
-                    clip = self.voice.synthesize(item[0])
+                    clip = self.voice.synthesize(item[0], feeling=item[1] or "")
                     self._add_time("tts_ms", begin)
                     self._timings["segments"] = self._timings.get("segments", 0) + 1
                     while not cancel.is_set():

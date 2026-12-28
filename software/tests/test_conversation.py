@@ -263,7 +263,7 @@ def test_first_sentence_is_spoken_while_the_rest_is_still_written():
             self.in_time = first_spoken.wait(3)
             yield "And this is the second one."
 
-        def speak(self, text, voice="", rate=1.0):
+        def speak(self, text, voice="", rate=1.0, feeling=""):
             first_spoken.set()
             return super().speak(text, voice, rate)
 

@@ -43,6 +43,13 @@ SEARCH_SECONDS, RESEARCH_SECONDS, DEEP_SECONDS = 25.0, 90.0, 60.0
 KEEP_OPEN_SECONDS = 60.0
 ESPEAK = "espeak-ng"
 GTTS_ACCENTS = ("com", "co.uk", "com.au", "ca", "co.in", "ie", "co.za")
+# The feelings of the eyes, in words that ElevenLabs acts out and does not read aloud.
+FEELINGS = {
+    **{name: name for name in ("happy", "excited", "curious", "confused", "surprised", "sad")},
+    **{name: name for name in ("sleepy", "proud", "determined")},
+    **{"love": "warmly", "grumpy": "annoyed", "silly": "playfully", "laughing": "laughs"},
+    **{"wink": "mischievously", "shy": "nervous"},
+}
 VOICE_STYLE = "Speak like a sharp, warm friend: natural, relaxed, a hint of a smile, never salesy."
 # Whisper models invent these for noise without speech.
 _INVENTED = re.compile(r"(thanks|thank you) for watching|subscribe|subtitles by|^\W*$", re.I)
@@ -59,7 +66,7 @@ class AI(Protocol):
         *,
         deep: bool = False,
     ) -> Iterator[str | ToolCall]: ...
-    def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip: ...
+    def speak(self, text: str, voice: str = "", rate: float = 1.0, feeling: str = "") -> Clip: ...
     def prewarm(self) -> None: ...
     def has_chat_key(self) -> bool: ...
     def has_key(self) -> bool: ...
@@ -78,6 +85,13 @@ class AI(Protocol):
     limit: Callable[[], float]
     gpt_model: Callable[[], str]
     thinking: Callable[[], str]
+
+
+def speech_model(provider: str, voice: str) -> str:
+    """The model that knows this voice. Only the low-cost one has names like "af_heart"."""
+    if provider == "openrouter" and "_" in voice:
+        return config.LOW_COST_TTS_MODEL
+    return config.DEFAULT_TTS_MODELS.get(provider, "")
 
 
 def has_key(provider: str) -> bool:
@@ -496,15 +510,15 @@ class CloudAI:
 
     # --- Text to speech ---
 
-    def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip:
+    def speak(self, text: str, voice: str = "", rate: float = 1.0, feeling: str = "") -> Clip:
         def attempt(provider: str) -> Clip:
-            clip = self._speak(provider, text, voice, rate)
+            clip = self._speak(provider, text, voice, rate, feeling)
             clip.stand_in = provider != config.TTS_PROVIDER
             return clip
 
         return self._call("tts", attempt)
 
-    def _speak(self, provider: str, text: str, voice: str, rate: float) -> Clip:
+    def _speak(self, provider: str, text: str, voice: str, rate: float, feeling: str = "") -> Clip:
         selected = provider == config.TTS_PROVIDER
         voice = voice if selected else ""
         if provider == "mock":
@@ -521,9 +535,14 @@ class CloudAI:
             gTTS(text, lang="en", tld=accent, timeout=config.TTS_TIMEOUT).write_to_fp(buffer)
             return self._decoded(buffer.getvalue(), tempo=rate)
 
-        model = (config.TTS_MODEL if selected else "") or config.DEFAULT_TTS_MODELS[provider]
+        model = (config.TTS_MODEL if selected else "") or speech_model(provider, voice)
         options: dict[str, Any] = {}
-        if abs(rate - 1.0) > 0.01:
+        tempo = 1.0
+        if model.startswith("elevenlabs/"):
+            tempo = rate  # it refuses a speed, so that happens here
+            if feeling in FEELINGS:
+                text = f"[{FEELINGS[feeling]}] {text}"
+        elif abs(rate - 1.0) > 0.01:
             options["speed"] = rate
         if model.startswith("gpt-4o"):
             options["instructions"] = VOICE_STYLE
@@ -535,7 +554,7 @@ class CloudAI:
             response_format="wav" if provider == "openai" else "pcm",
             **options,
         )
-        return self._decoded(response.content, raw_rate=config.TTS_PCM_RATE)
+        return self._decoded(response.content, raw_rate=config.TTS_PCM_RATE, tempo=tempo)
 
     @staticmethod
     def _decoded(audio: bytes, **options: Any) -> Clip:

@@ -144,7 +144,7 @@ class MockAI:
                     time.sleep(self.delay)
             yield piece
 
-    def speak(self, text: str, voice: str = "", rate: float = 1.0) -> Clip:
+    def speak(self, text: str, voice: str = "", rate: float = 1.0, feeling: str = "") -> Clip:
         if self.tts_error:
             raise ServiceError(_error_kind(self.tts_error), "tts")
         if self._pending_tts_error:
