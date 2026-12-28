@@ -127,6 +127,15 @@ def test_sounds_render_every_effect_deterministically():
         sounds.render("missing")
 
 
+def test_sounds_start_softly_end_in_silence_and_do_not_keep_the_microphone_waiting():
+    for name in sounds.VOCABULARY:
+        samples = np.abs(sounds.render(name).samples.astype(int))
+        assert samples[0] < 300 and samples[-1] < 300, name  # no click
+        assert samples.max() > 3000, name
+    assert sounds.render("listen").seconds <= 0.15
+    assert sounds.render("volume").seconds <= 0.1  # for every step of the dial
+
+
 class ScriptedVoiceAI:
     def __init__(self, clip=None):
         self.clip = clip or Clip(np.full(2400, 1000, dtype=np.int16), 24000)
