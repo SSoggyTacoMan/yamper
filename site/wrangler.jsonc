@@ -33,7 +33,7 @@
       "googledrive": "ac_uzw4XZw3VUJ1", "github": "ac_5yJH-TaYYeOR", "linear": "ac_S0Nuz6VZdmlb", "spotify": ""
     },
     // Not secret either: the bot check on the login page, for this address only. See docs/WEBSITE.md.
-    "TURNSTILE_SITEKEY": "",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAHFec6j_ITm4uoqk",
     // Only .dev.vars on your own computer turns this on.
     "LOCAL": ""
   },
