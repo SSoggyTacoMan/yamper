@@ -371,9 +371,12 @@ async function gptBack(form, text) {
   try { await home.secretly(S.id, 'gptkey', { code: q.get('code'), state: q.get('state'), client: q.get('client_id') || '' }); feel({ jump: 1 }); if (S.first) cheer(); await soon(() => real('gpt') && thinks(), 5e3).catch(() => { }); show('plan'); refresh(); }
   catch (e) { b.disabled = false; b.textContent = 'Connect'; $('input', form).value = ''; say(e instanceof Problem ? e.message : 'That did not work. Try again.'); if (dlg.open) gptStart(); }
 }
-let toastEnd, undo; function toast(t, u, ms) { undo = u; const e = $('#toast'); e.innerHTML = `<span>${t}</span>${u ? '<button data-do="undo">Undo</button>' : ''}`; e.classList.add('on'); clearTimeout(toastEnd); toastEnd = setTimeout(() => e.classList.remove('on'), ms || (u ? 5000 : 2600)); }
+let toastEnd, undo; function toast(t, u, ms) { undo = u; const e = $('#toast'); e.innerHTML = `<span>${t}</span>${u ? '<button data-do="undo">Undo</button>' : ''}`; e.classList.add('on'); clearTimeout(toastEnd); toastEnd = setTimeout(hush, ms || (u ? 5000 : 2600)); }
 
-const act = (n, data) => home.act(S.id, n, data).catch(oops), hush = () => $('#toast').classList.remove('on');
+const act = (n, data) => home.act(S.id, n, data).catch(oops), hush = () => {
+  const e = $('#toast'); clearTimeout(toastEnd); e.classList.remove('on');
+  toastEnd = setTimeout(() => { e.replaceChildren(); undo = undefined; }, 400);
+};
 const undone = () => home.act(S.id, 'undo').catch(oops);
 const DO = {
   close: () => dlg.close(), undo() { hush(); undo?.(); },
