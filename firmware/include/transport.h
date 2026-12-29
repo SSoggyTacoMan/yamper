@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "provision.h"
 
 namespace transport {
 struct Packet {
@@ -8,7 +9,8 @@ struct Packet {
     size_t size;
     uint8_t data[644];
 };
-void begin();
+void begin(const NetworkProfile *profile);
+bool audioSpace();
 bool send(const Packet &packet);
 bool receive(Packet &packet);
 }  // namespace transport

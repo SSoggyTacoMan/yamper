@@ -1,12 +1,18 @@
 #pragma once
 
 #include <stdint.h>
+#include "speech.h"
+#include "schedule.h"
 
 // Pure device state. All durations use unsigned differences so millis() may wrap.
-struct Controls {
-    static constexpr int limit = 24 * 3600;
-    enum Mode { Normal, SetTime, Cancel, Ring };
+struct Controls : Schedule {
+    enum Mode { Normal, SetTime, Cancel, Ring, Menu, Adjust };
+    enum Item { Timer, Talk, Follow, Eyes, Sleep, Exit, Items };
     Mode mode = Normal;
+    Item item = Timer;
+    Speech::Mode talkMode = Speech::Auto;
+    bool followUps = false;
+    int value = 0;
     int volume = 50;
     int brightness = 80;
     bool muted = false;
@@ -14,26 +20,17 @@ struct Controls {
     int choice = 60;
     uint32_t rangAt = 0;
 
-    int remaining(uint32_t now) const {
-        uint32_t elapsed = (now - started) / 1000;
-        return elapsed >= duration ? 0 : duration - elapsed;
-    }
-
-    bool running() const { return duration != 0; }
-
     bool set(uint32_t now, int seconds) {
-        if (seconds < 0 || seconds > limit || (seconds && running())) return false;
-        duration = seconds;
-        started = now;
+        if (seconds && (running() || !add(now, seconds))) return false;
+        if (!seconds) drop(1);
         mode = Normal;
         return true;
     }
 
     // Signal expiry once so the caller can interrupt recording or playback.
     bool tick(uint32_t now) {
-        if (running() && !remaining(now)) {
+        if (mode != Ring && expire(now)) {
             asleep = false;
-            duration = 0;
             mode = Ring;
             rangAt = now;
             return true;
@@ -45,7 +42,35 @@ struct Controls {
         return false;
     }
 
-    bool editing() const { return mode == SetTime || mode == Cancel; }
+    bool editing() const { return mode != Normal && mode != Ring; }
+
+    uint8_t inputSettings() const { return int(talkMode) | (followUps ? 4 : 0); }
+    void restoreInput(uint8_t input) {
+        if (input <= 6 && (input & 3) <= Speech::Toggle) {
+            talkMode = Speech::Mode(input & 3);
+            followUps = input & 4;
+        }
+    }
+
+    void select(uint32_t now) {
+        interacted = now;
+        if (mode == SetTime || mode == Cancel) {
+            set(now, mode == Cancel ? 0 : choice);
+        } else if (mode == Adjust) {
+            if (item == Talk) talkMode = Speech::Mode(value);
+            if (item == Follow) followUps = value != 0;
+            if (item == Eyes) light(value);
+            mode = Menu;
+        } else if (item == Timer) {
+            mode = running() ? Cancel : SetTime;
+        } else if (item == Exit || item == Sleep) {
+            asleep = item == Sleep;
+            mode = Normal;
+        } else {
+            value = item == Eyes ? brightness : item == Follow ? int(followUps) : int(talkMode);
+            mode = Adjust;
+        }
+    }
 
     // Consume a talk press used to dismiss the timer. Never open the mic for it.
     bool dismiss() {
@@ -64,9 +89,26 @@ struct Controls {
             handled = (mode == Ring || asleep);
             if (handled) dismiss();
         }
+        if (mode == Ring && step && !down) {
+            if (add(now, 300, ringing.kind, ringing.label)) mode = Normal;
+            return;
+        }
         if (step && mode != Ring && !asleep) {
             if (down) handled = true;
-            if (mode == SetTime) {
+            if (mode == Menu) {
+                item = Item((int(item) + step + Items) % Items);
+                interacted = now;
+            } else if (mode == Adjust) {
+                if (item == Eyes) {
+                    value += 5 * step;
+                    if (value < 5) value = 5;
+                    if (value > 100) value = 100;
+                } else {
+                    int options = item == Talk ? 3 : 2;
+                    value = (value + step + options) % options;
+                }
+                interacted = now;
+            } else if (mode == SetTime) {
                 int unit = choice - (step < 0 ? 1 : 0);
                 choice += step * (unit < 60 ? 5 : unit < 3600 ? 60 : 300);
                 if (choice < 5) choice = 5;
@@ -81,12 +123,13 @@ struct Controls {
         if (down && !handled && now - pressed >= 700) {
             handled = true;
             if (canEdit && mode == Normal) {
-                mode = running() ? Cancel : SetTime;
+                mode = Menu;
+                item = Timer;
                 interacted = now;
             }
         }
         if (!down && wasDown && !handled) {
-            if (editing()) set(now, mode == Cancel ? 0 : choice);
+            if (editing()) select(now);
             else if (!dismiss()) muted = !muted;
         }
         wasDown = down;
@@ -113,6 +156,6 @@ struct Controls {
     }
 
 private:
-    uint32_t started = 0, duration = 0, interacted = 0, pressed = 0;
+    uint32_t interacted = 0, pressed = 0;
     bool wasDown = false, handled = false;
 };

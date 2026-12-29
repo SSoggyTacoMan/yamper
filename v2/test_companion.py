@@ -195,7 +195,11 @@ def test_legacy_client_cannot_claim_to_change_settings():
 def test_firmware_face_layout():
     frames = eyes.ASSET.read_bytes()
     assert len(persona.EMOTIONS) == 19
-    assert len(frames) == len(eyes.EXPRESSIONS) * 4096
+    start = len(persona.EMOTIONS) * 4096
+    size = eyes.STATE_FRAMES * 2048
+    assert len(frames) == start + len(eyes.STATES) * size
+    for pos in range(start, len(frames), size):
+        assert len({frames[i : i + 2048] for i in range(pos, pos + size, 2048)}) > 1
     # Some Pillow releases differ on antialiased edges. Compare lit pixels.
     generated = eyes.render()
     for pos in range(0, len(frames), 1024):

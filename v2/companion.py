@@ -17,8 +17,10 @@ from yamper.settings import Settings
 from yamper.skills import Handler, Reply, Skills, normalise
 from yamper.state import JsonFile
 from yamper.timers import Timers
+from yamper.toolbox import Reports
 
-from .countdown import timer_request
+from . import schedule
+from .countdown import duration_seconds, timer_request
 
 
 @dataclass(frozen=True)
@@ -80,15 +82,17 @@ class Companion(Skills):
             device=Link(),
             clock=clock,
         )
+        self.reports = Reports(SessionStore(), clock)
         self.history: list[dict[str, str]] = []
         self.last_used = self.clock.monotonic()
         self.levels: Levels | None = None
+        self.scheduled = False
 
     def invoke(self, handler: Handler, match: re.Match[str]) -> Reply | None:
         # Keep Pi-only requests out of both the model and the bridge host.
         if handler in (skills._shutdown, skills._reboot, skills._settings_page):
             return Reply("That control isn't available on this build.", "confused")
-        if handler in (
+        if not self.scheduled and handler in (
             skills._set_timer,
             skills._timer_without_time,
             skills._set_alarm,
@@ -98,6 +102,12 @@ class Companion(Skills):
             skills._list_timers,
         ):
             return Reply("I can run one countdown. Try saying set a timer for five minutes.")
+        if handler is skills._set_timer and duration_seconds(match[1]) is None:
+            return Reply("Try one duration, like five minutes.")
+        if handler is skills._remind_in and not any(
+            duration_seconds(part) for part in match.groups()
+        ):
+            return Reply("Try one duration, like five minutes.")
         if (
             handler
             in (
@@ -145,7 +155,12 @@ class Companion(Skills):
         return arm
 
     def local(
-        self, text: str, remaining: int | None, levels: Levels | None
+        self,
+        text: str,
+        remaining: int | None,
+        levels: Levels | None,
+        slots: tuple[schedule.Slot, ...] | None = None,
+        elapsed: float = 0,
     ) -> tuple[Reply | None, Command | None]:
         if self.clock.monotonic() - self.last_used > config.CONVERSATION_TIMEOUT:
             self.clear_chat()
@@ -161,7 +176,31 @@ class Companion(Skills):
         sentence = normalise(text)
         if sentence == "check my battery":
             text = "check the battery"
-        timer = timer_request(text, remaining)
+        if sentence in (
+            "what sources did you use",
+            "list sources",
+            "read last report",
+            "read my last report",
+        ):
+            self._question = None
+            if not self.reports.items:
+                return Reply("I haven't looked anything up in this conversation yet."), None
+            latest = self.reports.items[-1]
+            if "sources" in sentence:
+                titles = [title[:100] for title, _ in latest["sources"][:5] if title]
+                return Reply(". ".join(titles) or "No sources were returned."), None
+            excerpt = re.sub(r"[#*_]", "", latest["text"]).strip()
+            if len(excerpt) > 800:
+                excerpt = excerpt[:800].rsplit(" ", 1)[0] + "…"
+            return Reply(excerpt or "That report was empty."), None
+        self.scheduled = slots is not None
+        if slots is not None:
+            # Never keep a second, drifting copy of the device's deadlines.
+            self.timers = Timers(SessionStore(), self.clock)
+            if slots and slots[0].seconds <= elapsed:
+                return Reply("An alert is due. Please try again."), None
+            schedule.mirror(self.timers, slots, self.clock.time() - elapsed)
+        timer = timer_request(text, remaining) if slots is None else None
         if timer:
             self._question = None
             change = Command("timer", str(timer.seconds)) if timer.seconds is not None else None
@@ -171,9 +210,17 @@ class Companion(Skills):
         reply = self.handle(text)
         if not reply:
             return None, None
+        if slots is not None:
+            try:
+                operation = schedule.change(self.timers, slots, self.clock.time())
+            except ValueError as exc:
+                return Reply(str(exc), "confused"), None
+            if operation:
+                return reply, Command(*operation)
         if reply.action == "forget_everything":
             self.clear_chat()
             self.memory.forget_everything()
+            self.reports.clear()
             self.settings.set("owner_name", "")
             self.mood.reset()
             if self.profile:
@@ -197,7 +244,7 @@ class Companion(Skills):
                 return reply, Command("light", str(s.brightness))
         return reply, None
 
-    def messages(self, text: str) -> list[dict[str, Any]]:
+    def messages(self, text: str, apps: str = "") -> list[dict[str, Any]]:
         prompt = persona.build_prompt(
             self.settings.robot_name,
             owner=self.settings.owner_name,
@@ -205,6 +252,7 @@ class Companion(Skills):
             mood_hint=self.mood.prompt_hint,
             memory_notes=self.memory.prompt_notes(),
             length="short",
+            apps=apps,
         )
         return [
             {"role": "system", "content": prompt},

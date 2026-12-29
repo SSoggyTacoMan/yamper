@@ -5,7 +5,8 @@ from pathlib import Path
 from yamper import face, persona
 
 ASSET = Path(__file__).resolve().parents[1] / "firmware" / "eyes.bin"
-STATES = ("idle", "listening", "thinking", "asleep")
+STATES = ("idle", "listening", "thinking", "asleep", "searching", "reading", "writing")
+STATE_FRAMES = 40
 EXPRESSIONS = (*persona.EMOTIONS, *STATES)
 
 
@@ -21,10 +22,18 @@ def render() -> bytes:
         # Reach the requested pose before the first spontaneous blink.
         for i in range(24):
             eyes.frame(i / 20)
-        for level in (0, 2500):
-            eyes.loudness = level
-            for image in eyes.frame(1.2):
-                frames.extend(image.tobytes())
+        if name in STATES:
+            # Sample the original breathing, glances, eyelids and overlays at 10 fps.
+            for tick in range(STATE_FRAMES):
+                t = 1.2 + tick / 10
+                eyes.frame(t)
+                for image in eyes.frame(t + 0.05):
+                    frames.extend(image.tobytes())
+        else:
+            for level in (0, 2500):
+                eyes.loudness = level
+                for image in eyes.frame(1.2):
+                    frames.extend(image.tobytes())
     return bytes(frames)
 
 

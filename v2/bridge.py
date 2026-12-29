@@ -19,12 +19,14 @@ from time import monotonic
 import numpy as np
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
-from yamper import config, dsp, persona
+from yamper import config, dsp, errors, persona
 from yamper.providers import AI, CloudAI
-from yamper.reply_text import ReplyReader
+from yamper.reply_text import ReplyReader, sounds_like
 
 from .companion import Command, Companion, Levels
 from .countdown import LIMIT
+from .research import Research
+from .schedule import Slot, decode
 
 RATE = 16000
 SAMPLES = RATE // 50  # 20 ms per frame
@@ -43,6 +45,27 @@ class Turn:
     silent: bool = False
     stopped: float = field(default_factory=monotonic)
     cancelled: Event = field(default_factory=Event)
+    mode: str = ""
+    slots: tuple[Slot, ...] | None = None
+    follow: bool = False
+    delivered: Callable[[], None] | None = None
+
+    timings: bool = False
+    stt: float = 0
+    tts: float = 0
+    segments: int = 0
+    first_frame: float | None = None
+
+    def log_timing(self, outcome: str, recording: bytes) -> None:
+        # Count audio samples, not time spent waiting for a follow-up.
+        elapsed = monotonic() - self.stopped
+        first = "-" if self.first_frame is None else str(round(self.first_frame * 1000))
+        print(
+            f"YAMPER_V2_TIMING outcome={outcome} input_ms={round(len(recording) * 500 / RATE)} "
+            f"stt_ms={round(self.stt * 1000)} tts_ms={round(self.tts * 1000)} "
+            f"segments={self.segments} first_frame_ms={first} reply_ms={round(elapsed * 1000)}",
+            flush=True,
+        )
 
     def seconds_left(self) -> int | None:
         if self.remaining is None:
@@ -67,18 +90,40 @@ def pcm(clip: dsp.Clip) -> bytes:
     return samples.astype("<i2").tobytes()
 
 
-def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | Command]:
+def voice_reply(
+    ai: AI, recording: bytes, context: Turn, *, web: bool = False, think: bool = False
+) -> Iterator[bytes | Command]:
     wav = dsp.encode_wav(np.frombuffer(recording, dtype="<i2"), RATE)
-    text = ai.transcribe(wav).strip()
+    pup = context.companion
+    started = monotonic()
+    try:
+        text = ai.transcribe(wav).strip()
+    except errors.ServiceError as exc:
+        if context.mode != "follow" or exc.kind != errors.NO_SPEECH:
+            raise
+        text = ""
+    finally:
+        context.stt = monotonic() - started
+    if context.mode == "follow" and (not text or sounds_like(text, pup.last_reply)):
+        context.silent = True
+        return
     if not text or context.cancelled.is_set():
         return
-    pup = context.companion
-    reply, change = pup.local(text, context.seconds_left(), context.levels)
+    reply, change = pup.local(
+        text, context.seconds_left(), context.levels, context.slots, monotonic() - context.stopped
+    )
+
+    audible = not context.levels or (not pup.settings.muted and pup.settings.volume > 0)
 
     def speak(sentence: str, feeling: str | None) -> Iterator[bytes | Command]:
         if context.cancelled.is_set():
             return
-        audio = pcm(ai.speak(sentence, config.TTS_VOICE, config.SPEECH_RATE, feeling or ""))
+        began = monotonic()
+        try:
+            audio = pcm(ai.speak(sentence, config.TTS_VOICE, config.SPEECH_RATE, feeling or ""))
+        finally:
+            context.tts += monotonic() - began
+        context.segments += 1
         if not audio:
             raise ValueError("Empty speech clip")
         if context.levels and feeling in persona.EMOTIONS:
@@ -95,20 +140,21 @@ def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | Com
             context.silent = True
         if reply.action == "sleep":
             yield Command("sleep")
-        if (
-            arm
-            and not context.cancelled.is_set()
-            and (not context.levels or (not context.levels.muted and context.levels.volume > 0))
-        ):
-            arm()
-        if not context.cancelled.is_set() and reply.speech and not reply.listen:
-            pup.finish(text, reply.speech, chat=False)
+        if audible and reply.speech and not context.cancelled.is_set():
+            context.follow = bool(
+                context.mode and not reply.ends and not reply.action and not reply.listen
+            )
+            context.delivered = arm or partial(pup.finish, text, reply.speech, chat=False)
         return
     reader = ReplyReader()
-    for piece in ai.stream(pup.messages(text)):
+    research = Research(ai, web, think)
+    for piece in research.stream(pup, text, context.cancelled):
         if context.cancelled.is_set():
             return
-        if isinstance(piece, str):
+        if isinstance(piece, Command):
+            if context.levels:
+                yield piece
+        else:
             for sentence, feeling in reader.feed(piece):
                 yield from speak(sentence, feeling)
         if reader.full:
@@ -116,18 +162,30 @@ def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | Com
     for sentence, feeling in reader.finish():
         yield from speak(sentence, feeling)
     if reader.text and not context.cancelled.is_set():
-        pup.finish(text, reader.text, chat=True)
+
+        def finish() -> None:
+            pup.finish(text, reader.text, chat=True)
+            for report in research.reports:
+                pup.reports.add(*report)
+
+        context.delivered = finish
+        context.follow = bool(audible and context.mode)
 
 
 async def play(
     socket: ServerConnection, turn: int, reply: Reply, recording: bytes, context: Turn
 ) -> None:
+    pending = None
+    outcome = "interrupted"
     try:
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(150):
             await socket.send(f"thinking {turn}")
             clips = reply(recording, context)
             speaking = False
-            while (chunk := await asyncio.to_thread(next, clips, None)) is not None:
+            # Keep at most one clip ahead. Never advance the generator concurrently.
+            pending = asyncio.create_task(asyncio.to_thread(next, clips, None))
+            while (chunk := await pending) is not None:
+                pending = asyncio.create_task(asyncio.to_thread(next, clips, None))
                 if isinstance(chunk, Command):
                     await socket.send(f"{chunk.name} {turn} {chunk.value}".rstrip())
                     continue
@@ -140,12 +198,20 @@ async def play(
                 for offset in range(0, len(chunk), FRAME_BYTES):
                     frame = chunk[offset : offset + FRAME_BYTES]
                     await socket.send(HEADER.pack(turn) + frame)
+                    if context.first_frame is None:
+                        context.first_frame = monotonic() - context.stopped
                     deadline += len(frame) / (2 * RATE)
                     await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
+            if speaking and context.delivered:
+                context.delivered()
+            if speaking and context.follow:
+                await socket.send(f"follow {turn}")
             await socket.send(f"idle {turn}" if speaking or context.silent else f"error {turn}")
+            outcome = "ok" if speaking else "silent" if context.silent else "empty"
     except ConnectionClosed:
         return
     except Exception:
+        outcome = "error"
         # Provider exceptions can contain private text. Only report the failed turn.
         try:
             await socket.send(f"error {turn}")
@@ -154,12 +220,20 @@ async def play(
     finally:
         # A provider call already running in a worker may outlive its asyncio task.
         context.cancelled.set()
+        if pending:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        if context.timings:
+            context.log_timing(outcome, recording)
 
 
-async def session(socket: ServerConnection, reply: Reply, memory_dir: Path | None) -> None:
+async def session(
+    socket: ServerConnection, reply: Reply, memory_dir: Path | None, timings: bool
+) -> None:
     companion = Companion(memory_dir)
     await socket.send("ready 1")
     turn = 0
+    capture_mode = ""
     recording: bytearray | None = None
     deadline = None
     playback: asyncio.Task[None] | None = None
@@ -179,13 +253,15 @@ async def session(socket: ServerConnection, reply: Reply, memory_dir: Path | Non
                 recording.extend(message[HEADER.size :])
                 continue
             command = re.fullmatch(
-                r"(start|stop|cancel) ([1-9][0-9]{0,9})"
-                r"(?: ([0-9]{1,5})(?: ([0-9]{1,3}) ([01]) ([0-9]{1,3}))?)?",
+                r"(start|stop|cancel) ([1-9][0-9]{0,9})(?: (chat|follow))?"
+                r"(?: ([0-9]{1,5})(?: ([0-9]{1,3}) ([01]) ([0-9]{1,3})(?: ([-a-f0-9tr:,]+))?)?)?",
                 message,
             )
             if not command:
                 raise ValueError
-            action, number, seconds, volume, muted, brightness = command.groups()
+            action, number, mode, seconds, volume, muted, brightness, schedule = command.groups()
+            if mode and action != "start":
+                raise ValueError
             levels = None
             if volume is not None:
                 if int(volume) > 100 or not 1 <= int(brightness) <= 100:
@@ -193,9 +269,11 @@ async def session(socket: ServerConnection, reply: Reply, memory_dir: Path | Non
                 levels = Levels(int(volume), muted == "1", int(brightness))
             if seconds is not None and (action != "stop" or int(seconds) > LIMIT):
                 raise ValueError
+            slots = decode(schedule, int(seconds)) if schedule else None
             if action == "start" and turn < int(number) <= 0xFFFFFFFF:
                 if playback:
                     playback.cancel()
+                capture_mode = mode or ""
                 turn = int(number)
                 recording = bytearray()
                 deadline = asyncio.get_running_loop().time() + MAX_SECONDS + 2
@@ -208,7 +286,14 @@ async def session(socket: ServerConnection, reply: Reply, memory_dir: Path | Non
             elif int(number) == turn and action == "stop" and recording is not None:
                 deadline = None
                 if recording:
-                    context = Turn(int(seconds) if seconds is not None else None, companion, levels)
+                    context = Turn(
+                        int(seconds) if seconds is not None else None,
+                        companion,
+                        levels,
+                        mode=capture_mode,
+                        slots=slots,
+                        timings=timings,
+                    )
                     playback = asyncio.create_task(
                         play(socket, turn, reply, bytes(recording), context)
                     )
@@ -235,6 +320,7 @@ def server(
     tls: ssl.SSLContext | None = None,
     *,
     memory_dir: Path | None = None,
+    timings: bool = False,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", token):
         raise ValueError("Set YAMPER_DEVICE_TOKEN to a random URL-safe token (32–128 characters).")
@@ -259,7 +345,7 @@ def server(
             return
         busy = True
         try:
-            await session(socket, reply, memory_dir)
+            await session(socket, reply, memory_dir, timings)
         finally:
             busy = False
 
@@ -284,7 +370,12 @@ async def main() -> None:
     parser.add_argument("--key")
     parser.add_argument("--live", action="store_true", help="Send turns to configured AI providers")
     parser.add_argument("--memory-dir", type=Path, help="Save explicit names and facts here")
+    parser.add_argument("--web", action="store_true", help="Allow paid web search and research")
+    parser.add_argument("--think", action="store_true", help="Allow escalation to deeper reasoning")
+    parser.add_argument("--timings", action="store_true", help="Print timing counters per turn")
     args = parser.parse_args()
+    if (args.web or args.think) and not args.live:
+        parser.error("--web and --think require --live")
     if args.memory_dir:
         if not args.live:
             parser.error("--memory-dir requires --live")
@@ -296,7 +387,9 @@ async def main() -> None:
             parser.error("--cert and --key go together")
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(args.cert, args.key)
-    reply: Reply = partial(voice_reply, CloudAI()) if args.live else echo
+    reply: Reply = (
+        partial(voice_reply, CloudAI(), web=args.web, think=args.think) if args.live else echo
+    )
     try:
         listener = server(
             args.host,
@@ -305,6 +398,7 @@ async def main() -> None:
             reply,
             tls,
             memory_dir=args.memory_dir,
+            timings=args.timings,
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -16,6 +16,7 @@ namespace transport {
 namespace {
 QueueHandle_t incoming = nullptr, outgoing = nullptr;
 WebSocketsClient client;
+const NetworkProfile *profile;
 std::atomic<bool> failed{false};
 bool ready = false;
 
@@ -54,12 +55,15 @@ void event(WStype_t type, uint8_t *data, size_t size) {
 }
 
 void network(void *) {
+    WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(profile ? profile->ssid : WIFI_SSID, profile ? profile->password : WIFI_PASSWORD);
     configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-    client.beginSslWithCA(BRIDGE_HOST, BRIDGE_PORT, "/v2", ROOT_CA, "");
-    client.setAuthorization((String("Bearer ") + DEVICE_TOKEN).c_str());
+    client.beginSslWithCA(profile ? profile->host : BRIDGE_HOST,
+                          profile ? atoi(profile->port) : BRIDGE_PORT, "/v2",
+                          profile ? profile->ca : ROOT_CA, "");
+    client.setAuthorization((String("Bearer ") + (profile ? profile->token : DEVICE_TOKEN)).c_str());
     client.onEvent(event);
     client.setReconnectInterval(3000);
     client.enableHeartbeat(15000, 5000, 2);
@@ -86,11 +90,18 @@ void network(void *) {
 }
 }  // namespace
 
-void begin() {
-    if (!*WIFI_SSID || !*BRIDGE_HOST || strlen(DEVICE_TOKEN) < 32 || !*ROOT_CA) return;
+void begin(const NetworkProfile *saved) {
+    profile = saved;
+    if (!profile && (!*WIFI_SSID || !*BRIDGE_HOST || strlen(DEVICE_TOKEN) < 32 || !*ROOT_CA))
+        return;
     incoming = xQueueCreate(8, sizeof(Packet));
     outgoing = xQueueCreate(8, sizeof(Packet));
     if (incoming && outgoing) xTaskCreate(network, "bridge", 8192, nullptr, 1, nullptr);
+}
+
+bool audioSpace() {
+    // Reserve room for a stop or cancel while draining buffered speech.
+    return outgoing && uxQueueSpacesAvailable(outgoing) > 1;
 }
 
 bool send(const Packet &packet) {

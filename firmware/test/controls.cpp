@@ -1,5 +1,6 @@
 // Compile directly with a host C++11 compiler. No Arduino SDK or board required.
 #include "controls.h"
+#include "provision.h"
 #include <cassert>
 
 void tap(Controls &c, uint32_t now) {
@@ -16,6 +17,20 @@ void hold(Controls &c, uint32_t now) {
 }
 
 int main() {
+    NetworkProfile network{"Desk", "testtest", "bridge.test", "8765",
+                           "01234567890123456789012345678901",
+                           "-----BEGIN CERTIFICATE-----\nVGVzdA==\n-----END CERTIFICATE-----\n"};
+    assert(network.valid());
+    network.token[1] = ' ';
+    assert(!network.valid());
+    network.token[1] = '1';
+    strcpy(network.port, "65536");
+    assert(!network.valid());
+    strcpy(network.port, "65535");
+    assert(network.valid());
+    network.host[253] = 'x';
+    assert(!network.valid());
+
     Controls c;
     c.dial(0, false, 1, true);
     tap(c, 10);
@@ -29,16 +44,20 @@ int main() {
 
     // Start, preview cancellation, then back out with the talk button.
     hold(c, 1000);
+    assert(c.mode == Controls::Menu);
+    tap(c, 1750);
     assert(c.mode == Controls::SetTime && !c.muted);
     c.dial(1800, false, -1, true);
     assert(c.choice == 55 && c.volume == 55);
     tap(c, 1900);
     assert(c.remaining(1950) == 55 && c.mode == Controls::Normal);
     hold(c, 2000);
+    tap(c, 2750);
     assert(c.mode == Controls::Cancel && c.dismiss());
     assert(c.remaining(3950) == 53);
     assert(!c.set(4000, 30));  // Don't overwrite a timer in progress.
     hold(c, 5000);
+    tap(c, 5750);
     tap(c, 6000);
     assert(!c.running() && !c.muted);
 
@@ -87,4 +106,119 @@ int main() {
     assert(c.set(86438000, 5));
     c.asleep = true;
     assert(c.tick(86443000) && !c.asleep && c.mode == Controls::Ring);
+    c.dismiss();
+
+    Controls menu;
+    hold(menu, 0);
+    menu.dial(800, false, 1, true);
+    tap(menu, 900);
+    menu.dial(1000, false, 1, true);
+    tap(menu, 1100);
+    assert(menu.talkMode == Speech::Hold && !menu.followUps);
+    menu.dial(1200, false, 1, true);
+    tap(menu, 1300);
+    menu.dial(1400, false, 1, true);
+    assert(!menu.followUps);  // Explicit save required.
+    tap(menu, 1500);
+    assert(menu.followUps);
+    reboot.restoreInput(menu.inputSettings());
+    assert(reboot.followUps && reboot.talkMode == Speech::Hold);
+    menu.dial(1600, false, 1, true);
+    tap(menu, 1700);
+    menu.dial(1800, false, -1, true);
+    tap(menu, 1900);
+    assert(menu.brightness == 75);
+
+    // A snapshot crosses millis wrap, contains hex labels and is ordered
+    // by deadline. Cancel both timers while retaining the alarm and reminder.
+    Controls device;
+    char wire[Schedule::wireSize];
+    device.encode(start, wire);
+    assert(!strcmp(wire, "-"));
+    assert(device.parse(start, "r120:746561"));
+    assert(device.parse(start, "t3600"));
+    assert(device.parse(start, "t15:65676773"));
+    assert(device.parse(start, "a60"));
+    device.encode(start + 3000, wire);
+    assert(!strcmp(wire, "t12:65676773,a57,r117:746561,t3597"));
+    assert(!device.drop(16) && !device.drop(0));
+    assert(device.drop(9));
+    assert(device.count == 2 && device.remaining(start + 5000) == 55);
+    assert(!device.parse(start, "r30") && !device.parse(start, "t0"));
+    assert(!device.parse(start, "t1:00") && !device.parse(start, "t1:0"));
+    assert(!device.parse(start, "r10:ff") && !device.parse(start, "t86401"));
+    assert(!device.parse(start, "t12x") && !device.parse(start, "r1:"));
+    assert(!device.parse(start, "x12") && !device.parse(start, "t999999999999"));
+    const uint32_t epoch = 1800000000;
+    auto saved = device.snapshot(start, epoch);
+    Controls restored;
+    restored.recover(100, epoch + 75, saved);
+    assert(restored.tick(100) && restored.ringing.kind == 'a');
+    assert(!restored.tick(200));
+    restored.dial(250, false, 1, true);  // snooze for five minutes
+    assert(restored.mode == Controls::Normal && restored.count == 2);
+    assert(restored.tick(45100) && !strcmp(restored.ringing.label, "tea"));
+    assert(restored.dismiss());
+    assert(restored.tick(300250) && restored.ringing.kind == 'a');
+    assert(!restored.running());
+    Controls stale;
+    stale.recover(100, epoch + 4000, saved);
+    assert(!stale.running());
+    saved.entries[0].label[Schedule::labelSize] = 'x';
+    saved.entries[1].kind = '?';
+    stale.recover(100, epoch, saved);
+    assert(!stale.running());
+    for (int i = 0; i < Schedule::capacity; ++i)
+        assert(stale.add(start, 86400, 'r', "123456789012345678901234567890"));
+    assert(!stale.add(start, 1));
+    stale.encode(start, wire);
+    assert(strlen(wire) == Schedule::wireSize - 2);
+    assert(stale.drop(255) && !stale.running());
+
+    Speech speech;
+    speech.begin(0, Speech::Auto, false, false);
+    assert(speech.poll(150, false, false) == Speech::Continue);
+    assert(speech.poll(6000, false, false) == Speech::Cancel);
+    speech.begin(0, Speech::Auto, false, false);
+    assert(speech.poll(350, false, false) == Speech::Send);
+    speech.begin(0, Speech::Hold, false, false);
+    assert(speech.poll(200, false, false) == Speech::Send);
+    speech.begin(0, Speech::Auto, true, false);
+    assert(speech.poll(175, false, false) == Speech::Cancel);
+    speech.begin(0, Speech::Toggle, false, false);
+    assert(speech.poll(400, false, false) == Speech::Continue);
+    assert(speech.poll(450, true, true) == Speech::Cancel);
+    speech.begin(0, Speech::Hold, false, true);
+    for (int i = 0; i < Speech::rate; ++i) speech.feed(700);  // DC offset.
+    assert(!speech.heard && speech.available() == 0);
+    for (int i = 0; i < 2 * Speech::window; ++i) speech.feed(i % 2 ? 1500 : -1500);
+    assert(speech.heard && speech.available() == Speech::capacity);
+    for (int i = 0; i < Speech::window; ++i) assert(speech.pop() == 700);
+    assert(speech.pop() == -1500);
+    for (int i = 0; i < 12 * Speech::window; ++i) speech.feed(0);
+    assert(speech.poll(2400, false, false) == Speech::Send);
+    speech.clear();
+    assert(!speech.available());
+    speech.begin(0, Speech::Auto, false, true);
+    assert(speech.poll(8000, false, false) == Speech::Cancel);
+    speech.begin(0, Speech::Toggle, false, false);
+    for (int i = 0; i < Speech::rate * 4; ++i) speech.feed(i % 2 ? 1100 : -1100);
+    assert(speech.heard && speech.poll(4000, false, false) == Speech::Continue);
+    assert(speech.poll(4010, true, true) == Speech::Send);
+
+    FollowUps follow;
+    for (int i = 0; i < FollowUps::limit; ++i) {
+        follow.offered = true;
+        assert(!follow.ready(0, false));
+        follow.idle(100);
+        assert(!follow.ready(549, true));
+        assert(follow.ready(550, true));
+    }
+    follow.offered = true;
+    follow.idle(100);
+    assert(!follow.ready(550, true));
+    follow.manual();
+    follow.offered = true;
+    follow.idle(100);
+    assert(!follow.ready(550, false) && !follow.ready(551, true));
 }

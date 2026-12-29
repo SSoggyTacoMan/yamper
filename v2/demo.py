@@ -13,13 +13,14 @@ from websockets.asyncio.client import connect
 
 from . import bridge
 from .companion import Companion, Levels
+from .schedule import Slot, decode
 
 
 def text_demo() -> None:
     """Run the same local skills without a microphone, provider or saved profile."""
     pup = Companion()
     levels = Levels(50, False, 80)
-    due = 0.0
+    pending: list[tuple[float, Slot]] = []
     print("Local skills only. Try 'my name is Alex', 'what is my name?' or 'volume up'.")
     while True:
         try:
@@ -28,25 +29,33 @@ def text_demo() -> None:
             return
         if not text or text == "/quit":
             return
-        remaining = max(0, math.ceil(due - monotonic()))
-        reply, command = pup.local(text, remaining, levels)
+        now = monotonic()
+        pending = [(due, slot) for due, slot in pending if due > now]
+        slots = tuple(Slot(s.kind, math.ceil(due - now), s.label) for due, s in pending)
+        reply, command = pup.local(text, slots[0].seconds if slots else 0, levels, slots)
         if not reply:
             print("This would go to the chat provider in live mode.")
             continue
         if command:
             print(f"Device > {command.name} {command.value}")
-            if command.name == "timer":
-                due = monotonic() + int(command.value)
+            if command.name == "add":
+                seconds = int(command.value.split(":")[0][1:])
+                pending.append((now + seconds, decode(command.value, seconds)[0]))
+                pending.sort(key=lambda pair: pair[0])
+            elif command.name == "drop":
+                pending = [
+                    item for i, item in enumerate(pending) if not int(command.value) & (1 << i)
+                ]
             levels = Levels(pup.settings.volume, pup.settings.muted, pup.settings.brightness)
         print(f"Yamper [{reply.emotion}] > {reply.speech or '(silent)'}")
         if reply.speech and not reply.listen:
             pup.finish(text, reply.speech, chat=False)
 
 
-async def demo(mic: bool = False, live: bool = False) -> None:
+async def demo(mic: bool = False, live: bool = False, timings: bool = False) -> None:
     token = secrets.token_urlsafe(32)
     reply: bridge.Reply = partial(bridge.voice_reply, bridge.CloudAI()) if live else bridge.echo
-    async with bridge.server("127.0.0.1", 0, token, reply) as listener:
+    async with bridge.server("127.0.0.1", 0, token, reply, timings=timings) as listener:
         port = listener.sockets[0].getsockname()[1]
         headers = {"Authorization": f"Bearer {token}"}
         async with (
@@ -113,10 +122,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--live", action="store_true", help="Send recording to configured providers"
     )
+    parser.add_argument("--timings", action="store_true", help="Print bridge timing counters")
     args = parser.parse_args()
     if args.live and not args.mic:
         parser.error("--live requires --mic")
     if args.text:
         text_demo()
     else:
-        asyncio.run(demo(args.mic, args.live))
+        asyncio.run(demo(args.mic, args.live, args.timings))

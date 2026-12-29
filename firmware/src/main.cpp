@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <Adafruit_SH110X.h>
 #include <Preferences.h>
+#include <time.h>
+#include <mbedtls/x509_crt.h>
 #include <driver/i2s.h>
 #include "controls.h"
 #include "transport.h"
@@ -11,53 +13,118 @@ constexpr int rate = 16000, samples = rate / 50;
 constexpr int maxSamples = 15 * rate;
 constexpr auto audio = I2S_NUM_0;
 
-// v2/eyes.py writes two loudness levels, each with a left and right bitmap.
+// v2/eyes.py emits two loudness levels per emotion, then 10 fps state loops.
 extern const uint8_t eyes[] asm("_binary_eyes_bin_start");
-constexpr int emotions = 19;
+constexpr int emotions = 19, stateFrames = 40;
 constexpr int idleEye = emotions, listenEye = emotions + 1, thinkEye = emotions + 2,
               sleepEye = emotions + 3;
 enum class State { Offline, Idle, Listening, Thinking, Speaking, Error };
+enum class Setup { Off, Wait, Save, Clear, Done, Failed };
 struct Face {
+    Setup usb = Setup::Off;
     State state = State::Offline;
     int volume = 50;
     int brightness = 80;
-    int emotion = 0;
+    int emotion = 0, activity = thinkEye;
     bool loud = false, asleep = false;
     bool muted = false;
     Controls::Mode mode = Controls::Normal;
-    int seconds = 0;
+    int seconds = 0, count = 0;
+    Schedule::Entry alert{};
+    bool syncing = false;
+    Controls::Item item = Controls::Timer;
+    int value = 0;
+    bool heard = false;
 };
 Face face;
 Controls panel;
+Speech speech;
+FollowUps followUps;
 Preferences preferences;
+NetworkProfile profile{};
+Schedule::Snapshot savedTimers{};
+bool syncing = false;
 QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
-uint32_t turn = 0, started = 0;
+uint32_t turn = 0;
 uint8_t soundAtStop = 0;
 int captured = 0;
 int32_t stereo[2 * samples];
 
 void setState(State state) {
     digitalWrite(ringPin, state == State::Listening);
+    if (face.state == State::Listening && state != State::Listening) speech.clear();
+    face.heard = false;
     if (state != State::Speaking) {
         face.emotion = 0;
         face.loud = false;
     }
+    face.activity = thinkEye;
     face.state = state;
     xQueueOverwrite(faces, &face);
 }
 
-void drawEye(Adafruit_SH1106G &eye, Face f, bool blink, bool showVolume, bool left) {
+const uint8_t *stateFrame(int index, int frame, bool left) {
+    int pair = emotions * 2 + (index - emotions) * stateFrames + frame;
+    return eyes + (2 * pair + !left) * 1024;
+}
+
+void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool left) {
     eye.clearDisplay();
     const int white = SH110X_WHITE;
     bool countdown = f.seconds && (f.state == State::Idle || f.state == State::Offline ||
                                   f.state == State::Error);
-    if (f.asleep) {
-        eye.drawBitmap(0, 0, eyes + (sleepEye * 4 + !left) * 1024, 128, 64, white);
+    if (f.usb != Setup::Off) {
+        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL"};
+        const char *label = left ? "USB" : labels[int(f.usb)];
+        eye.setTextSize(4);
+        eye.setTextColor(white);
+        eye.setCursor(64 - int(strlen(label)) * 12, 16);
+        eye.print(label);
+    } else if (f.asleep) {
+        eye.drawBitmap(0, 0, stateFrame(sleepEye, frame, left), 128, 64, white);
+    } else if (f.mode == Controls::Menu || f.mode == Controls::Adjust) {
+        const char *names[] = {"Timer", "Talk", "Follow", "Eyes", "Sleep", "Exit"};
+        const char *modes[] = {"Auto", "Hold", "Toggle"};
+        bool edit = f.mode == Controls::Adjust;
+        char value[12];
+        if (f.item == Controls::Eyes) snprintf(value, sizeof(value), "%d%%", f.value);
+        else if (f.item == Controls::Talk) strcpy(value, modes[f.value]);
+        else if (f.item == Controls::Follow) strcpy(value, f.value ? "On" : "Off");
+        else strcpy(value, f.item == Controls::Timer ? (f.seconds ? "Stop?" : "Set") : "OK");
+        const char *label = left ? names[f.item] : value;
+        int scale = strlen(label) > 5 ? 3 : 4;
+        eye.setTextSize(scale);
+        eye.setTextColor(white);
+        eye.setCursor(64 - int(strlen(label)) * 3 * scale, 31 - 4 * scale);
+        eye.print(label);
+        if (left) {
+            for (int i = 0; i < Controls::Items; ++i)
+                eye.fillCircle(34 + 12 * i, 56, i == f.item ? 3 : 1, white);
+        } else if (edit) {
+            eye.fillRoundRect(34, 54, 60, 4, 2, white);
+        }
+    } else if (f.mode == Controls::Ring && *f.alert.label) {
+        // Three 10-character rows fit each OLED at 2x, even for long words.
+        eye.setTextColor(white);
+        eye.setTextWrap(false);
+        if (left) {
+            const char *name = f.alert.kind == 'r' ? "REMIND" : "TIMER";
+            eye.setTextSize(3);
+            eye.setCursor(64 - int(strlen(name)) * 9, 20);
+            eye.print(name);
+        } else {
+            eye.setTextSize(2);
+            for (int i = 0; f.alert.label[i]; ++i) {
+                eye.setCursor(4 + (i % 10) * 12, 4 + (i / 10) * 19);
+                eye.write(f.alert.label[i]);
+            }
+        }
     } else if (f.mode != Controls::Normal || (countdown && !showVolume)) {
         char label[16];
         if (f.mode == Controls::Ring) {
-            strcpy(label, left ? "TIME" : "UP!");
+            if (f.alert.kind == 'a') strcpy(label, left ? "WAKE" : "UP!");
+            else strcpy(label, left ? "TIME" : "UP!");
         } else if (left) {
             strcpy(label, f.mode == Controls::SetTime ? "SET" :
                           f.mode == Controls::Cancel ? "STOP?" : "LEFT");
@@ -73,11 +140,14 @@ void drawEye(Adafruit_SH1106G &eye, Face f, bool blink, bool showVolume, bool le
         eye.setCursor(64 - int(strlen(label)) * 3 * scale, 32 - 4 * scale);
         eye.print(label);
         if (f.state == State::Offline) eye.fillRect(4, 57, 12, 3, white);
+        if (left && f.count > 1) {
+            eye.setCursor(117, 3);
+            eye.setTextSize(1);
+            eye.print(f.count);
+        }
     } else if (showVolume) {
         eye.drawRoundRect(13, 24, 102, 16, 5, white);
         if (!f.muted && f.volume) eye.fillRect(14, 26, f.volume, 12, white);
-    } else if (blink) {
-        eye.fillRoundRect(36, 30, 56, 5, 2, white);
     } else if (f.state == State::Error) {
         eye.setTextSize(5);
         eye.setTextColor(white);
@@ -86,10 +156,19 @@ void drawEye(Adafruit_SH1106G &eye, Face f, bool blink, bool showVolume, bool le
     } else {
         int index = f.state == State::Speaking ? f.emotion :
                     f.state == State::Listening ? listenEye :
-                    f.state == State::Thinking ? thinkEye : idleEye;
-        int offset = (index * 4 + 2 * f.loud + !left) * 1024;
-        eye.drawBitmap(0, 0, eyes + offset, 128, 64, white);
+                    f.state == State::Thinking ? f.activity : idleEye;
+        const uint8_t *bitmap = index < emotions
+            ? eyes + (index * 4 + 2 * f.loud + !left) * 1024
+            : stateFrame(index, frame, left);
+        eye.drawBitmap(0, 0, bitmap, 128, 64, white);
         if (f.state == State::Offline) eye.fillRect(34, 5, 60, 20, SH110X_BLACK);
+        if (f.state == State::Listening && f.heard) eye.fillCircle(left ? 14 : 114, 32, 4, white);
+    }
+    if (left && f.syncing && f.mode == Controls::Normal && !f.asleep) {
+        eye.setTextColor(white, SH110X_BLACK);
+        eye.setTextSize(1);
+        eye.setCursor(2, 55);
+        eye.print("SYNC");
     }
     if (f.muted) eye.drawLine(113, 56, 122, 47, white);
     eye.display();
@@ -103,11 +182,15 @@ void animate(void *) {
     Face f;
     int contrast = -1;
     uint32_t changed = 0;
-    bool redraw = true, blink = false, showVolume = false;
+    bool redraw = true, showVolume = false;
+    int frame = 0;
+    uint32_t began = millis();
     for (;;) {
         Face next;
         if (xQueueReceive(faces, &next, pdMS_TO_TICKS(25))) {
             if (next.volume != f.volume || next.muted != f.muted) changed = millis();
+            if (next.state != f.state || next.activity != f.activity || next.asleep != f.asleep)
+                began = millis();
             f = next;
             redraw = true;
         }
@@ -117,14 +200,16 @@ void animate(void *) {
             if (hasLeft) left.setContrast(contrast);
             if (hasRight) right.setContrast(contrast);
         }
-        bool closing = !f.asleep && !f.seconds && (f.state == State::Idle || f.state == State::Offline)
-                       && millis() % 4200 > 4050;
+        bool animated = f.usb == Setup::Off && f.mode == Controls::Normal &&
+                        (f.asleep || f.state == State::Listening || f.state == State::Thinking ||
+                         (!f.seconds && (f.state == State::Idle || f.state == State::Offline)));
+        int nextFrame = animated ? ((millis() - began) / 100) % stateFrames : 0;
         bool bar = changed && millis() - changed < 850 && f.state != State::Listening;
-        if (redraw || closing != blink || bar != showVolume) {
-            blink = closing;
+        if (redraw || nextFrame != frame || bar != showVolume) {
+            frame = nextFrame;
             showVolume = bar;
-            if (hasLeft) drawEye(left, f, blink, bar, true);
-            if (hasRight) drawEye(right, f, blink, bar, false);
+            if (hasLeft) drawEye(left, f, frame, bar, true);
+            if (hasRight) drawEye(right, f, frame, bar, false);
             redraw = false;
         }
     }
@@ -151,6 +236,7 @@ bool setupAudio() {
 }
 
 void offline() {
+    followUps.stop();
     if (audioReady && panel.mode != Controls::Ring) i2s_zero_dma_buffer(audio);
     setState(State::Offline);
 }
@@ -159,21 +245,35 @@ void command(const char *verb) {
     transport::Packet packet{transport::Packet::Text};
     packet.size = snprintf(reinterpret_cast<char *>(packet.data), sizeof(packet.data),
                            "%s %lu", verb, (unsigned long)turn);
+    if (!strcmp(verb, "start") && panel.followUps) {
+        packet.size += snprintf(reinterpret_cast<char *>(packet.data + packet.size),
+                                sizeof(packet.data) - packet.size, speech.follow ? " follow" : " chat");
+    }
     if (!strcmp(verb, "stop")) {
         soundAtStop = panel.settings();
+        uint32_t now = millis();
+        if (panel.running() && !panel.remaining(now)) {
+            // The next control tick will cancel this turn and ring the alert.
+            return;
+        }
+        char schedule[Schedule::wireSize];
+        panel.encode(now, schedule);
+        static_assert(Schedule::wireSize + 48 <= sizeof(packet.data), "Stop packet too large");
         packet.size += snprintf(reinterpret_cast<char *>(packet.data + packet.size),
-                                sizeof(packet.data) - packet.size, " %d %d %d %d",
-                                panel.remaining(millis()), panel.volume, int(panel.muted),
-                                panel.brightness);
+                                sizeof(packet.data) - packet.size, " %d %d %d %d %s",
+                                panel.remaining(now), panel.volume, int(panel.muted),
+                                panel.brightness, schedule);
     }
     if (!transport::send(packet)) offline();
 }
 
-void listen() {
+void listen(bool automatic = false) {
     if (face.state == State::Offline || !audioReady) return;
     ++turn;
     captured = 0;
-    started = millis();
+    if (!automatic) followUps.manual();
+    speech.begin(millis(), panel.talkMode,
+                 face.state == State::Thinking || face.state == State::Speaking, automatic);
     setState(State::Listening);
     i2s_zero_dma_buffer(audio);
     // Drop queued RX data and the partly filled DMA block from before the press.
@@ -185,26 +285,47 @@ void listen() {
     command("start");
 }
 
-void record(bool held) {
-    if (!held || captured >= maxSamples || millis() - started >= 15000) {
-        setState(State::Thinking);
-        command("stop");
+void endRecording(bool cancel) {
+    setState(cancel ? State::Idle : State::Thinking);
+    command(cancel ? "cancel" : "stop");
+    if (cancel) ++turn;
+}
+
+void record(bool held, bool pressed) {
+    if (speech.follow && (panel.muted || panel.volume == 0 || !panel.followUps)) {
+        endRecording(true);
+        return;
+    }
+    auto decision = speech.poll(millis(), held, pressed);
+    if (decision != Speech::Continue || captured >= maxSamples) {
+        endRecording(decision == Speech::Cancel || !captured);
         return;
     }
     size_t bytes = 0;
     i2s_read(audio, stereo, sizeof(stereo), &bytes, 0);
-    if (!bytes) return;
     const int count = min(int(bytes / 8), maxSamples - captured);
-    transport::Packet chunk{transport::Packet::Audio};
-    chunk.size = 4 + 2 * count;
-    auto packet = chunk.data;
-    for (int i = 0; i < 4; ++i) packet[i] = turn >> (24 - 8 * i);
-    for (int i = 0; i < count; ++i) {
-        int16_t sample = stereo[2 * i] >> 16;
-        memcpy(packet + 4 + 2 * i, &sample, 2);
-    }
+    for (int i = 0; i < count; ++i) speech.feed(stereo[2 * i] >> 16);
     captured += count;
-    if (!transport::send(chunk)) offline();
+    if (face.heard != speech.heard) {
+        face.heard = speech.heard;
+        xQueueOverwrite(faces, &face);
+    }
+    // Drain one frame per loop to avoid flooding the network queue
+    // when the follow-up gate opens with a few hundred ms of buffered speech.
+    if (speech.available() && transport::audioSpace()) {
+        transport::Packet chunk{transport::Packet::Audio};
+        const int length = min(samples, speech.available());
+        chunk.size = 4 + 2 * length;
+        for (int i = 0; i < 4; ++i) chunk.data[i] = turn >> (24 - 8 * i);
+        for (int i = 0; i < length; ++i) {
+            int16_t sample = speech.pop();
+            memcpy(chunk.data + 4 + 2 * i, &sample, 2);
+        }
+        if (!transport::send(chunk)) {
+            offline();
+            return;
+        }
+    }
 }
 
 void onPacket(transport::Packet &packet) {
@@ -222,6 +343,17 @@ void onPacket(transport::Packet &packet) {
             String duration = message.substring(timerPrefix.length());
             int seconds = duration.toInt();
             if (duration == String(seconds)) panel.set(millis(), seconds);
+        } else if (face.state == State::Thinking && message.startsWith("add" + id + " ")) {
+            panel.parse(millis(), message.c_str() + 4 + id.length());
+        } else if (face.state == State::Thinking && message.startsWith("drop" + id + " ")) {
+            String mask = message.substring(5 + id.length());
+            if (mask == String(mask.toInt())) panel.drop(mask.toInt());
+        } else if (face.state == State::Thinking && message.startsWith("work" + id + " ")) {
+            String activity = message.substring(5 + id.length());
+            face.activity = activity == "searching" ? sleepEye + 1 :
+                            activity == "reading" ? sleepEye + 2 :
+                            activity == "writing" ? sleepEye + 3 : thinkEye;
+            xQueueOverwrite(faces, &face);
         } else if (message.startsWith("face" + id + " ") &&
                    (face.state == State::Thinking || face.state == State::Speaking)) {
             String value = message.substring(5 + id.length());
@@ -244,7 +376,12 @@ void onPacket(transport::Packet &packet) {
                                                 face.state == State::Thinking)) {
             panel.asleep = true;
         } else if (message == "speaking" + id) setState(State::Speaking);
-        else if (message == "idle" + id) setState(State::Idle);
+        else if (message == "follow" + id && face.state == State::Speaking)
+            followUps.offered = panel.followUps;
+        else if (message == "idle" + id) {
+            if (face.state == State::Speaking) followUps.idle(millis());
+            setState(State::Idle);
+        }
         else if (message == "error" + id) setState(State::Error);
     } else if (face.state == State::Speaking && !panel.muted && panel.mode != Controls::Ring &&
                size > 4 && size <= 4 + 2 * samples && size % 2 == 0) {
@@ -312,6 +449,9 @@ void alert(uint32_t now) {
 }
 
 void saveSettings(uint32_t now) {
+    static uint8_t input = panel.inputSettings();
+    if (preferencesReady && input != panel.inputSettings() &&
+        preferences.putUChar("input", panel.inputSettings())) input = panel.inputSettings();
     static uint16_t saved = panel.settings() | (panel.brightness << 8);
     static uint16_t last = saved;
     uint16_t current = panel.settings() | (panel.brightness << 8);
@@ -343,7 +483,13 @@ int dialStep() {
 
 void controls() {
     uint32_t now = millis();
+    if (syncing && time(nullptr) > 1700000000) {
+        panel.recover(now, time(nullptr), savedTimers);
+        savedTimers = {};
+        syncing = false;
+    }
     if (panel.tick(now)) {
+        followUps.stop();
         if (audioReady) i2s_zero_dma_buffer(audio);
         if (face.state == State::Listening || face.state == State::Thinking ||
             face.state == State::Speaking) {
@@ -356,17 +502,36 @@ void controls() {
     bool canEdit = face.state == State::Idle || face.state == State::Offline ||
                    face.state == State::Error;
     panel.dial(now, mute.down, dialStep(), canEdit);
-    if (talk.pressed() && !panel.dismiss()) listen();
-    if (face.state == State::Listening) record(talk.down);
+    bool press = talk.pressed();
+    if (face.state == State::Listening) {
+        record(talk.down, press);
+    } else if (press) {
+        followUps.stop();
+        if (!panel.dismiss()) listen();
+    } else if (followUps.ready(now, panel.followUps && !panel.muted && panel.volume > 0 &&
+                               !panel.asleep && panel.mode == Controls::Normal &&
+                               !mute.down && face.state == State::Idle)) {
+        listen(true);
+    }
     if (panel.mode == Controls::Ring) {
         alert(now);
     } else if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
         i2s_zero_dma_buffer(audio);
     }
     int seconds = panel.mode == Controls::SetTime ? panel.choice : panel.remaining(now);
-    if (face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
+    int value = panel.mode == Controls::Adjust ? panel.value :
+                panel.item == Controls::Talk ? int(panel.talkMode) :
+                panel.item == Controls::Follow ? int(panel.followUps) : panel.brightness;
+    if (face.count != panel.count || face.syncing != syncing ||
+        face.item != panel.item || face.value != value ||
+        face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
         face.volume != panel.volume || face.brightness != panel.brightness ||
         face.asleep != panel.asleep) {
+        face.count = panel.count;
+        face.alert = panel.ringing;
+        face.syncing = syncing;
+        face.item = panel.item;
+        face.value = value;
         face.brightness = panel.brightness;
         face.asleep = panel.asleep;
         face.mode = panel.mode;
@@ -376,6 +541,103 @@ void controls() {
         xQueueOverwrite(faces, &face);
     }
     saveSettings(now);
+    static uint32_t attempted = 0;
+    static bool retry = false;
+    if (panel.dirty && preferencesReady && !syncing && (!retry || now - attempted >= 1000)) {
+        time_t epoch = time(nullptr);
+        if (epoch > 1700000000) {
+            auto snapshot = panel.snapshot(now, epoch);
+            if (preferences.putBytes("schedule", &snapshot, sizeof(snapshot)) == sizeof(snapshot))
+                panel.dirty = false;
+        }
+        retry = panel.dirty;
+        attempted = now;
+    }
+}
+
+void setupScreen(Setup screen) {
+    face.usb = screen;
+    xQueueOverwrite(faces, &face);
+}
+
+// Only the physical boot gesture opens the USB listener. A separate local
+// press commits a complete transfer. Normal operation never reads USB input.
+bool usbSetup() {
+    Serial.begin(115200);
+    Serial.setTimeout(250);
+    setupScreen(Setup::Wait);
+    uint32_t started = millis();
+    while (!digitalRead(mutePin) && millis() - started < 10000) delay(10);
+    if (!digitalRead(mutePin)) return false;
+    bool wipe = false, received = false;
+    char line[16]{};
+    while (millis() - started < 120000 && digitalRead(talkPin)) {
+        if (!Serial.available()) {
+            delay(10);
+            continue;
+        }
+        size_t length = Serial.readBytesUntil('\n', line, sizeof(line) - 1);
+        line[length] = 0;
+        if (!strcmp(line, "YAMPER?")) Serial.println("YAMPER SETUP 1");
+        else if (!strcmp(line, "WIPE")) {
+            wipe = true;
+            break;
+        } else if (!strcmp(line, "NETWORK")) {
+            size_t used = 0;
+            uint32_t began = millis();
+            char *data = reinterpret_cast<char *>(&profile);
+            while (used < sizeof(profile) && millis() - began < 10000) {
+                int available = Serial.available();
+                if (available > 0)
+                    used += Serial.readBytes(data + used, min(size_t(available), sizeof(profile) - used));
+                else delay(1);
+            }
+            if (used != sizeof(profile) || !profile.valid()) return false;
+            mbedtls_x509_crt root;
+            mbedtls_x509_crt_init(&root);
+            int result = mbedtls_x509_crt_parse(&root, reinterpret_cast<uint8_t *>(profile.ca),
+                                                strlen(profile.ca) + 1);
+            mbedtls_x509_crt_free(&root);
+            if (result != 0) return false;
+            received = true;
+            break;
+        }
+    }
+    if (!wipe && !received) return false;
+    setupScreen(wipe ? Setup::Clear : Setup::Save);
+    Serial.println("CONFIRM");
+    started = millis();
+    bool released = false;
+    while (millis() - started < 30000 && digitalRead(talkPin)) {
+        if (digitalRead(mutePin)) released = true;
+        else if (released) {
+            delay(35);
+            if (digitalRead(mutePin)) continue;
+            if (wipe) return !preferences.isKey("network") || preferences.remove("network");
+            return preferences.putBytes("network", &profile, sizeof(profile)) == sizeof(profile);
+        }
+        delay(10);
+    }
+    return false;
+}
+
+bool loadNetwork() {
+    if (!preferencesReady) return false;
+    if (!digitalRead(mutePin)) {
+        uint32_t began = millis();
+        while (!digitalRead(mutePin) && millis() - began < 1500) delay(10);
+        if (!digitalRead(mutePin)) {
+            bool ok = usbSetup();
+            Serial.println(ok ? "DONE" : "FAILED");
+            setupScreen(ok ? Setup::Done : Setup::Failed);
+            delay(1000);
+            setupScreen(Setup::Off);
+        }
+    }
+    memset(&profile, 0, sizeof(profile));
+    return preferences.getBytesLength("network") == sizeof(profile) &&
+           preferences.getBytes("network", &profile, sizeof(profile)) == sizeof(profile) &&
+           profile.valid();
 }
 }  // namespace
 
@@ -387,6 +649,10 @@ void setup() {
         uint16_t levels = preferences.getUShort("levels", 80 << 8 | preferences.getUChar("sound", 50));
         panel.restore(levels & 255);
         panel.light(levels >> 8);
+        panel.restoreInput(preferences.getUChar("input", 0));
+        if (preferences.getBytesLength("schedule") == sizeof(savedTimers) &&
+            preferences.getBytes("schedule", &savedTimers, sizeof(savedTimers)) == sizeof(savedTimers))
+            syncing = savedTimers.entries[0].due != 0;
     }
     face.brightness = panel.brightness;
     face.volume = panel.volume;
@@ -394,9 +660,13 @@ void setup() {
     faces = xQueueCreate(1, sizeof(Face));
     setState(State::Offline);
     xTaskCreate(animate, "eyes", 4096, nullptr, 1, nullptr);
+    bool configured = loadNetwork();
+    // A held setup or cancel button must not start a recording on boot.
+    talk.raw = talk.down = !digitalRead(talkPin);
+    mute.raw = mute.down = !digitalRead(mutePin);
     audioReady = setupAudio();
     if (!audioReady) setState(State::Error);
-    else transport::begin();
+    else transport::begin(configured ? &profile : nullptr);
 }
 
 void loop() {

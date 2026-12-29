@@ -4,7 +4,13 @@
 
 [V1 BOM](BOM.md) · [V1 Netherlands buying links](V1_BUYING_GUIDE.md) · [Product research](RESEARCH.md)
 
-**Bench prototype** — [Try the laptop demo or build the ESP32-S3 firmware](../v2/README.md). V2 now supports [multi-turn push-to-talk, selected V1 skills and optional memory](../v2/README.md#conversation-and-privacy), plus [19 speaking expressions and voice controls](../v2/README.md#voice-controls-and-eyes). The ESP32 owns one [offline countdown](../v2/README.md#offline-controls) and saves volume, mute and brightness. Physical verification, timer recovery after power loss and the `a1` pilot remain open.
+**Bench prototype** — [Try V2 without hardware](../v2/README.md#try-it-without-hardware). Current firmware supports tap, hold, toggle, interruption, optional follow-ups, a dial menu, 19 speaking expressions, animated idle and activity states, and [USB provisioning](../v2/README.md#usb-network-setup). It owns up to eight [timers, alarms and reminders](../v2/README.md#offline-controls) and restores saved alerts after clock sync. The bridge adds [V1 skills, conversation, explicit memory, optional research and deeper reasoning](../v2/README.md#conversation-and-privacy). Simulated turns, flash snapshot logic and firmware builds are testable today. Hardware behavior and live provider performance remain unverified.
+
+### Next parity checks
+
+- **At the desk** — Measure mic gain and gate thresholds against quiet speech, long vowels, TV noise and speaker echo. Check the recording ring, short tap cancellation, missed alerts, both displays and the USB setup prompts on the actual board. Compare bridge timing counters with audible first words.
+- **Private dashboard and apps** — Pair one board to one household. Verify account isolation, revocation, forgetting, report access, connected app permissions, settings and live eye sync. Keep device data isolated from V1 and avoid transmitting reminder labels to the public site.
+- **Device resilience** — Test loss of Wi-Fi, NTP, power and provider access. Add signed firmware updates with rollback and compare local wake word options. Verify flash confidentiality, battery telemetry, thermal behavior and enclosure fit before release.
 
 ## The experience to preserve
 
