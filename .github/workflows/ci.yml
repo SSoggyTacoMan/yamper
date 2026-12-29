@@ -78,3 +78,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgl1
       - run: python -m pip install -r hardware/cad/source/requirements.txt
       - run: python hardware/cad/source/build.py --check
+      - run: python hardware/cad/source/v2.py --check

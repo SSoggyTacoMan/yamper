@@ -1,5 +1,7 @@
 # Yamper
 
+**ESP32-S3 prototype:** [Try the V2 bridge](v2/README.md), [check the fit drawer](hardware/docs/V2_FIT.md) or [see the validation plan](docs/V2_PLAN.md). The Pi-based instructions below describe V1.
+
 A personal assistant in a small robot that you build yourself. Take it along in your bag, or put it in its dock and just talk to it. It has two expressive OLED eyes, one talk button, a small dial, and a battery that you charge with USB-C.
 
 ![Yamper](hardware/images/front.jpg)

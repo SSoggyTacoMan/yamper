@@ -56,6 +56,8 @@ Other boards to research include the €10 [Waveshare ESP32-S3 Pico](https://www
 
 ## Appearance and CAD
 
+The [V2 fit drawer and USB coupon](../hardware/docs/V2_FIT.md) reuse the V1 face and dock. A short internal USB-C extension locates the rear port. The cable, battery and board envelopes still need physical measurements. The candidate 104550 battery in the initial budget is too wide for the current dummy envelope; do not order it for this drawer.
+
 - Use V1’s 94 × 90 × 53 mm exterior as the starting point. Keep the orange shell, mouth slots, microphone dots and top controls recognizable. The 1.3″ face render accompanies that version of the CAD. [Original 0.96″ render](https://github.com/SSoggyTacoMan/yamper/blob/3e0846f839c1899ccbecde896a1504ed247478d0/hardware/images/front.jpg) · [Render for this checkout](../hardware/images/front.jpg)
 - Keep the eye centers 40 mm apart if the fit print clears. The visible area changes from 21.74 × 10.86 mm to 29.42 × 14.70 mm per eye, about 35% wider and taller and 83% more area. The gap between lit areas goes from about 18 mm to 11 mm. Check the panel glass, active area, ribbon, mounts and all visible pixel edges against delivered samples. [V1 alignment and tolerances](../hardware/docs/DESIGN.md)
 - Model the exact ESP board, electronics tray, optional battery retention, power control, rear USB-C connector and cable strain relief. Check antenna clearance from battery, speaker and metal controls. Test dial reach and nut access, screw margins, drawer removal, charge while in use, and dock plug alignment. Keep the existing external dimensions if those checks pass. Print a fit face and rear connector coupon before printing the whole shell.
