@@ -134,7 +134,8 @@ const LOGO = id => `<span class="tile logo"><img src="/apps/${id}.svg" alt="" wi
 const appRow = id => { const a = APPS[id], c = home.apps.includes(id); return `<div class="row" data-k="${id}">${LOGO(id)}<div>${a[0]}<p>${a[1]}</p></div>${S.first && c ? I('yes') : `<button class="btn s ${c ? 'q' : 'go'}" data-dlg="app:${id}">${c ? 'Manage' : 'Connect'}</button>`}</div>`; };
 const say = () => Object.entries(Y().secret).filter(([k]) => /^c\d+$/.test(k) && (Y().secret.lines || []).includes(+k.slice(1))).map(([k, v]) => [+k.slice(1), ...v]).sort((a, b) => a[0] - b[0]);
 const choose1 = (ic, k, t, s) => nav(ic, t, CHOICES[k][2].find(c => c[0] === V(k))?.[1] || esc(V(k)), k, s, k);
-const askbar = () => `<form class="askbar" id="ask"><button type="button" class="mute" data-do="aloud" aria-pressed="${!S.aloud}" aria-label="${S.aloud ? 'It answers out loud' : 'It answers in silence'}" ${away() ? 'disabled' : ''}>${I(S.aloud ? 'snd' : 'mute')}</button><input class="field" placeholder="Ask ${name()} anything" aria-label="Your question" maxlength="600" enterkeyhint="send" autocomplete="off" ${away() ? 'disabled' : ''}><button class="btn send" aria-label="Send" ${away() ? 'disabled' : ''}>${I('send')}</button></form>`;
+const aloud = () => v2() ? Y().aloud === true : S.aloud;
+const askbar = () => `<form class="askbar" id="ask"><button type="button" class="mute" data-do="aloud" aria-pressed="${!aloud()}" aria-label="${aloud() ? 'It answers out loud' : 'It answers in silence'}" ${away() ? 'disabled' : ''}>${I(aloud() ? 'snd' : 'mute')}</button><input class="field" placeholder="Ask ${name()} anything" aria-label="Your question" maxlength="600" enterkeyhint="send" autocomplete="off" ${away() ? 'disabled' : ''}><button class="btn send" aria-label="Send" ${away() ? 'disabled' : ''}>${I('send')}</button></form>`;
 const IDEAS = () => [home.apps.includes('googlecalendar') ? 'What’s on today?' : 'What can you do for me?', V('web') ? 'What’s in the news?' : 'Tell me something I don’t know', 'Research the best way to learn a language', 'Set a timer for ten minutes'];
 const WAYS = () => nav('smile', 'Use your ChatGPT plan', '', 'gpt', 'If you have Plus or Pro. Nothing extra to pay.') + nav('card', 'Connect OpenRouter', '', 'login', 'Pay for what you use, about $1 a month') + nav('spark', 'Start for free', '', 'gratis', 'Slower, and with a daily limit');
 const reportRow = ([id, title, at]) => `<button class="row" data-k="r${id}" data-report="${id}">${X('find')}<div class="long">${esc(title)}<p>${ago(at * 1000)}</p></div>${GO}</button>`;
@@ -277,7 +278,7 @@ async function picked(face) {
   try { return joined((await ask('pair/face', { face })).id); } catch (e) { DO.type(); hint(e.message, 1); }
 }
 function joined(id) { choose(id); S.eyes = ''; S.found = 'none'; S.step = 'colours'; feel({ jump: 1 }); setup(); }
-const cheer = () => { if (!away()) home.act(S.id, 'cheer').catch(() => { /* an older Yamper cannot */ }); };
+const cheer = () => { if (!away() && !v2()) home.act(S.id, 'cheer').catch(() => { /* an older Yamper cannot */ }); };
 function setup(calm) {
   S.first = true; stage(); main.classList.remove('sk'); main.removeAttribute('aria-busy'); main.classList.toggle('calm', !!calm); const at = ORDER.indexOf(S.step), parts = STEPS[S.step]();
   const html = `<div class="ask s-${S.step}">${at < 0 ? '' : `<div class="steps" role="img" aria-label="Step ${at + 1} of ${ORDER.length}">${ORDER.map((_, i) => `<i class="${i <= at ? 'on' : ''} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`}${parts.filter(Boolean).map((h, i) => h.replace(/^<(\w+)/, `<$1 style="--d:${i + 1}"`)).join('')}</div>`, page = $('.ask', main);
@@ -305,7 +306,7 @@ async function pair() {
   try { const { id } = await ask('pair', { code }); return joined(id); } catch (e) { hint(e.message, 1); }
   $('.code').classList.add('no'); setTimeout(() => { $('.code')?.classList.remove('no'); f.forEach(i => { i.disabled = false; i.value = ''; }); f[0].focus(); }, 450);
 }
-function choose(id) { S.id = id; S.held = {}; try { localStorage.setItem('yamper', id); } catch { /* a private window */ } shade = ''; }
+function choose(id) { S.id = id; S.asked = ''; S.held = {}; try { localStorage.setItem('yamper', id); } catch { /* a private window */ } shade = ''; }
 /** Yamper makes the secret for the login; this page only sends the person there and back. */
 async function login(free) {
   try {
@@ -412,7 +413,8 @@ const DO = {
   },
   close: () => dlg.close(), undo() { hush(); undo?.(); },
   leave: b => moves(b, { do: 'leave' }), build() { dlg.close(); open('https://github.com/SSoggyTacoMan/yamper#readme', '_blank', 'noopener'); },
-  add() { dlg.close(); S.step = 'hello'; setup(); }, type() { S.typing = true; S.found = 'none'; setup(); }, back() { S.step = 'wifi'; S.typing = false; S.found = 'none'; setup(); }, stay() { finish(); }, again() { S.step = 'email'; setup(); }, aloud() { S.aloud = !S.aloud; refresh(); toast(S.aloud ? 'It answers out loud' : 'It answers in silence'); },
+  add() { dlg.close(); S.step = 'hello'; setup(); }, type() { S.typing = true; S.found = 'none'; setup(); }, back() { S.step = 'wifi'; S.typing = false; S.found = 'none'; setup(); }, stay() { finish(); }, again() { S.step = 'email'; setup(); },
+  aloud() { (v2() ? Y() : S).aloud = !aloud(); refresh(); toast(aloud() ? 'It answers out loud' : 'It answers in silence'); },
   fresh: () => home.act(S.id, 'fresh').then(() => toast('Conversation cleared')).catch(oops),
   zone() { const v = $('#zone').value; dlg.close(); save('timezone', v); refresh(); }, owner() { const v = $('#own').value.trim(); dlg.close(); home.secretly(S.id, 'personal', { owner_name: v }).catch(oops); }, restart() { dlg.close(); act('restart').then(() => toast('See you in a minute')); }, update() { dlg.close(); act('update'); }, async look(b) { busy(b, 'Looking'); try { if (!(await home.act(S.id, 'look')).new) toast('This is the newest version'); } catch (e) { oops(e); } if (dlg.open && dlg.dataset.live === 'update') show('update'); }, login(b) { busy(b, 'Opening OpenRouter'); login('free' in b.dataset); },
   mute() { save('muted', !V('muted')); feel({ view: DIALVIEW }, 1400); }, louder() { dlg.close(); home.set(S.id, { muted: false, volume: Math.max(V('volume'), 60) }); },
@@ -485,7 +487,7 @@ document.addEventListener('submit', async e => {
 /** Ask something from the page. The answer comes in the conversation, and out loud if you like. */
 async function question(text) {
   S.asked = text; if (S.page !== 'chat') location.hash = 'chat'; else refresh(); main.scrollTop = 1e6;
-  try { await home.secretly(S.id, 'ask', { text, aloud: S.aloud }); } catch (x) { oops(x); } setTimeout(() => { S.asked = ''; refresh(); }, 250);
+  try { await home.secretly(S.id, 'ask', { text, aloud: aloud() }); } catch (x) { oops(x); } setTimeout(() => { S.asked = ''; refresh(); }, 250);
 }
 // Only headings, lists and bold. Everything else in a report is text.
 const rich = t => esc(t).split(/\n{2,}|\n(?=#|[-*] |\d+\. )/).map(p => p.trim()).filter(Boolean).map(p => { const h = /^#+ (.*)/.exec(p), l = /^(?:[-*]|\d+\.) (.*)/s.exec(p), b = (h || l)?.[1] || p, x = b.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'); return h ? `<h3>${x}</h3>` : l ? `<p class="li">${x}</p>` : `<p>${x}</p>`; }).join('');

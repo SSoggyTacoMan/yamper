@@ -44,6 +44,8 @@ Try “Research this topic”, “What sources did you use?” and “Read my la
 
 ## USB bench wiring
 
+For the enclosure, start with the [connector coupon and fit guide](../hardware/docs/V2_FIT.md). The V2 drawer uses a short internal data extension and a different board tray from V1.
+
 Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series/t8-s3/). Verify the board revision and module labels before wiring. Start with USB power and a common ground. Keep GPIO signals at 3.3 V. Leave the battery disconnected during bring-up.
 
 | Part | GPIO | Connection |
@@ -146,6 +148,8 @@ For a verified V1.2 board with a compatible protected cell, add `-DYAMPER_BATTER
 In a host smoke test both detectors matched their own sample and rejected the other. The three “Hey Yamper” ONNX files total about 5.8 MiB; the “Hey Jarvis” microWakeWord preset is 52,272 bytes plus a declared 22,860-byte tensor arena, frontend and runtime. These aren't comparable accuracy measurements. The V1 ONNX model is not an ESP firmware model. Keep push-to-talk as the default until a local microWakeWord candidate, including a trained Yamper phrase, passes a real test for missed speech, false triggers per hour, current draw and memory headroom. No always-on mic is enabled.
 
 ## Household dashboard
+
+To test without a board or account, install the Python runtime in `software/.venv` and the website dependencies in `site`. From `site`, run `npx playwright install chromium` (or point `CHROMIUM` at an existing Chrome executable), then `npm run check:v2`. This runs a local Worker, test household and simulated board. It checks pairing, voltage, timers, memory download, silent chat, clearing and disconnect in a browser. It sends no real email and uses no AI provider.
 
 Pairing is opt-in. The bridge speaks the [existing website protocol](../docs/WEBSITE.md) over a separate WebSocket. Use USB provisioning and a blank firmware build. Compiled network credentials would survive a reset, so that configuration cannot pair. A board without dashboard support shows **OFF** in the Pair menu.
 

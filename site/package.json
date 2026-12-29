@@ -9,6 +9,7 @@
     "sim": "node sim.mjs",
     "check": "npm run build && npm run types && tsc --noEmit && node checks/pages.mjs && vitest run",
     "check:browser": "npm run build && node checks/browser.mjs",
+    "check:v2": "npm run build && node checks/v2.mjs",
     "deploy": "npm run check && wrangler deploy"
   },
   "devDependencies": {
