@@ -74,7 +74,7 @@ def render(name: str) -> Clip:
             wet[late:] += loudness * dry[:-late]
         fade = min(int(RATE * 0.02), len(wet))
         wet[-fade:] *= np.linspace(1, 0, fade)
-        wet *= max(tap.level for tap in taps) / np.abs(wet).max()
+        wet *= max(tap.level for tap in taps) / np.max(np.abs(wet))
         quiet = np.zeros(int(RATE * SILENCE_AFTER.get(name, 0.0)))
         samples = np.concatenate([wet, quiet]) * FULL_SCALE
         _cache[name] = Clip(samples.astype(np.int16), RATE)
@@ -105,4 +105,4 @@ def _tap(tap: Tap):
         wave = wave + 0.5 * soft * np.exp(-time / 0.004)
     attack = min(int(RATE * 0.003), count)
     wave[:attack] *= np.linspace(0, 1, attack)
-    return tap.level * wave / np.abs(wave).max()
+    return tap.level * wave / np.max(np.abs(wave))

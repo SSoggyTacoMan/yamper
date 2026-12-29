@@ -36,5 +36,7 @@ it("builds a self-contained login code email with the contiguous code and escape
   const escaped = codeEmail("012345", 'a<b>@example.com', 5, "bad@<x>");
   expect(escaped.html).toContain("a&lt;b&gt;@example.com");
   expect(escaped.html).not.toContain("a<b>@example.com");
+  expect(escaped.html).toContain(">Yamper</div>");
+  expect(escaped.html).not.toContain("bad@");
   expect(escaped.html).not.toContain("<x>");
 });
