@@ -144,6 +144,15 @@ class Companion(Skills):
         self.last_reply = ""
         self._question = None
 
+    def forget_profile(self) -> None:
+        self.clear_chat()
+        self.memory.forget_everything()
+        self.reports.clear()
+        self.settings.set("owner_name", "")
+        self.mood.reset()
+        if self.profile:
+            self.profile.delete()
+
     def defer_question(self) -> Callable[[], None]:
         """Only arm a confirmation after the device has received its question."""
         pending, self._question = self._question, None
@@ -218,13 +227,7 @@ class Companion(Skills):
             if operation:
                 return reply, Command(*operation)
         if reply.action == "forget_everything":
-            self.clear_chat()
-            self.memory.forget_everything()
-            self.reports.clear()
-            self.settings.set("owner_name", "")
-            self.mood.reset()
-            if self.profile:
-                self.profile.delete()
+            self.forget_profile()
         else:
             if not reply.listen and sentence.startswith("forget "):
                 self.clear_chat()

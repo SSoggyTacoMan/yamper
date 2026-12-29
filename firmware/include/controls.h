@@ -6,12 +6,13 @@
 
 // Pure device state. All durations use unsigned differences so millis() may wrap.
 struct Controls : Schedule {
-    enum Mode { Normal, SetTime, Cancel, Ring, Menu, Adjust };
-    enum Item { Timer, Talk, Follow, Eyes, Sleep, Exit, Items };
+    enum Mode { Normal, SetTime, Cancel, Ring, Menu, Adjust, Pairing, Erase };
+    enum Item { Timer, Talk, Follow, Eyes, Sleep, Pair, Exit, Items };
     Mode mode = Normal;
     Item item = Timer;
     Speech::Mode talkMode = Speech::Auto;
     bool followUps = false;
+    bool wipeRequested = false, eraseConfirmed = false;
     int value = 0;
     int volume = 50;
     int brightness = 80;
@@ -36,7 +37,7 @@ struct Controls : Schedule {
             return true;
         } else if (mode == Ring && now - rangAt >= 30000) {
             mode = Normal;
-        } else if (editing() && now - interacted >= 10000) {
+        } else if (editing() && now - interacted >= (mode == Pairing ? 600000u : 10000u)) {
             mode = Normal;
         }
         return false;
@@ -54,7 +55,9 @@ struct Controls : Schedule {
 
     void select(uint32_t now) {
         interacted = now;
-        if (mode == SetTime || mode == Cancel) {
+        if (mode == Pairing || mode == Erase) {
+            mode = Normal;
+        } else if (mode == SetTime || mode == Cancel) {
             set(now, mode == Cancel ? 0 : choice);
         } else if (mode == Adjust) {
             if (item == Talk) talkMode = Speech::Mode(value);
@@ -63,6 +66,8 @@ struct Controls : Schedule {
             mode = Menu;
         } else if (item == Timer) {
             mode = running() ? Cancel : SetTime;
+        } else if (item == Pair) {
+            mode = wipeRequested ? Erase : Pairing;
         } else if (item == Exit || item == Sleep) {
             asleep = item == Sleep;
             mode = Normal;
@@ -120,7 +125,13 @@ struct Controls : Schedule {
                 if (volume > 100) volume = 100;
             }
         }
-        if (down && !handled && now - pressed >= 700) {
+        if (down && !handled && mode == Erase && wipeRequested) {
+            if (now - pressed >= 2500) {
+                eraseConfirmed = true;
+                handled = true;
+                mode = Normal;
+            }
+        } else if (down && !handled && now - pressed >= 700) {
             handled = true;
             if (canEdit && mode == Normal) {
                 mode = Menu;
@@ -141,6 +152,13 @@ struct Controls : Schedule {
         volume = percent;
         muted = mute;
         return true;
+    }
+
+    bool adjust(const char *key, int level) {
+        if (!strcmp(key, "volume")) return sound(level, muted);
+        if (!strcmp(key, "muted")) return sound(volume, level);
+        if (!strcmp(key, "brightness")) return light(level);
+        return false;
     }
 
     bool light(int percent) {

@@ -1,4 +1,4 @@
-"""Bounded V1 model tools. No connected accounts or device actions exposed."""
+"""Bounded V1 model tools. Optional read-only household tools."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -19,6 +19,7 @@ from yamper.providers import AI
 from yamper.toolbox import RESEARCH, SEARCH
 
 from .companion import Command, Companion
+from .dashboard import Dashboard
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Research:
     ai: AI
     web: bool = False
     think: bool = False
+    dashboard: Dashboard | None = None
     reports: list[tuple[str, str, list[list[str]]]] = field(default_factory=list)
 
     def lookup(self, fields: dict[str, str], deep: bool = False) -> dict[str, object]:
@@ -67,6 +69,8 @@ class Research:
                     self.ai.can_search,
                 ),
             }
+        if self.dashboard:
+            apps.own.update(self.dashboard.tools())
         messages = pup.messages(text, apps.prompt())
         able = self.think and self.ai.can_think()
         deep = False

@@ -62,7 +62,7 @@ The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, externa
 ## Offline controls
 
 - Turn the dial for volume in 5% steps. Tap to mute or unmute the speaker. Volume, mute and eye brightness save to flash after 1.5 seconds of inactivity outside recording and playback. Mute silences the timer too. Push-to-talk still works with a connected bridge.
-- Hold the dial for 0.7 seconds while idle. Turn to choose **Timer**, **Talk**, **Follow**, **Eyes**, **Sleep** or **Exit**. Tap to select, turn to edit and tap to save. Press talk to exit without recording, or wait ten seconds. Talk mode choices are Auto, Hold and Toggle. Hold sends on release. Toggle keeps listening after release and lets a second press finish early.
+- Hold the dial for 0.7 seconds while idle. Turn to choose **Timer**, **Talk**, **Follow**, **Eyes**, **Sleep**, **Pair** or **Exit**. Tap to select, turn to edit and tap to save. Press talk to exit without recording, or wait ten seconds. Talk mode choices are Auto, Hold and Toggle. Hold sends on release. Toggle keeps listening after release and lets a second press finish early.
 - Select **Timer** and turn to pick a duration. Steps are five seconds below a minute, one minute up to an hour, then five minutes up to 24 hours. Tap to start. When alerts are pending, the same menu shows **STOP?** and a tap cancels the earliest one. The dial sets one standalone timer. Voice can add more.
 - The eyes show the next deadline, with a small count for multiple alerts. A short lower-left line indicates offline mode. At expiry, the board wakes, stops playback or recording and beeps once a second for up to 30 seconds if audible. The displays show the label when present. Press either button to dismiss or turn the dial to snooze five minutes. Simultaneous alerts are presented in order.
 
@@ -103,6 +103,33 @@ Use a trusted USB cable and computer. Install the optional helper with `software
 
 USB settings override compiled defaults. To remove only this network profile, repeat the boot gesture and run `software/.venv/bin/python -m v2.provision /dev/cu.usbmodem101 --clear`. Confirm **WIPE?** on the dial. Compiled credentials, if present, become active again. The Wi-Fi password and bridge token are stored unencrypted on the device. Clearing a profile does not revoke a copied token. Replace the token at the bridge too if a board is lost.
 
+## Household dashboard
+
+Pairing is opt-in. The bridge speaks the [existing website protocol](../docs/WEBSITE.md) over a separate WebSocket. Use USB provisioning and a blank firmware build. Compiled network credentials would survive a reset, so that configuration cannot pair. A board without dashboard support shows **OFF** in the Pair menu.
+
+1. Choose one private identity directory, device token and bridge process per board. Keep identity directories separate from V1 and from other households. Add the following flags to the TLS bridge command, substituting the trusted site origin.
+
+   ```sh
+   --dashboard https://your-yamper-site.example --identity-dir "$HOME/.local/state/yamper-v2/household"
+   ```
+
+2. Hold the dial, select **Pair** and tap. **WAIT** changes to a four-character code when the site responds. Sign in to the intended household and enter that code. Anyone who sees the code could claim the board, so keep it private. The code window lasts up to ten minutes. Press talk to leave it early.
+3. **HOME** means the bridge saved the household association. Exit with talk or the dial. Reconnects reuse the private `v2-household.json` credential. Keep this unencrypted file on the bridge host. For local protocol development, HTTP is allowed only on numeric loopback addresses.
+
+The site gets device version, robot name, timezone, talk mode, audio levels, eye brightness and sleep status. While someone watches, the bridge also sends eye and recording-light state. Report titles and report contents use V1’s browser encryption. Opening a report requires an active connection. The bridge keeps recordings, chat transcripts, remembered facts, network credentials and timer labels out of dashboard updates.
+
+The website can set volume, speaker mute and brightness. It receives confirmation after the board applies the setting. The dial controls listening mode and automatic follow-ups. Other V1 website controls can still appear in the shared interface and will return an unsupported action message.
+
+### Read-only connected apps
+
+The bridge offers no app tools by default. With `--live` and dashboard pairing, add `--read-app calendar_read` or `--read-app todo_read` to allow a specific connected source. Repeat the flag for additional tools. See `python -m v2.bridge --help` with `PYTHONPATH=software` for the list. Both the local allowlist and current household connection must permit a lookup. Writes, sending messages and playback controls are unavailable. Anyone talking to this board could ask for information. The selected model can see returned content, and the speech provider can see the spoken response.
+
+### Removing a paired board
+
+**Destructive operation.** After choosing the website’s wipe action, open **Pair** on the board. The menu shows **Wipe** when a request is pending. At **WIPE? HOLD**, hold the dial continuously for 2.5 seconds to confirm. This clears the board’s saved setup, alerts and preferences, deletes the V2 memory profile and reports, and asks the household to release its identity. Press talk to leave the prompt without erasing. The website may request removal again on reconnect.
+
+Keep the board and bridge connected while removal completes. A broken connection can leave the household removal pending even after local settings have cleared. Verify removal on the site and rotate the bridge token before transferring hardware. Provider accounts, server environment variables and provider-side history remain on their respective systems.
+
 ## Voice controls and eyes
 
 With the live bridge, try “Turn it up”, “Set volume to 40 percent”, “Mute”, “Unmute”, “Dim your eyes” or “Brightness 75 percent”. Volume steps by voice are 15 percentage points. “Go to sleep” closes and dims the eyes. Press talk or the dial once to wake without recording. A timer alert also wakes the face. This is display sleep only. Wi-Fi and the processor remain active.
@@ -120,6 +147,8 @@ The board opens `wss://HOST:8765/v2` with an `Authorization: Bearer TOKEN` heade
 - Expect `thinking ID`, `speaking ID`, audio and `idle ID`. Optional `follow ID` before idle invites another turn only when local controls allow it. Empty input returns to idle. A failed reply sends `error ID`. Reply timeout is 150 seconds.
 - A newer start or `cancel ID` stops the previous reply. The board ignores stale playback IDs. A provider request already in flight can still finish.
 
+The optional dashboard channel announces `dashboard` after `ready 1`. The board publishes `panel VOLUME MUTED BRIGHTNESS MODE ASLEEP STATE EMOTION` on changes. `pair` opens the code window and `pair-close` ends it. `adjust NUMBER FIELD VALUE` expects `applied NUMBER`. A `wipe` request only enables the local confirmation screen. The board acknowledges the local erase with `wiped` and restarts after the household acknowledges removal or ten seconds elapse.
+
 ## What remains
 
-Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Wake word, household pairing, connected apps, dashboard sync, battery reporting and firmware updates with rollback remain open. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.
+Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Local WebSocket fixtures exercise the household protocol. Still open are tests with the deployed site and real accounts, full dashboard controls and private memory management, wake word, battery reporting and firmware updates with rollback. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.

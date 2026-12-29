@@ -19,9 +19,11 @@ constexpr int emotions = 19, stateFrames = 40;
 constexpr int idleEye = emotions, listenEye = emotions + 1, thinkEye = emotions + 2,
               sleepEye = emotions + 3;
 enum class State { Offline, Idle, Listening, Thinking, Speaking, Error };
-enum class Setup { Off, Wait, Save, Clear, Done, Failed };
+enum class Setup { Off, Wait, Save, Clear, Done, Failed, Reset };
 struct Face {
     Setup usb = Setup::Off;
+    char code[5] = "WAIT";
+    bool wipe = false;
     State state = State::Offline;
     int volume = 50;
     int brightness = 80;
@@ -44,6 +46,8 @@ Preferences preferences;
 NetworkProfile profile{};
 Schedule::Snapshot savedTimers{};
 bool syncing = false;
+bool dashboard = false, resetting = false;
+uint32_t resetAt = 0;
 QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
 uint32_t turn = 0;
@@ -75,8 +79,15 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
     bool countdown = f.seconds && (f.state == State::Idle || f.state == State::Offline ||
                                   f.state == State::Error);
     if (f.usb != Setup::Off) {
-        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL"};
-        const char *label = left ? "USB" : labels[int(f.usb)];
+        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL", "DONE"};
+        const char *label = left ? (f.usb == Setup::Reset ? "WIPE" : "USB") : labels[int(f.usb)];
+        eye.setTextSize(4);
+        eye.setTextColor(white);
+        eye.setCursor(64 - int(strlen(label)) * 12, 16);
+        eye.print(label);
+    } else if (f.mode == Controls::Pairing || f.mode == Controls::Erase) {
+        const char *label = f.mode == Controls::Erase ? (left ? "WIPE?" : "HOLD") :
+                            left ? "PAIR" : f.code;
         eye.setTextSize(4);
         eye.setTextColor(white);
         eye.setCursor(64 - int(strlen(label)) * 12, 16);
@@ -84,13 +95,14 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
     } else if (f.asleep) {
         eye.drawBitmap(0, 0, stateFrame(sleepEye, frame, left), 128, 64, white);
     } else if (f.mode == Controls::Menu || f.mode == Controls::Adjust) {
-        const char *names[] = {"Timer", "Talk", "Follow", "Eyes", "Sleep", "Exit"};
+        const char *names[] = {"Timer", "Talk", "Follow", "Eyes", "Sleep", "Pair", "Exit"};
         const char *modes[] = {"Auto", "Hold", "Toggle"};
         bool edit = f.mode == Controls::Adjust;
         char value[12];
         if (f.item == Controls::Eyes) snprintf(value, sizeof(value), "%d%%", f.value);
         else if (f.item == Controls::Talk) strcpy(value, modes[f.value]);
         else if (f.item == Controls::Follow) strcpy(value, f.value ? "On" : "Off");
+        else if (f.item == Controls::Pair && f.wipe) strcpy(value, "Wipe");
         else strcpy(value, f.item == Controls::Timer ? (f.seconds ? "Stop?" : "Set") : "OK");
         const char *label = left ? names[f.item] : value;
         int scale = strlen(label) > 5 ? 3 : 4;
@@ -100,7 +112,7 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
         eye.print(label);
         if (left) {
             for (int i = 0; i < Controls::Items; ++i)
-                eye.fillCircle(34 + 12 * i, 56, i == f.item ? 3 : 1, white);
+                eye.fillCircle(28 + 12 * i, 56, i == f.item ? 3 : 1, white);
         } else if (edit) {
             eye.fillRoundRect(34, 54, 60, 4, 2, white);
         }
@@ -236,9 +248,19 @@ bool setupAudio() {
 }
 
 void offline() {
+    dashboard = false;
+    panel.wipeRequested = false;
+    if (panel.mode == Controls::Pairing || panel.mode == Controls::Erase) panel.dismiss();
     followUps.stop();
     if (audioReady && panel.mode != Controls::Ring) i2s_zero_dma_buffer(audio);
     setState(State::Offline);
+}
+
+void report(const char *text) {
+    transport::Packet packet{transport::Packet::Text};
+    packet.size = strlen(text);
+    memcpy(packet.data, text, packet.size);
+    if (!transport::send(packet)) offline();
 }
 
 void command(const char *verb) {
@@ -339,6 +361,26 @@ void onPacket(transport::Packet &packet) {
         const String id = " " + String(turn);
         const String timerPrefix = "timer" + id + " ";
         if (message == "ready 1") setState(State::Idle);
+        else if (message == "dashboard" && transport::removable()) dashboard = true;
+        else if (dashboard && !panel.wipeRequested && message.startsWith("adjust ")) {
+            int number, value;
+            char key[12], extra;
+            if (sscanf(message.c_str(), "adjust %10d %11s %3d%c", &number, key, &value,
+                       &extra) == 3 && number > 0 && panel.adjust(key, value)) {
+                char confirmation[24];
+                snprintf(confirmation, sizeof(confirmation), "applied %d", number);
+                report(confirmation);
+            }
+        }
+        else if (dashboard && message == "wipe") {
+            panel.wipeRequested = true;
+            if (panel.mode == Controls::Pairing) panel.dismiss();
+        } else if (resetting && message == "wiped") ESP.restart();
+        else if (dashboard && panel.mode == Controls::Pairing &&
+                 message.startsWith("link ") && message.length() == 9) {
+            message.substring(5).toCharArray(face.code, sizeof(face.code));
+            xQueueOverwrite(faces, &face);
+        }
         else if (face.state == State::Thinking && message.startsWith(timerPrefix)) {
             String duration = message.substring(timerPrefix.length());
             int seconds = duration.toInt();
@@ -481,6 +523,27 @@ int dialStep() {
     return 0;
 }
 
+void setupScreen(Setup screen);
+
+void panelStatus(uint32_t now) {
+    static char previous[64]{};
+    static uint32_t reported = 0;
+    if (!dashboard) {
+        previous[0] = 0;
+        return;
+    }
+    if (now - reported < 120 || !transport::audioSpace()) return;
+    char current[64];
+    snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d", panel.volume,
+             int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
+             int(face.state), face.emotion);
+    if (strcmp(previous, current)) {
+        report(current);
+        strcpy(previous, current);
+        reported = now;
+    }
+}
+
 void controls() {
     uint32_t now = millis();
     if (syncing && time(nullptr) > 1700000000) {
@@ -518,15 +581,33 @@ void controls() {
     } else if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
         i2s_zero_dma_buffer(audio);
     }
+    if (panel.eraseConfirmed) {
+        panel.eraseConfirmed = false;
+        if (dashboard && panel.wipeRequested && preferencesReady && preferences.clear()) {
+            resetting = true;
+            resetAt = now;
+            setupScreen(Setup::Reset);
+            report("wiped");
+            return;
+        }
+        panel.wipeRequested = false;
+    }
+    if (panel.mode == Controls::Pairing && face.mode != Controls::Pairing) {
+        strcpy(face.code, dashboard ? "WAIT" : "OFF");
+        if (dashboard) report("pair");
+    } else if (face.mode == Controls::Pairing && panel.mode != Controls::Pairing && dashboard) {
+        report("pair-close");
+    }
     int seconds = panel.mode == Controls::SetTime ? panel.choice : panel.remaining(now);
     int value = panel.mode == Controls::Adjust ? panel.value :
                 panel.item == Controls::Talk ? int(panel.talkMode) :
                 panel.item == Controls::Follow ? int(panel.followUps) : panel.brightness;
-    if (face.count != panel.count || face.syncing != syncing ||
+    if (face.count != panel.count || face.syncing != syncing || face.wipe != panel.wipeRequested ||
         face.item != panel.item || face.value != value ||
         face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
         face.volume != panel.volume || face.brightness != panel.brightness ||
         face.asleep != panel.asleep) {
+        face.wipe = panel.wipeRequested;
         face.count = panel.count;
         face.alert = panel.ringing;
         face.syncing = syncing;
@@ -540,6 +621,7 @@ void controls() {
         face.volume = panel.volume;
         xQueueOverwrite(faces, &face);
     }
+    panelStatus(now);
     saveSettings(now);
     static uint32_t attempted = 0;
     static bool retry = false;
@@ -670,7 +752,8 @@ void setup() {
 }
 
 void loop() {
-    controls();
+    if (!resetting) controls();
+    else if (millis() - resetAt >= 10000) ESP.restart();
     transport::Packet packet;
     if (transport::receive(packet)) onPacket(packet);
     delay(1);

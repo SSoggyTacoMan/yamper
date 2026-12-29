@@ -10,6 +10,7 @@ struct Packet {
     uint8_t data[644];
 };
 void begin(const NetworkProfile *profile);
+bool removable();
 bool audioSpace();
 bool send(const Packet &packet);
 bool receive(Packet &packet);

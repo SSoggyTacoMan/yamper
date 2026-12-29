@@ -25,6 +25,7 @@ from yamper.reply_text import ReplyReader, sounds_like
 
 from .companion import Command, Companion, Levels
 from .countdown import LIMIT
+from .dashboard import READS, Dashboard, Site
 from .research import Research
 from .schedule import Slot, decode
 
@@ -47,6 +48,7 @@ class Turn:
     cancelled: Event = field(default_factory=Event)
     mode: str = ""
     slots: tuple[Slot, ...] | None = None
+    dashboard: Dashboard | None = None
     follow: bool = False
     delivered: Callable[[], None] | None = None
 
@@ -147,7 +149,7 @@ def voice_reply(
             context.delivered = arm or partial(pup.finish, text, reply.speech, chat=False)
         return
     reader = ReplyReader()
-    research = Research(ai, web, think)
+    research = Research(ai, web, think, context.dashboard)
     for piece in research.stream(pup, text, context.cancelled):
         if context.cancelled.is_set():
             return
@@ -228,10 +230,18 @@ async def play(
 
 
 async def session(
-    socket: ServerConnection, reply: Reply, memory_dir: Path | None, timings: bool
+    socket: ServerConnection,
+    reply: Reply,
+    memory_dir: Path | None,
+    timings: bool,
+    site: Site | None,
 ) -> None:
     companion = Companion(memory_dir)
+    dashboard = Dashboard(site, socket, companion) if site else None
     await socket.send("ready 1")
+    if dashboard:
+        await socket.send("dashboard")
+    relay = asyncio.create_task(dashboard.run()) if dashboard else None
     turn = 0
     capture_mode = ""
     recording: bytearray | None = None
@@ -251,6 +261,25 @@ async def session(
                 ):
                     raise ValueError
                 recording.extend(message[HEADER.size :])
+                continue
+            if message.startswith("panel "):
+                if dashboard:
+                    dashboard.panel(message)
+                continue
+            if message in ("pair", "pair-close"):
+                if dashboard:
+                    await dashboard.pair(message == "pair")
+                elif message == "pair":
+                    await socket.send("link OFF")
+                continue
+            if dashboard and (ack := re.fullmatch(r"applied ([1-9][0-9]{0,9})", message)):
+                await dashboard.applied(int(ack[1]))
+                continue
+            if message == "wiped" and dashboard:
+                if playback:
+                    playback.cancel()
+                    await asyncio.gather(playback, return_exceptions=True)
+                await dashboard.wiped()
                 continue
             command = re.fullmatch(
                 r"(start|stop|cancel) ([1-9][0-9]{0,9})(?: (chat|follow))?"
@@ -292,6 +321,7 @@ async def session(
                         levels,
                         mode=capture_mode,
                         slots=slots,
+                        dashboard=dashboard,
                         timings=timings,
                     )
                     playback = asyncio.create_task(
@@ -307,6 +337,9 @@ async def session(
     except ConnectionClosed:
         pass
     finally:
+        if relay:
+            relay.cancel()
+            await asyncio.gather(relay, return_exceptions=True)
         if playback:
             playback.cancel()
             await asyncio.gather(playback, return_exceptions=True)
@@ -321,6 +354,7 @@ def server(
     *,
     memory_dir: Path | None = None,
     timings: bool = False,
+    site: Site | None = None,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", token):
         raise ValueError("Set YAMPER_DEVICE_TOKEN to a random URL-safe token (32–128 characters).")
@@ -345,7 +379,7 @@ def server(
             return
         busy = True
         try:
-            await session(socket, reply, memory_dir, timings)
+            await session(socket, reply, memory_dir, timings, site)
         finally:
             busy = False
 
@@ -373,7 +407,30 @@ async def main() -> None:
     parser.add_argument("--web", action="store_true", help="Allow paid web search and research")
     parser.add_argument("--think", action="store_true", help="Allow escalation to deeper reasoning")
     parser.add_argument("--timings", action="store_true", help="Print timing counters per turn")
+    parser.add_argument("--dashboard", help="Enable household pairing with this site origin")
+    parser.add_argument(
+        "--identity-dir", type=Path, help="Private directory for this board identity"
+    )
+    parser.add_argument(
+        "--read-app",
+        action="append",
+        choices=READS,
+        default=[],
+        help="Allow a specific read-only household tool in live mode",
+    )
     args = parser.parse_args()
+    if bool(args.dashboard) != bool(args.identity_dir):
+        parser.error("--dashboard and --identity-dir go together")
+    if args.read_app and not (args.live and args.dashboard):
+        parser.error("--read-app requires --live and --dashboard")
+    site = None
+    if args.dashboard:
+        try:
+            site = Site(
+                args.dashboard.rstrip("/"), args.identity_dir.expanduser(), tuple(args.read_app)
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
     if (args.web or args.think) and not args.live:
         parser.error("--web and --think require --live")
     if args.memory_dir:
@@ -399,6 +456,7 @@ async def main() -> None:
             tls,
             memory_dir=args.memory_dir,
             timings=args.timings,
+            site=site,
         )
     except ValueError as exc:
         parser.error(str(exc))

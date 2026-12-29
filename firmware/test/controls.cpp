@@ -175,6 +175,31 @@ int main() {
     assert(strlen(wire) == Schedule::wireSize - 2);
     assert(stale.drop(255) && !stale.running());
 
+    Controls pairing;
+    pairing.mode = Controls::Menu;
+    pairing.item = Controls::Pair;
+    tap(pairing, 100);
+    assert(pairing.mode == Controls::Pairing && !pairing.tick(20000));
+    assert(pairing.dismiss());
+    pairing.wipeRequested = true;
+    pairing.mode = Controls::Menu;
+    tap(pairing, 21000);
+    assert(pairing.mode == Controls::Erase);
+    tap(pairing, 22000);
+    assert(!pairing.eraseConfirmed);
+    pairing.mode = Controls::Menu;
+    tap(pairing, 23000);
+    pairing.dial(24000, true, 0, true);
+    pairing.dial(26499, true, 0, true);
+    assert(!pairing.eraseConfirmed);
+    pairing.dial(26500, true, 0, true);
+    assert(pairing.eraseConfirmed);
+    assert(!pairing.adjust("follow", 1) && !pairing.adjust("mic", 1));
+    assert(!pairing.adjust("volume", 105) && !pairing.adjust("muted", 2));
+    assert(pairing.adjust("volume", 80) && pairing.volume == 80);
+    assert(pairing.adjust("muted", 1) && pairing.muted);
+    assert(pairing.adjust("brightness", 20) && pairing.brightness == 20);
+
     Speech speech;
     speech.begin(0, Speech::Auto, false, false);
     assert(speech.poll(150, false, false) == Speech::Continue);
