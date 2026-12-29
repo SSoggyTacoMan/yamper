@@ -1,8 +1,8 @@
 """Safe software updates from the git checkout Yamper runs from.
 
-An update is a fast-forward of the current branch. If the new code cannot be
-imported afterwards, the checkout is put back exactly where it was. Nothing is ever
-written outside the repository, and local changes stop an update before it starts.
+An update fast-forwards the current branch when the software on the device changes.
+If the new code cannot be imported afterwards, the checkout is restored. Local changes
+stop an update before it starts.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,7 +24,7 @@ PIP_TIMEOUT = 1200.0
 MAX_STARTS = 2  # a new version may crash this often before the old one comes back
 HEALTHY_SECONDS = 60.0
 NEWS = 5  # how many changes the website shows
-CODE = "software"  # the rest of the repository does not run on Yamper
+SOFTWARE_PATHS = ("software", ":(exclude,glob,icase)software/**/*.md")
 REQUIREMENTS = ("software/requirements.txt", "software/requirements-hw.txt")
 
 
@@ -48,20 +47,17 @@ class UpdateManager:
         runner: Callable[..., Any] | None = None,
         python: str | None = None,
         verifier: Callable[[], bool] | None = None,
-        clock: Callable[[], float] = time.monotonic,
     ):
         self.repo = Path(repo)
         self.remote = remote
         self._runner = runner or _default_runner
         self._python = python or sys.executable
         self._verifier = verifier or self._import_new_code
-        self._clock = clock
         self._lock = threading.Lock()
         self._updating = False
         self._message = ""
         self._failed = False
         self._last_check: dict[str, Any] | None = None
-        self._updated_at = 0.0
         self.news: list[str] = []  # what a newer version changes, newest first
 
     # --- git helpers ---
@@ -96,6 +92,36 @@ class UpdateManager:
     def _commit(self, ref: str) -> str:
         code, out, _ = self._git("rev-parse", "--short", ref)
         return out if code == 0 else ""
+
+    def _fetch_target(self, branch: str) -> str:
+        remote = self._remote()
+        if self._git("fetch", "--quiet", remote)[0]:
+            raise UpdateError("Could not reach the update server.")
+        code, target, _ = self._git("rev-parse", "--verify", f"{remote}/{branch}^{{commit}}")
+        if code or not target:
+            raise UpdateError("The update server does not have this branch.")
+        return target
+
+    def _software_changed(self, current: str, target: str) -> bool:
+        code, paths, _ = self._git("diff", "--name-only", current, target, "--", *SOFTWARE_PATHS)
+        if code:
+            raise UpdateError("Could not compare versions.")
+        return bool(paths)
+
+    def _software_behind(self, current: str, target: str) -> int:
+        if not self._software_changed(current, target):
+            return 0
+        code, count, _ = self._git(
+            "rev-list", "--count", f"{current}..{target}", "--", *SOFTWARE_PATHS
+        )
+        if code or not count.isdigit():
+            raise UpdateError("Could not compare versions.")
+        return int(count)
+
+    def _was_undone(self, target: str) -> bool:
+        saved = undone_update()
+        previous = self._commit(saved) if saved else ""
+        return bool(previous and not self._software_changed(previous, target))
 
     def summary(self) -> dict[str, Any]:
         """Cheap information for the support file, no network."""
@@ -145,25 +171,19 @@ class UpdateManager:
             branch = self._branch()
             result["branch"] = branch
             result["current"] = self._commit("HEAD")
-            remote = self._remote()
-            code, _, _ = self._git("fetch", "--quiet", remote)
-            if code != 0:
-                result["error"] = "Could not reach the update server. Check WiFi and try again."
-                return result
-            target = f"{remote}/{branch}"
-            code, latest, _ = self._git("rev-parse", "--short", target)
-            if code != 0 or not latest:
-                result["error"] = "The update server does not have this branch."
-                return result
-            result["latest"] = latest
-            code, count, _ = self._git("rev-list", "--count", f"HEAD..{target}")
-            behind = int(count) if code == 0 and count.isdigit() else 0
-            result["behind"] = behind
-            result["available"] = behind > 0
-            code, log, _ = self._git("log", "--format=%h %s", "-n", "20", f"HEAD..{target}")
-            if code == 0 and log:
-                result["changes"] = log.splitlines()
+            target = self._fetch_target(branch)
+            result["latest"] = self._commit(target)
+            behind = self._software_behind("HEAD", target)
+            if behind and not self._was_undone(target):
+                code, log, _ = self._git(
+                    "log", "--format=%h %s", "-n", "20", f"HEAD..{target}", "--", *SOFTWARE_PATHS
+                )
+                if code:
+                    raise UpdateError("Could not read the changes. Try again.")
+                result.update(behind=behind, available=True, changes=log.splitlines())
             result["checked"] = True
+        except UpdateError as exc:
+            result["error"] = str(exc)
         except Exception as exc:
             result["error"] = f"Update check failed: {type(exc).__name__}"
         finally:
@@ -191,15 +211,7 @@ class UpdateManager:
             found = self.check()
             if not found["checked"]:
                 return str(found["error"])
-            self.news = []
-            if found["available"] and undone_update() != found["latest"]:
-                target = f"{self._remote()}/{found['branch']}"
-                status, log, _ = self._git(
-                    "log", "--format=%s", "-n", str(NEWS), f"HEAD..{target}", "--", CODE
-                )
-                if status:
-                    return "Could not read the changes. Try again."
-                self.news = [line[:100] for line in log.splitlines()]
+            self.news = [line.partition(" ")[2][:100] for line in found["changes"][:NEWS]]
             return ""
         finally:
             self._lock.release()
@@ -207,13 +219,11 @@ class UpdateManager:
     def look_soon(self) -> None:
         threading.Thread(target=self.look, name="update-look", daemon=True).start()
 
-    def install(self) -> tuple[bool, str]:
-        """Fetch and fast-forward. Returns (ok, message safe to show the owner)."""
+    def install(self, *, restart: Callable[[], Any] | None = None) -> tuple[bool, str]:
+        """Install changed software and request a restart only after a successful update."""
         if not self._lock.acquire(blocking=False):
             return False, "An update is already running."
-        self._updating = True
         self._failed = False
-        self._message = "Updating..."
         old = ""
         try:
             if not self._is_repo():
@@ -223,27 +233,21 @@ class UpdateManager:
                 return self._fail("Could not read the git status.")
             if status:
                 return self._fail("The code folder has local changes, so the update was skipped.")
-            try:
-                branch = self._branch()
-            except UpdateError as exc:
-                return self._fail(str(exc))
+            branch = self._branch()
             code, old, _ = self._git("rev-parse", "HEAD")
             if code != 0:
                 return self._fail("Could not find the current version.")
-            remote = self._remote()
-            code, _, _ = self._git("fetch", "--quiet", remote)
-            if code != 0:
-                return self._fail("Could not reach the update server.")
-            target = f"{remote}/{branch}"
-            code, count, _ = self._git("rev-list", "--count", f"HEAD..{target}")
-            if code != 0:
-                return self._fail("Could not compare versions.")
-            if count == "0":
-                self._message = "Yamper is already up to date."
+            target = self._fetch_target(branch)
+            if not self._software_behind(old, target):
+                self.news = []
+                self._message = "Yamper software is already up to date."
                 return True, self._message
-            if undone_update() and undone_update() == self._commit(target):
+            if self._was_undone(target):
+                self.news = []
                 self._message = "The newest version did not work here, so I wait for the next one."
                 return True, self._message
+            self._updating = True
+            self._message = "Updating..."
             code, _, _ = self._git("merge", "--ff-only", target)
             if code != 0:
                 self._git("reset", "--hard", old)
@@ -255,11 +259,12 @@ class UpdateManager:
                 self._git("reset", "--hard", old)
                 return self._fail("The new version did not start, so the update was undone.")
             short = self._commit("HEAD")
-            self._updated_at = self._clock()
             _pending_file().save({"old": old, "new": short, "starts": 0})
             self.news = []
-            self._message = f"Updated to {short}. Restarting..."
-            return True, self._message
+            message = f"Updated to {short}. Restarting..."
+            self._message = message
+        except UpdateError as exc:
+            return self._fail(str(exc))
         except Exception as exc:
             if old:
                 self._git("reset", "--hard", old)
@@ -267,6 +272,12 @@ class UpdateManager:
         finally:
             self._updating = False
             self._lock.release()
+        if restart is not None:
+            try:
+                restart()
+            except Exception as exc:
+                print(f"restart after update failed: {type(exc).__name__}")
+        return True, message
 
     def _install_requirements(self, old: str) -> bool:
         """Install packages only when the lists changed; that takes minutes on the Pi."""
@@ -314,17 +325,10 @@ class UpdateManager:
         return int(getattr(result, "returncode", 1)) == 0
 
     def install_and_restart(self, restart: Callable[[], Any]) -> None:
-        """Run an update in the background and call ``restart`` when it succeeded."""
-
-        def work() -> None:
-            ok, _ = self.install()
-            if ok and self._updated_at:
-                try:
-                    restart()
-                except Exception as exc:
-                    print(f"restart after update failed: {type(exc).__name__}")
-
-        threading.Thread(target=work, name="update", daemon=True).start()
+        """Run the firmware check and any resulting installation in the background."""
+        threading.Thread(
+            target=self.install, kwargs={"restart": restart}, name="update", daemon=True
+        ).start()
 
 
 # --- Going back when a new version keeps crashing ---

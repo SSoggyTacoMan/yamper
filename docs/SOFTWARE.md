@@ -40,9 +40,9 @@ Python 3.11 or newer. One process, one main loop.
 
 ## Updates
 
-Open Settings → Updates and choose **Look now**. Yamper checks its configured Git remote and branch (normally GitHub, `SSoggyTacoMan/yamper` on `main`). It shows up to five recent changes under `software/`. **Update now** fetches the latest branch tip at installation time. Older firmware can update directly before it supports the change list. Keep the checkout clean and use a trusted remote.
+Open Settings → Updates and choose **Look now**. Yamper checks its configured Git remote and branch (normally GitHub, `SSoggyTacoMan/yamper` on `main`). It offers an update when the branch tip changes files under `software/` other than Markdown. It shows up to five relevant commits. Documentation-only and website-only pushes leave the robot on its current checkout. The website has its own [deployment process](WEBSITE.md#putting-it-online).
 
-At night between 3 and 5, while it charges and nobody has talked for half an hour, Yamper fetches the newest version of the branch, installs new packages if there are any, checks that the code loads, and restarts. When the new version crashes twice before it has run for a minute, the old one comes back, and the broken one is not tried again. It also asks GitHub every six hours whether there is something newer. The website then shows what changed, with a button to install it at once. An update cannot change files outside the repository; the self-test says when `install.sh` has to run again.
+Between 3 and 5 at night, while charging and idle for half an hour, Yamper checks for a firmware update. **Update now** runs the same check immediately. When firmware changes, Yamper fast-forwards to the fetched tip, installs any updated dependencies, verifies that the code loads, and restarts. If the new software keeps crashing on startup, Yamper returns to the previous version and waits until the firmware changes again. Yamper also checks GitHub every six hours for the dashboard. Keep the checkout clean and use a trusted remote. The self-test says when `install.sh` needs to run again.
 
 ## Try things on a laptop
 

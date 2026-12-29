@@ -2,7 +2,6 @@ import json
 import os
 import subprocess
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -54,9 +53,14 @@ def repos(tmp_path):
     return SimpleNamespace(origin=origin, seed=seed, robot=robot)
 
 
-def advance(repos, message="Add a feature"):
-    (repos.seed / "file.txt").write_text(message + "\n")
-    git(repos.seed, "add", "file.txt")
+FIRMWARE_FILE = "software/yamper/feature.py"
+
+
+def advance(repos, message="Add a feature", *, path=FIRMWARE_FILE):
+    file = repos.seed / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f"# {message}\n")
+    git(repos.seed, "add", path)
     git(repos.seed, "commit", "-m", message)
     git(repos.seed, "push", "origin", "main")
 
@@ -79,48 +83,50 @@ def test_update_check_and_fast_forward_install(repos):
     assert "Add a feature" in result["changes"][0]
     ok, message = updater.install()
     assert ok and "Updated to" in message
-    assert (repos.robot / "file.txt").read_text() == "Add a feature\n"
+    assert (repos.robot / FIRMWARE_FILE).read_text() == "# Add a feature\n"
     assert git(repos.robot, "rev-parse", "HEAD") == git(repos.seed, "rev-parse", "HEAD")
     ok, message = updater.install()
     assert ok and "up to date" in message
     assert updater.updating is False
 
 
-def code(repos, message):
-    (repos.seed / "software").mkdir(exist_ok=True)
-    (repos.seed / "software" / "code.py").write_text(f"# {message}\n")
-    git(repos.seed, "add", "-A")
-    git(repos.seed, "commit", "-m", message)
-    git(repos.seed, "push", "origin", "main")
-
-
 def test_update_looks_for_news_without_installing(repos):
     updater = manager(repos)
     assert updater.look() == "" and updater.state == "ok"
-    advance(repos, "Only the website changed")
+    advance(repos, "Only the website changed", path="site/web/page.js")
     assert updater.look() == "" and updater.state == "ok" and updater.news == []
-    code(repos, "Learn to whistle")
-    code(repos, "x" * 200)
+    advance(repos, "Learn to whistle")
+    advance(repos, "x" * 200)
+    advance(repos, "Update the buying guide", path="docs/BOM.md")
     before = git(repos.robot, "rev-parse", "HEAD")
+    result = updater.check()
+    assert result["behind"] == 2 and result["available"]
     assert updater.look() == "" and updater.state == "ready"
     assert updater.news == ["x" * 100, "Learn to whistle"]
     assert git(repos.robot, "rev-parse", "HEAD") == before
     assert updater.install()[0] and updater.news == [] and updater.state == "ok"
+    assert git(repos.robot, "rev-parse", "HEAD") == git(repos.seed, "rev-parse", "HEAD")
 
 
 def test_update_does_not_offer_a_version_that_was_undone(repos):
-    code(repos, "A mistake")
+    advance(repos, "A mistake")
     short = git(repos.seed, "rev-parse", "--short", "HEAD")
     update._pending_file().save({"undone": short})
     updater = manager(repos)
     assert updater.look() == "" and updater.news == []
-    code(repos, "The repair")
+    advance(repos, "Only the website changed", path="site/web/page.js")
+    assert updater.look() == "" and updater.news == []
+    before = git(repos.robot, "rev-parse", "HEAD")
+    ok, message = updater.install()
+    assert ok and "did not work" in message
+    assert git(repos.robot, "rev-parse", "HEAD") == before
+    advance(repos, "The repair")
     assert updater.look() == "" and updater.news == ["The repair", "A mistake"]
 
 
 def test_update_look_says_when_it_cannot(repos):
     updater = manager(repos)
-    code(repos, "Something")
+    advance(repos, "Something")
     updater.look()
     git(repos.robot, "remote", "set-url", "origin", str(repos.origin) + "-gone")
     assert "Could not reach" in updater.look()
@@ -134,11 +140,11 @@ def test_update_rolls_back_when_new_code_does_not_verify(repos):
     ok, message = updater.install()
     assert not ok and "undone" in message
     assert git(repos.robot, "rev-parse", "HEAD") == old
-    assert not (repos.robot / "file.txt").exists()
+    assert not (repos.robot / FIRMWARE_FILE).exists()
     # A working verifier can then install it.
     updater._verifier = lambda: True
     assert updater.install()[0] is True
-    assert (repos.robot / "file.txt").exists()
+    assert (repos.robot / FIRMWARE_FILE).exists()
 
 
 def test_update_refuses_dirty_checkout(repos):
@@ -147,7 +153,7 @@ def test_update_refuses_dirty_checkout(repos):
     updater = manager(repos)
     ok, message = updater.install()
     assert not ok and "local changes" in message
-    assert not (repos.robot / "file.txt").exists()
+    assert not (repos.robot / FIRMWARE_FILE).exists()
 
 
 def test_update_non_git_directory(tmp_path):
@@ -183,13 +189,38 @@ def test_update_detached_head_and_install_and_restart(repos):
     updater = manager(repos)
     updater.install_and_restart(called.set)
     assert called.wait(60.0)  # several git steps, which a busy computer does slowly
-    assert updater._updated_at > 0
-    # No update means no restart.
-    event = threading.Event()
-    updater._updated_at = 0.0
-    updater.install_and_restart(event.set)
-    time.sleep(0.2)
-    assert not event.is_set()
+    assert git(repos.robot, "rev-parse", "HEAD") == git(repos.seed, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("path", ["docs/V2_PLAN.md", "software/README.md", "site/web/page.js"])
+def test_update_ignores_non_firmware_changes_after_a_real_update(repos, path):
+    restarts = []
+    updater = manager(repos)
+    advance(repos)
+    assert updater.install(restart=lambda: restarts.append(True))[0]
+    before = git(repos.robot, "rev-parse", "HEAD")
+    pending = update._pending_file().load()
+    for next_commit in (False, True):
+        if next_commit:
+            advance(repos, "No firmware change", path=path)
+        result = updater.check()
+        assert result["checked"] and not result["available"]
+        assert result["changes"] == [] and result["behind"] == 0
+        assert updater.install(restart=lambda: restarts.append(True))[0]
+        assert restarts == [True]
+        assert git(repos.robot, "rev-parse", "HEAD") == before
+        assert update._pending_file().load() == pending
+
+
+def test_update_ignores_firmware_changes_reverted_before_install(repos):
+    advance(repos)
+    git(repos.seed, "revert", "--no-edit", "HEAD")
+    git(repos.seed, "push", "origin", "main")
+    before = git(repos.robot, "rev-parse", "HEAD")
+    updater = manager(repos)
+    assert not updater.check()["available"]
+    assert updater.install()[0]
+    assert git(repos.robot, "rev-parse", "HEAD") == before
 
 
 def test_update_that_keeps_crashing_is_undone(repos, capsys):
