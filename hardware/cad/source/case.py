@@ -1,4 +1,4 @@
-"""Yamper V12: the printed parts.
+"""Yamper V1: the printed parts.
 
 Two big pieces and six small ones, all held by the same M3 x 8 screw:
 
@@ -49,6 +49,9 @@ from parts import (
     EYE_X,
     EYE_Z,
     FACE,
+    GLASS_ABOVE,
+    GLASS_H,
+    GLASS_W,
     MIC_D,
     MIC_T,
     MIC_X,
@@ -81,13 +84,21 @@ HEAD = 6.4  # room for its head
 BOSS = 7.0
 SCREW_LENGTH = 8.0
 
-WINDOW = (23.2, 12.4)  # a little bigger than the picture
+WINDOW = (31.6, 16.8)
+WINDOW_RADIUS = 1.2
 EYE_CLAMP_Y = FACE + 3.6  # OLED of at most 3.2 mm plus squeezed foam
 SPEAKER_CLAMP_Y = FACE + SPEAKER[2] + 0.5  # 6.2 to 6.5 mm plus squeezed foam
 MIC_CLAMP_Y = FACE + 2.0 + MIC_T - 0.2
 
 COLUMN_X, COLUMN_LOW, COLUMN_HIGH = W / 2 - WALL - 3.8, WALL + 3.8, H - WALL - 3.8
-EYE_SCREWS = ((0.0, EYE_Z), (39.3, EYE_Z), (-39.3, EYE_Z))
+# Leave the sides of both boards free. Upper ears pass inside the dial well.
+EYE_TOP = EYE_Z + OLED_PINS_TO_PICTURE
+EYE_BOTTOM = EYE_TOP - OLED_H
+EYE_SCREWS = tuple(
+    (side * x, z)
+    for side in (-1, 1)
+    for x, z in ((EYE_X - 11.5, EYE_TOP + 5), (EYE_X + 3.5, EYE_BOTTOM - 5))
+)
 SPEAKER_SCREWS = ((-22.5, 19.0), (22.5, 19.0))
 MIC_SCREW = (MIC_X, MIC_Z - 12.6)
 KEEPER_SCREWS = ((-32.2, 12.0), (32.2, 12.0))
@@ -162,7 +173,10 @@ def body() -> Part:
     rim_w, rim_h = w + 2 * FIT, h + 2 * FIT
     pocket = Pos(0, MOUTH_Z) * (Rectangle(rim_w + 3, rim_h + 3) - Rectangle(rim_w, rim_h))
     pocket -= Pos(0, MOUTH_Z + rim_h / 2) * Rectangle(12, 6)  # for the wire
-    part += slab(pocket, (FACE - 0.01, FACE + 4))
+    # Recess the upper lip and both shoulders under the eye clamp.
+    part += slab(pocket, (FACE - 0.01, FACE + 4)) - box(
+        (-rim_w, rim_w), (EYE_CLAMP_Y - 0.6, FACE + 4.1), (EYE_BOTTOM - 10, MOUTH_Z + rim_h / 2 + 2)
+    )
     for x, z in SPEAKER_SCREWS:
         part += rod(BOSS, (FACE - 0.01, SPEAKER_CLAMP_Y), x, z) - box(
             (-rim_w / 2, rim_w / 2), (0, 20), (0, H)
@@ -220,18 +234,21 @@ def knob() -> Part:
 
 
 def _eye(part: Part, x: float) -> Part:
-    top = EYE_Z + OLED_PINS_TO_PICTURE
-    middle = top - OLED_H / 2
-    w, h = OLED_W + 2 * FIT, OLED_H + 2 * FIT
-    frame = Pos(x, middle) * (Rectangle(w + 3, h + 3) - Rectangle(w, h))
-    frame -= Pos(x, top) * Rectangle(16, 8)  # pins
-    frame -= Pos(x, top - OLED_H) * Rectangle(18, 8)  # the ribbon that folds around the board
-    part += slab(frame, (FACE - 0.01, FACE + 2.4))
+    # Only the glass enters this shallow seat. Both PCB sizes overhang the rails.
+    # Gaps clear the solder joints at the top and the folded ribbon at the bottom.
+    top = EYE_Z + GLASS_ABOVE
+    w, h = GLASS_W + 2 * FIT, GLASS_H + 2 * FIT
+    frame = Pos(x, top - GLASS_H / 2) * (Rectangle(w + 3, h + 3) - Rectangle(w, h))
+    frame -= Pos(x, top) * Rectangle(16, 8)
+    frame -= Pos(x, top - GLASS_H) * Rectangle(18, 8)
+    part += slab(frame, (FACE - 0.01, FACE + 1.0))
     # Solder joints of the pins stick out on the glass side.
-    part -= box((x - 6.5, x + 6.5), (FACE - 0.8, FACE + 0.01), (top - 3.6, top + 0.3))
+    part -= box((x - 6.5, x + 6.5), (FACE - 0.8, FACE + 0.01), (EYE_TOP - 3.6, EYE_TOP + 0.5))
     # The window follows the picture. It opens up to the outside like an eye socket.
-    window = slab(Pos(x, EYE_Z) * RectangleRounded(*WINDOW, 2.0), (-1, FACE + 0.01))
-    socket = extrude(FRONT * Pos(x, EYE_Z) * RectangleRounded(*WINDOW, 2.0), 2.4, taper=-45)
+    window = slab(Pos(x, EYE_Z) * RectangleRounded(*WINDOW, WINDOW_RADIUS), (-1, FACE + 0.01))
+    socket = extrude(
+        FRONT * Pos(x, EYE_Z) * RectangleRounded(*WINDOW, WINDOW_RADIUS), 2.4, taper=-45
+    )
     return part - window - Pos(0, 2.4, 0) * socket
 
 
@@ -394,16 +411,20 @@ def _amplifier(part: Part) -> Part:
 
 def eye_clamp() -> Part:
     y = (EYE_CLAMP_Y, EYE_CLAMP_Y + 2.4)
-    top = EYE_Z + OLED_PINS_TO_PICTURE
-    middle = top - OLED_H / 2
-    sketch = Pos(0, middle) * RectangleRounded(2 * (EYE_X + OLED_W / 2), OLED_H - 0.6, 3)
+    # Side rails carry foam on the bare PCB edges. The lower bridge goes around
+    # the ribbon, and the header opening lets the clamp come off over the plugs.
+    middle = (EYE_TOP + EYE_BOTTOM) / 2
+    sketch = Pos(0, middle) * RectangleRounded(2 * EYE_X + OLED_W, OLED_H - 1, 3)
     for x, z in EYE_SCREWS:
         sketch += Pos(x, z) * Circle(4.3)
+        inward = 1 if z < middle else -1
+        sketch += Pos(x, z + inward * 4) * Rectangle(8.6, 8)
     for side in (-1, 1):
         x = side * EYE_X
-        sketch += Pos(side * 36, EYE_Z) * Rectangle(8, 8.6)
-        sketch -= Pos(x, middle - 0.5) * RectangleRounded(20.5, 20, 2)
-        sketch -= Pos(x, top) * Rectangle(14, 14)
+        sketch += Pos(x, EYE_BOTTOM) * RectangleRounded(30, 7, 2)
+        sketch -= Pos(x, middle) * RectangleRounded(26, 27, 2)
+        sketch -= Pos(x, EYE_TOP) * Rectangle(14, 12)
+        sketch -= Pos(x, EYE_BOTTOM + 2) * Rectangle(17, 7)
     part = slab(sketch, y)
     # Thicker around the screws: otherwise an 8 mm screw would reach the face.
     for x, z in EYE_SCREWS:
@@ -453,9 +474,9 @@ def keeper() -> Part:
     return part
 
 
-def fit_test() -> Part:
+def fit_test(shell: Part) -> Part:
     """The first 10 mm of the body: the whole face in a quarter of the time."""
-    return body() & box((-W, W), (-1, 10), (-1, H + 1))
+    return shell & box((-W, W), (-1, 10), (-1, H + 1))
 
 
 # Name, function, and how to turn it so that the flat side is on the printer.

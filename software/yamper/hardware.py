@@ -263,7 +263,7 @@ class FakeSpeaker:
 
 
 def pack_pages(image: Any) -> bytes:
-    """Convert a 1-bit image to SSD1306 memory: 8 pixels per byte, top pixel first.
+    """Convert a 1-bit image to SH1106 memory: 8 pixels per byte, top pixel first.
 
     Luma does this pixel by pixel in Python, which would cost most of a core at the
     frame rate of the eyes. Pillow can do it in one go.
@@ -293,10 +293,10 @@ def changed_window(old: bytes, new: bytes, width: int) -> tuple[int, int, int, i
 
 
 class OledDisplay:
-    """An SSD1306 that only sends what changed and comes back after a loose wire."""
+    """An SH1106 that only sends what changed and comes back after a loose wire."""
 
     RETRY_SECONDS = 5.0
-    _COLUMN_RANGE, _PAGE_RANGE = 0x21, 0x22
+    _COLUMN_OFFSET = 2  # The 128 visible columns occupy 2..129 of 132 RAM columns.
 
     def __init__(self, address: int, factory: Callable[[int], Any] | None = None):
         self.address = address
@@ -311,9 +311,9 @@ class OledDisplay:
     @staticmethod
     def _open_luma(address: int) -> Any:
         from luma.core.interface.serial import i2c
-        from luma.oled.device import ssd1306
+        from luma.oled.device import sh1106
 
-        return ssd1306(
+        return sh1106(
             i2c(port=config.I2C_PORT, address=address),
             width=config.OLED_WIDTH,
             height=config.OLED_HEIGHT,
@@ -368,12 +368,14 @@ class OledDisplay:
         else:
             window = (0, width - 1, 0, len(data) // width - 1)
         first, last, top, bottom = window
-        part = b"".join(
-            data[page * width + first : page * width + last + 1] for page in range(top, bottom + 1)
-        )
+        column = first + self._COLUMN_OFFSET
         try:
-            self._device.command(self._COLUMN_RANGE, first, last, self._PAGE_RANGE, top, bottom)
-            self._device.data(list(part))
+            for page in range(top, bottom + 1):
+                start, end = page * width + first, page * width + last + 1
+                if self._shown[start:end] == data[start:end]:
+                    continue
+                self._device.command(0xB0 | page, column & 0x0F, 0x10 | (column >> 4))
+                self._device.data(list(data[start:end]))
             self._shown = data
         except Exception as exc:
             self._failed(exc)

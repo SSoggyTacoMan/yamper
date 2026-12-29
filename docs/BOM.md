@@ -11,7 +11,7 @@ See the [V1 Netherlands buying guide](V1_BUYING_GUIDE.md) for retailer links, ar
 | 1 | Raspberry Pi Zero 2 **WH** | WH: the pins are already on it |
 | 1 | PiSugar 3, 1200 mAh | Not the Plus or Air. Its 4 small screws are in the box |
 | 1 | microSD card, 32 GB | A known brand; this is what usually breaks first |
-| 2 | OLED 0.96 inch, SSD1306, I2C, 4 pins | Board of about 27.5 x 27.8 mm. The back must have a resistor to choose address `0x3D` |
+| 2 | [1.3 inch white SH1106 OLED](https://www.tinytronics.nl/en/displays/oled/1.3-inch-oled-display-128%2A64-pixels-white-i2c), 128 × 64, I2C, 4 pins | TinyTronics 001709, ZJY130I0400WG01. Adjustable to `0x3D`. Check [glass and board dimensions](../hardware/docs/DESIGN.md#eye-alignment) before substituting |
 | 1 | INMP441 microphone, round, 14 mm | With **loose pins**, because they have to be soldered on the other side than usual |
 | 1 | MAX98357A amplifier | About 18 x 19 mm, with a screw block for the speaker |
 | 1 | Speaker 3525, 4 ohm, 3 W | A closed box of 35 x 25 mm, 6.2 to 6.5 mm thick |
@@ -23,9 +23,9 @@ See the [V1 Netherlands buying guide](V1_BUYING_GUIDE.md) for retailer links, ar
 
 | Count | Part | For |
 |---|---|---|
-| 13 | M3 x 8 self-tapping screw for plastic | The whole case: 4 back, 3 eye clamp, 2 speaker clamp, 2 keeper, 1 mic clamp, 1 amp clamp |
+| 14 | M3 x 8 self-tapping screw for plastic | The whole case: 4 back, 4 eye clamp, 2 speaker clamp, 2 keeper, 1 mic clamp, 1 amp clamp |
 | 27 | Jumper wire, female to female, 20 cm | See [WIRING.md](WIRING.md); buy a pack of 40 |
-| 1 roll | Double-sided or soft foam tape, 1 mm thick | Eyes, microphone and speaker |
+| 1 roll | Double-sided or soft foam tape, 1 mm thick | Eyes, microphone and speaker. Add 0.5 mm soft foam for thin OLED boards if needed |
 | 1 strip | Soft foam, 2 to 3 mm | Under the battery |
 | 4 | Rubber feet, 8 mm wide, about 2 mm thick | Bottom |
 | 1 | Small cable tie, up to 2.5 mm wide | Wires on the drawer |

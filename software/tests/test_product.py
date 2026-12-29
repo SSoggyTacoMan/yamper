@@ -126,3 +126,31 @@ def test_settings_in_the_documents_are_real():
     extra = {"AUDIO_PROVIDER", "SENTRY_DSN", "YAMPER_STATE_DIR", "YAMPER_SITE"}
     for name in re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=", example, re.M):
         assert name in names | extra or name.startswith("SENTRY_"), name
+
+
+def test_fit_pattern_reaches_every_edge_on_both_displays(monkeypatch):
+    align = _load(Path("software/tools/align_eyes.py"))
+    frames = {}
+
+    class Screen:
+        connected = True
+
+        def __init__(self, address):
+            self.address = address
+            frames[address] = []
+
+        def display(self, image):
+            frames[self.address].append(image)
+
+    monkeypatch.setattr(align, "OledDisplay", Screen)
+    monkeypatch.setattr(align.time, "sleep", lambda _: None)
+    assert align.main() == 0
+    for address, label in ((config.OLED_LEFT_ADDR, "L"), (config.OLED_RIGHT_ADDR, "R")):
+        pattern, cleared = frames[address]
+        assert pattern.tobytes() == align.target(label).tobytes()
+        assert pattern.size == (128, 64)
+        for x in (0, 63, 127):
+            assert all(pattern.getpixel((x, y)) for y in range(64))
+        for y in (0, 31, 63):
+            assert all(pattern.getpixel((x, y)) for x in range(128))
+        assert not cleared.getbbox()

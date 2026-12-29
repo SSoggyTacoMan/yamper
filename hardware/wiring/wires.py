@@ -96,8 +96,8 @@ def diagram() -> str:
         )
 
     boxes = {
-        "Left eye": (40, 84, "0.96 inch OLED, address 0x3C"),
-        "Right eye": (40, 250, "0.96 inch OLED, address 0x3D"),
+        "Left eye": (40, 84, "1.3 inch SH1106, address 0x3C"),
+        "Right eye": (40, 250, "1.3 inch SH1106, address 0x3D"),
         "Button": (40, 416, "16 mm, ring for 3 to 6 V"),
         "Microphone": (940, 150, "INMP441. Join L/R to GND on the board"),
         "Amplifier": (940, 372, "MAX98357A. Speaker on the screws"),

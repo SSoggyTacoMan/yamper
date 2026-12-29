@@ -2,7 +2,7 @@
 
 This finds parts that are in the same place, a drawer that gets stuck, screws that come out
 of the face and shapes that cannot be printed. It cannot find a part that is a different
-size than its datasheet says. For that there is the fit test in docs/HARDWARE.md.
+size than its datasheet says. For that there is the fit test in hardware/docs/PRINTING.md.
 """
 
 from __future__ import annotations
@@ -13,15 +13,13 @@ import case
 import numpy as np
 import parts
 import trimesh
-from build123d import Part, Pos
+from build123d import Axis, Part, Pos, extrude
 
 BED = 180.0  # Bambu Lab A1 mini
 TOUCHING = 0.5  # cubic millimetres that may overlap: rounding, and foam that is squeezed
 
 # A clamp sits a hair lower than its part, so that it presses. Solder joints sink in foam.
 PRESSED = {
-    ("body", "OLED left"),
-    ("body", "OLED right"),
     ("mic_clamp", "microphone"),
     ("amp_clamp", "amplifier"),
 }
@@ -29,8 +27,8 @@ PRESSED = {
 
 def bought() -> dict[str, dict[str, Part]]:
     in_body = {
-        "OLED left": parts.oled(1),
-        "OLED right": parts.oled(-1),
+        "OLED left": parts.oled(-1),
+        "OLED right": parts.oled(1),
         "speaker": parts.speaker(),
         "microphone": parts.microphone(),
         "button": parts.button(case.H),
@@ -131,17 +129,38 @@ def screw_tips() -> list[str]:
     ]
 
 
-def eyes() -> list[str]:
-    """The whole picture must be visible, and the window must stay on the glass."""
+def eyes(printed: dict[str, Part]) -> list[str]:
+    """Check all four pixel corners through the actual chamfered sockets at full play."""
     problems = []
-    sideways = (case.WINDOW[0] - parts.PICTURE[0]) / 2
-    upwards = (case.WINDOW[1] - parts.PICTURE[1]) / 2
-    if min(sideways, upwards) < case.FIT:
-        problems.append("a loose OLED can hide the edge of its picture")
-    glass_below = 4.27 + 19.26 - parts.OLED_PINS_TO_PICTURE
-    glass_above = parts.OLED_PINS_TO_PICTURE - 4.27
-    if case.WINDOW[1] / 2 + case.FIT > min(glass_above, glass_below):
-        problems.append("the edge of the OLED glass is visible")
+    # The dial well is moulded into the shell. Slide the whole clamp through the
+    # open back, then drive the four screws before fitting the button and encoder.
+    clamp = printed["eye_clamp"]
+    front = clamp.faces().sort_by(Axis.Y)[0]
+    travel = extrude(front, amount=case.RIM - case.EYE_CLAMP_Y, dir=(0, 1, 0))
+    if overlap(printed["body"], travel) > 1e-6:
+        problems.append("the eye clamp cannot slide straight in through the back")
+    for x, z in case.EYE_SCREWS:
+        access = parts.rod(case.HEAD, (case.EYE_CLAMP_Y + 3.4, case.RIM + 1), x, z)
+        if overlap(printed["body"], access) > 1e-6:
+            problems.append(f"no screwdriver access to the eye screw at {x}, {z}")
+    # Allow for the glass sliding in the seat and the drawing's ±0.3 mm tolerance.
+    drift = case.FIT + 0.3
+    if case.WINDOW[0] / 2 + drift > parts.GLASS_W / 2 or case.WINDOW[1] / 2 + drift > min(
+        parts.GLASS_ABOVE, parts.GLASS_H - parts.GLASS_ABOVE
+    ):
+        problems.append("the window exposes an edge of the glass")
+    for side in (-1, 1):
+        x, z = side * parts.EYE_X, parts.EYE_Z
+        w, h = (size / 2 + drift for size in parts.PICTURE)
+        sight = parts.box((x - w, x + w), (-1, parts.FACE + 0.01), (z - h, z + h))
+        if overlap(printed["body"], sight) > 1e-6:
+            problems.append(f"the window at x={x} clips the active area")
+        for size in (parts.OLED_NOMINAL, (parts.OLED_W, parts.OLED_H)):
+            for thickness in (parts.OLED_THIN, parts.OLED_THICK):
+                module = parts.oled(side, thickness, size)
+                for name in ("body", "eye_clamp"):
+                    if overlap(printed[name], module) > 1e-6:
+                        problems.append(f"OLED {size} x {thickness} at x={x} hits {name}")
     return problems
 
 

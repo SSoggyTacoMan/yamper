@@ -1,10 +1,28 @@
 // Checks that need no browser: the colours on every background, and the eyes of page and robot.
 import { readFileSync as read } from 'node:fs';
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { partGeometry, screenMesh } from '../web/model.js';
 import { contrast, distance, icon, stage, theme, THEMED } from '../web/colour.js';
 import { REPO, SITE } from './world.mjs';
 
 let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', what, more); };
 const css = read(`${SITE}web/style.css`, 'utf8'), app = read(`${SITE}web/app.js`, 'utf8'), face = read(`${SITE}web/face.js`, 'utf8'), python = read(`${REPO}software/yamper/face.py`, 'utf8'), config = read(`${REPO}software/yamper/config.py`, 'utf8');
+// Trace the actual site meshes from the front. Each screen must be visible through
+// the case, just in front of its own glass, including at the four corner pixels.
+const shell = new Mesh(partGeometry('body'), new MeshBasicMaterial({ side: DoubleSide }));
+for (const [i, side] of ['left', 'right'].entries()) {
+  const screen = screenMesh(i), glass = new Mesh(partGeometry('OLED_' + side));
+  screen.updateMatrixWorld();
+  const { width, height } = screen.geometry.parameters;
+  ok(`V1 ${side} screen dimensions and centre`, width === 29.42 && height === 14.7 && screen.position.x === (i ? 20 : -20) && screen.position.z === 62);
+  for (const x of [-63.5, 63.5]) for (const z of [-31.5, 31.5]) {
+    const origin = new Vector3(screen.position.x + width * x / 128, -1, screen.position.z + height * z / 64);
+    const ray = new Raycaster(origin, new Vector3(0, 1, 0));
+    const [pixel, panel] = ray.intersectObjects([shell, screen, glass]);
+    ok(`V1 ${side} corner ${x},${z} clears the shell`, pixel?.object === screen && panel?.object === glass && panel.distance - pixel.distance < .1);
+  }
+}
+
 const tones = [...css.matchAll(/(?:\[data-tone=(\w+)\]|:root)\{[^}]*?--stage:(#\w+);--stage-ink:(#\w+)/g)].map(m => [m[1] || 'normal', m[2], m[3]]);
 ok('all backgrounds are found, light and dark', tones.length === 18, tones.length);
 

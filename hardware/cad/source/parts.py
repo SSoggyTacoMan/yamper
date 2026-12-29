@@ -5,8 +5,8 @@ Sizes are millimetres. Where they come from:
 - PiSugar 3 and Pi Zero: measured in PiSugar's own 3D models (github.com/PiSugar/PiSugar,
   folder model3) and the Raspberry Pi mechanical drawing. Battery: 903052 cell, 10 mm with
   its wrap, held by a magnet.
-- OLED: GME12864-11 datasheet. The picture is NOT in the middle of the circuit board: its
-  centre is 11.8 mm below the edge with the pins, 2.1 mm above the centre of the board.
+- OLED: ZJY130I0400WG01 drawing, pp. 5–6 (linked in DESIGN.md). The active area starts
+  2 mm below the glass edge. TinyTronics lists a larger PCB, so locate on the glass.
 - Speaker: 35 x 25 x 6.2 to 6.5 mm in four shop listings.
 - Microphone: 14 mm round, pin rows 7.62 mm apart, sound hole on the side with the text.
 - Amplifier: Adafruit 3006 board file, 17.8 x 19.4 mm; clones are the same size.
@@ -32,7 +32,7 @@ PITCH = 2.54
 FACE = 3.0  # thickness of the front wall
 EYE_X, EYE_Z = 20.0, 62.0  # centre of the picture
 MOUTH_Z = 26.0
-MIC_X, MIC_Z = -34.0, 34.0
+MIC_X, MIC_Z = -35.0, 32.0
 BUTTON_Y = DIAL_Y = 36.0  # behind the plugs of the eyes
 DIAL_X = 24.0
 AMP_X, AMP_Z = -27.0, 61.0
@@ -40,8 +40,12 @@ STACK_Y = 19.4  # front edge (GPIO side) of the Pi and PiSugar
 STACK_Z = 18.4  # lowest point of the PiSugar board's own parts
 
 # --- Sizes ---
-OLED_W, OLED_H, OLED_PINS_TO_PICTURE = 27.5, 27.8, 11.8
-PICTURE = (21.74, 10.86)
+OLED_W, OLED_H = 37.0, 34.0  # largest board envelope, pins up
+OLED_NOMINAL = (35.4, 33.5)
+GLASS_W, GLASS_H = 34.5, 23.0
+PICTURE = (29.42, 14.7)
+GLASS_ABOVE = 2.0 + PICTURE[1] / 2
+OLED_PINS_TO_PICTURE = 5.25 + GLASS_ABOVE  # from the edge of the PCB, not the pin centres
 OLED_THIN, OLED_THICK = 2.6, 3.2
 SPEAKER = (35.0, 25.0, 6.3)
 MIC_D, MIC_T, MIC_ROWS = 14.0, 1.6, 7.62
@@ -131,15 +135,24 @@ def stack() -> dict[str, Part]:
     return {"PiSugar": pisugar, "Pi": pi, "GPIO wires": wires, "battery": battery}
 
 
-def oled(side: int, thickness: float = OLED_THICK) -> Part:
-    x, top = side * EYE_X, EYE_Z + OLED_PINS_TO_PICTURE
+def oled(side: int, thickness: float = OLED_THICK, board_size=(OLED_W, OLED_H)) -> Part:
+    """Glass, PCB, rear components, ribbon, plug and front solder joints."""
+    x = side * EYE_X
+    top = EYE_Z + OLED_PINS_TO_PICTURE
+    glass_top = EYE_Z + GLASS_ABOVE
+    w, h = board_size
     back = FACE + thickness
-    glass = box((x - 13.35, x + 13.35), (FACE, back - 1.2), (top - 4.27 - 19.26, top - 4.27))
-    pcb = box((x - OLED_W / 2, x + OLED_W / 2), (back - 1.2, back), (top - OLED_H, top))
-    parts = box((x - 9, x + 9), (back, back + 1.5), (top - 23, top - 5))
+    glass = box(
+        (x - GLASS_W / 2, x + GLASS_W / 2),
+        (FACE, back - 1.2),
+        (glass_top - GLASS_H, glass_top),
+    )
+    pcb = box((x - w / 2, x + w / 2), (back - 1.2, back), (top - h, top))
+    parts = box((x - 12, x + 12), (back, back + 1.5), (top - 28, top - 5))
+    ribbon = box((x - 7, x + 7), (FACE + 0.3, back + 0.3), (top - h - 0.3, glass_top - GLASS_H))
     pins = box((x - 5.1, x + 5.1), (back, back + HEADER + DUPONT + 3), (top - 2.8, top - 0.2))
-    joints = box((x - 5, x + 5), (FACE - 0.4, FACE + 1.4), (top - 2.4, top - 0.6))
-    return glass + pcb + parts + pins + joints
+    joints = box((x - 5, x + 5), (FACE - 0.4, back - 1.1), (top - 2.4, top - 0.6))
+    return glass + pcb + parts + ribbon + pins + joints
 
 
 def speaker() -> Part:

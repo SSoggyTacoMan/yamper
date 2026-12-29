@@ -2,7 +2,7 @@
 
 ![All parts](../images/exploded.jpg)
 
-You need: a small cross-head screwdriver, scissors, a soldering iron, and the parts from [BOM.md](../../docs/BOM.md). All 13 screws are the same. Turn them until they stop, then no further; they bite into plastic.
+You need: a small cross-head screwdriver, scissors, a soldering iron, and the parts from [BOM.md](../../docs/BOM.md). All 14 case screws are the same. Turn them until they stop, then no further; they bite into plastic.
 
 ## Before you build
 
@@ -23,7 +23,11 @@ Lay the body on its face, on something soft.
 
 1. **Speaker.** Put it in the middle pocket, open side to the mouth, wire up through the gap. Stick two strips of foam tape on its back. Fasten the speaker clamp with 2 screws.
 2. **Microphone.** Punch a 5 mm hole in a piece of foam tape of 6 x 8 mm and stick it on the small raised slot. Put the microphone on it, text side down, with a row of pins left and right. Fasten the mic clamp with 1 screw; it runs between the two rows of pins.
-3. **Eyes.** Clean the glass. Put both OLEDs in, glass down and pins at the top. The `0x3D` one goes on the right when you look at the face, so on your **left** while you look into the open back. Stick a small piece of foam tape on each corner of both boards. Fasten the eye clamp with 3 screws.
+3. **Eyes.** Fit the displays and clamp before installing the top controls.
+   - Clean the glass. Place each panel glass down between the shallow rails, pins at the top and ribbon in the lower gap. The right eye (`0x3D`) goes on your **left** when viewed from the open back.
+   - Put small soft foam pads on the bare side edges of each PCB, clear of components. The space for squeezed foam is 3.6 mm minus the board and glass thickness. Start with 1 mm foam, or 1.5 mm on a 2.6 mm module.
+   - Lower the eye clamp straight in with the open slots over the headers. The two closely spaced screw holes go at the top. Tighten all four screws evenly. Stop if either board bows.
+   - Connect both sets of eye wires now, following the pin labels. Bend the wires down away from the dial well.
 4. **Button.** Solder four wires to C, NO, LED + and LED -. Push the button in from the top, with its rubber ring on the outside. Slide the nut over the wires and tighten it by hand.
 5. **Dial.** Hold it inside the body under the deep hole, with its pins pointing left and right, and its shaft up through the hole. Put on the washer and the nut, and tighten the nut gently with a 10 mm socket: the floor is plastic. Push the **knob** on the shaft, flat side on flat side. It must turn, click when you press it, and come back up.
 6. **Feet.** Stick the four rubber feet in the round dents in the bottom.

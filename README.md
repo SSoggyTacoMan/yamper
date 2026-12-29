@@ -36,10 +36,11 @@ Type a sentence, or `:help`. To try the website with a simulated Yamper, see [do
 ## Build one
 
 1. Get the parts: [docs/BOM.md](docs/BOM.md)
-2. Print the fit test, then the case: [hardware/docs/PRINTING.md](hardware/docs/PRINTING.md)
+2. Print the fit face and eye clamp: [hardware/docs/PRINTING.md](hardware/docs/PRINTING.md)
 3. Prepare the memory card: [docs/SOFTWARE_SETUP.md](docs/SOFTWARE_SETUP.md)
 4. Connect everything on the table: [docs/WIRING.md](docs/WIRING.md)
-5. Build it in: [hardware/docs/ASSEMBLY.md](hardware/docs/ASSEMBLY.md)
+5. [Check both eye borders](hardware/docs/PRINTING.md#1-print-the-fit-test-first), then print the full case.
+6. Build it in: [hardware/docs/ASSEMBLY.md](hardware/docs/ASSEMBLY.md)
 
 You can use [yamper.ssoggy.com](https://yamper.ssoggy.com), or self-host the website on your own Cloudflare account with Resend (or Cloudflare Email Sending) and Turnstile: see [docs/WEBSITE.md](docs/WEBSITE.md#putting-it-online).
 

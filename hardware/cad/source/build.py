@@ -1,4 +1,4 @@
-"""Make every file in hardware/cad from the source, and check that it all fits.
+"""Build the printable parts and site model from one assembly, and check that it all fits.
 
     uv run --no-project --python 3.12 --with-requirements hardware/cad/source/requirements.txt \\
         hardware/cad/source/build.py
@@ -17,11 +17,14 @@ from pathlib import Path
 import case
 import check
 import numpy as np
+import parts
 import trimesh
+import web
 from build123d import Compound, Part, export_step, export_stl
 
 CAD = Path(__file__).resolve().parents[1]
-PREFIX = "yamper_v12_"
+SITE_MODEL = CAD.parents[1] / "site/web/parts.json"
+PREFIX = "yamper_v1_"
 SPACE = 5.0
 
 
@@ -54,7 +57,7 @@ def main() -> int:
 
     printed = {name: make() for name, (make, _) in case.PARTS.items()}
     flat = {name: on_bed(part, case.PARTS[name][1]) for name, part in printed.items()}
-    flat["fit_test_face"] = on_bed(case.fit_test(), case.FACE_DOWN)
+    flat["fit_test_face"] = on_bed(case.fit_test(printed["body"]), case.FACE_DOWN)
     stand = case.dock()
     flat["dock"] = on_bed(stand, case.Rot(0, 0, 0))
 
@@ -78,27 +81,45 @@ def main() -> int:
             folders["step"].mkdir(parents=True, exist_ok=True)
             export_step(part, folders["step"] / f"{PREFIX}{name}.step")
     problems += check.fit(printed) + check.drawer(printed) + check.screw_tips()
-    problems += check.eyes() + check.dial() + check.dock(printed, stand)
+    problems += check.eyes(printed) + check.dial() + check.dock(printed, stand)
 
-    if write:
-        small = [meshes[name] for name in case.PARTS if name not in ("body", "back")]
-        folders["print-plates"].mkdir(parents=True, exist_ok=True)
-        plates = {"1_body": [meshes["body"]], "2_back_and_small_parts": [meshes["back"], *small]}
-        plates["3_dock"] = [meshes["dock"]]
-        for name, content in plates.items():
-            plate(content).export(folders["print-plates"] / f"{PREFIX}plate_{name}.stl")
-        # Everything in its place, printed and bought, for pictures and for looking around in CAD.
-        bought = [part for group in check.bought().values() for part in group.values()]
-        assembly = Compound(children=[*printed.values(), *bought])
-        export_step(assembly, folders["step"] / f"{PREFIX}assembly.step")
-        (CAD / "metadata.json").write_text(json.dumps(facts, indent=1) + "\n")
+    small = [meshes[name] for name in case.PARTS if name not in ("body", "back")]
+    plates = {"1_body": [meshes["body"]], "2_back_and_small_parts": [meshes["back"], *small]}
+    plates["3_dock"] = [meshes["dock"]]
+    for name, content in plates.items():
+        layout = plate(content)
+        if max(layout.extents[:2]) > check.BED - 10:
+            problems.append(f"plate {name} has less than 5 mm of bed margin")
+        if write:
+            folders["print-plates"].mkdir(parents=True, exist_ok=True)
+            layout.export(folders["print-plates"] / f"{PREFIX}plate_{name}.stl")
 
-    if options.render_to:
-        options.render_to.mkdir(parents=True, exist_ok=True)
-        groups = check.bought()
-        for name, part in {**printed, "dock": stand, **groups["body"], **groups["back"]}.items():
-            file = options.render_to / f"{name.replace(' ', '_')}.stl"
-            export_stl(part, file, tolerance=0.03, angular_tolerance=0.15)
+    if write or options.render_to:
+        bought = {name: part for group in check.bought().values() for name, part in group.items()}
+        components = {**printed, **bought}
+        if write:
+            for name, part in components.items():
+                part.label = name
+            assembly = Compound(children=list(components.values()))
+            export_step(assembly, folders["step"] / f"{PREFIX}assembly.step")
+            (CAD / "metadata.json").write_text(json.dumps(facts, indent=1) + "\n")
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = options.render_to or Path(temp)
+            output.mkdir(parents=True, exist_ok=True)
+            screens = {
+                "size": parts.PICTURE,
+                "centres": [
+                    (side * parts.EYE_X, parts.FACE - 0.05, parts.EYE_Z) for side in (-1, 1)
+                ],
+            }
+            (output / "screens.json").write_text(json.dumps(screens))
+            for name, part in {**components, "dock": stand}.items():
+                stem = name.replace(" ", "_")
+                if options.render_to or stem in web.VISIBLE:
+                    export_stl(part, output / f"{stem}.stl", tolerance=0.03, angular_tolerance=0.15)
+            if write and not problems:
+                web.export_model(output, SITE_MODEL)
 
     for problem in problems:
         print("PROBLEM:", problem)

@@ -1,16 +1,16 @@
 {
  "body": {
-  "file": "stl/yamper_v12_body.stl",
+  "file": "stl/yamper_v1_body.stl",
   "size_mm": [
    94.0,
    90.0,
    50.0
   ],
-  "volume_cm3": 70.6,
+  "volume_cm3": 68.6,
   "closed": true
  },
  "back": {
-  "file": "stl/yamper_v12_back.stl",
+  "file": "stl/yamper_v1_back.stl",
   "size_mm": [
    94.0,
    90.0,
@@ -20,17 +20,17 @@
   "closed": true
  },
  "eye_clamp": {
-  "file": "stl/yamper_v12_eye_clamp.stl",
+  "file": "stl/yamper_v1_eye_clamp.stl",
   "size_mm": [
-   87.2,
-   27.2,
+   77.0,
+   52.6,
    3.4
   ],
-  "volume_cm3": 2.6,
+  "volume_cm3": 3.4,
   "closed": true
  },
  "speaker_clamp": {
-  "file": "stl/yamper_v12_speaker_clamp.stl",
+  "file": "stl/yamper_v1_speaker_clamp.stl",
   "size_mm": [
    53.0,
    21.0,
@@ -40,7 +40,7 @@
   "closed": true
  },
  "mic_clamp": {
-  "file": "stl/yamper_v12_mic_clamp.stl",
+  "file": "stl/yamper_v1_mic_clamp.stl",
   "size_mm": [
    8.6,
    23.5,
@@ -50,7 +50,7 @@
   "closed": true
  },
  "amp_clamp": {
-  "file": "stl/yamper_v12_amp_clamp.stl",
+  "file": "stl/yamper_v1_amp_clamp.stl",
   "size_mm": [
    27.5,
    8.6,
@@ -60,7 +60,7 @@
   "closed": true
  },
  "keeper": {
-  "file": "stl/yamper_v12_keeper.stl",
+  "file": "stl/yamper_v1_keeper.stl",
   "size_mm": [
    70.8,
    16.8,
@@ -70,7 +70,7 @@
   "closed": true
  },
  "knob": {
-  "file": "stl/yamper_v12_knob.stl",
+  "file": "stl/yamper_v1_knob.stl",
   "size_mm": [
    13.2,
    13.2,
@@ -80,17 +80,17 @@
   "closed": true
  },
  "fit_test_face": {
-  "file": "stl/yamper_v12_fit_test_face.stl",
+  "file": "stl/yamper_v1_fit_test_face.stl",
   "size_mm": [
    94.0,
    90.0,
    10.0
   ],
-  "volume_cm3": 29.8,
+  "volume_cm3": 27.9,
   "closed": true
  },
  "dock": {
-  "file": "stl/yamper_v12_dock.stl",
+  "file": "stl/yamper_v1_dock.stl",
   "size_mm": [
    102.6,
    77.8,

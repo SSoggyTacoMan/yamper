@@ -2,8 +2,21 @@
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import PARTS from './parts.json';
+import assembly from './parts.json' with { type: 'json' };
+const { parts: PARTS, screens } = assembly;
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+export function partGeometry(name) {
+  const part = PARTS[name], g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(Float32Array.from(new Int16Array(bytes(part.v)), v => v / 200), 3));
+  g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(part.f)), 1));
+  return g;
+}
+export function screenMesh(i, material) {
+  const mesh = new T.Mesh(new T.PlaneGeometry(...screens.size), material);
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.set(...screens.centres[i]);
+  return mesh;
+}
 const DIAL = [24, 36], BUTTON = [0, 36], TOP = 91.6, POWER = [21.95, 53.3, 20.4]; // from hardware/cad/source/case.py
 const SIZE = [94, 53, 90], ROUND = 14, WALL = 2.6; // also from case.py
 // The inside of a real case is dark. Light does not get lost by itself here, so this makes a wall
@@ -41,14 +54,15 @@ export class Model {
     const glass = M('#050507', { roughness: .16 }), dark = M('#0b0a0a', { roughness: .9 });
     const mats = { body: this.plastic, back: this.plastic, button: M('#d5d9de', { metalness: .55, roughness: .34, vertexColors: true }), knob: this.cap = M(colours.dial, { roughness: .6 }), OLED_left: glass, OLED_right: glass, speaker: dark, microphone: dark, Pi: M('#0f3d26'), PiSugar: M('#1a2026'), battery: M('#3c4146'), GPIO_wires: dark, amplifier: M('#1b2340'), encoder: M('#4a4f55', { metalness: .5 }) };
     this.bot = new T.Group(); const cad = new T.Group(); cad.rotation.x = -Math.PI / 2; cad.position.z = 25; this.bot.add(cad); s.add(this.bot); this.parts = {};
-    for (const [n, p] of Object.entries(PARTS)) {
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(Float32Array.from(new Int16Array(bytes(p.v)), v => v / 200), 3)); g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(p.f)), 1));
+    for (const n of Object.keys(PARTS)) {
+      const g = partGeometry(n);
       const m = this.parts[n] = new T.Mesh(toCreasedNormals(g, .5), mats[n]); if (mats[n] === this.plastic || n === 'button') shade(m.geometry, n === 'button');
       if (n === 'knob') { m.geometry.translate(-DIAL[0], -DIAL[1], 0); m.position.set(...DIAL, 0); } cad.add(m);
     }
     this.screens = face.canvases.map((c, i) => {
       const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.magFilter = T.NearestFilter; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 4;
-      const m = new T.Mesh(new T.PlaneGeometry(21.74, 10.86), new T.MeshBasicMaterial({ map: t, toneMapped: false })); m.rotation.x = Math.PI / 2; m.position.set(i ? 20 : -20, 2.9, 62); cad.add(m); return t;
+      cad.add(screenMesh(i, new T.MeshBasicMaterial({ map: t, toneMapped: false })));
+      return t;
     });
     this.glow = new T.Mesh(new T.RingGeometry(5.6, 6.7, 48), new T.MeshBasicMaterial({ color: '#7fe3ff', transparent: true, opacity: 0, toneMapped: false })); this.glow.position.set(...BUTTON, TOP); cad.add(this.glow);
     this.mark = new T.Mesh(new T.RingGeometry(7.4, 9, 48), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, toneMapped: false, side: T.DoubleSide })); this.mark.rotation.x = -Math.PI / 2; this.mark.position.set(...POWER); cad.add(this.mark);

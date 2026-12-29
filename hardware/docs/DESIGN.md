@@ -1,15 +1,16 @@
-# Design of the case
+# Yamper V1 case design
 
 ![Yamper](../images/front.jpg)
 
-Version 12. The whole case is one Python program, [`hardware/cad/source`](../cad/source):
+The whole case is one Python program, [`hardware/cad/source`](../cad/source):
 
 | File | What is in it |
 |---|---|
 | [`parts.py`](../cad/source/parts.py) | Sizes and places of the bought parts, with where each size comes from |
 | [`case.py`](../cad/source/case.py) | The eight printed parts |
 | [`check.py`](../cad/source/check.py) | Does it fit, does the drawer slide, can it be printed |
-| [`build.py`](../cad/source/build.py) | Writes STL, STEP and the print plates |
+| [`build.py`](../cad/source/build.py) | Writes STL, STEP, print plates and the shared site model |
+| [`web.py`](../cad/source/web.py) | Packs the visible meshes and screen positions for the website and simulator |
 | [`render.py`](../cad/source/render.py) | The pictures, made with Blender |
 
 After a change, make everything again:
@@ -18,7 +19,17 @@ After a change, make everything again:
 uv run --no-project --python 3.12 --with-requirements hardware/cad/source/requirements.txt hardware/cad/source/build.py
 ```
 
-It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.step` opens in Fusion, FreeCAD or Onshape and has all parts in their place.
+A successful build also updates [`site/web/parts.json`](../../site/web/parts.json). Both the website and simulator use this file. Keep it with the CAD changes. Run `npm run check` in `site/` to test the packed model.
+
+`step/yamper_v1_assembly.step` opens in Fusion, FreeCAD or Onshape and has all parts in their place.
+
+## Eye alignment
+
+Yamper V1 keeps the drawer, dock, dial and 3525 speaker from the [earlier 0.96″ design](../cad/archive/v12). The two window centres are 40 mm apart, 62 mm above the base. Both panels face forward, pins up. The top of the lit area sits 2 mm below the top of the glass, which puts its centre 9.35 mm down. Centring the window on the PCB would hide pixels.
+
+[TinyTronics 001709](https://www.tinytronics.nl/en/displays/oled/1.3-inch-oled-display-128%2A64-pixels-white-i2c) lists a 37 × 34 mm board. The [ZJY130I0400WG01 drawing, pages 5–6](https://catalog.tinytronics.nl/product_files/001709_Data_Sheet_of_1.3_inch_OLED_Display.pdf#page=6) shows 35.4 × 33.5 mm. The shallow rails locate the **34.5 × 23 mm glass** with 0.3 mm clearance per side. The PCB sits above them. Both board envelopes assume the glass starts 5.25 mm from the header edge and is horizontally centred. Verify that placement on the fit print.
+
+Four screws above and below the boards hold one open clamp. The upper pair sit near the centre so the clamp and screwdriver clear the dial well. Its cutouts clear the plugs, rear electronics and folded ribbons. The microphone sits lower to clear the left screw and high enough for its plugs to pass over the Pi header.
 
 ## Ideas behind it
 
@@ -43,13 +54,15 @@ It says `0 problems`, or what is in the way of what. `step/yamper_v12_assembly.s
 | Steepest overhang | 45°, except short bridges |
 | Knob | 10 mm wide, 3.5 mm above the case |
 | Free space in front of the dial, up to the plugs of the eyes | 3.5 mm, and 6.9 mm from its contacts |
-| Window for the eyes | 23.2 x 12.4 mm for a picture of 21.7 x 10.9 mm |
+| Window for the eyes | 31.6 x 16.8 mm for a picture of 29.42 x 14.7 mm |
 
 ## What the computer checked, and what it cannot know
 
 Checked with `build.py`, on every change in CI:
 
 - No printed part is in the same place as a bought part, a plug, a screw head or another printed part.
+- Both board sizes clear the body and clamp at 2.6 and 3.2 mm thickness. The full pixel rectangle clears each rounded opening with 0.3 mm of movement plus 0.3 mm of alignment tolerance.
+- The eye clamp slides in from the back and a 6.4 mm screwdriver shaft can reach each screw before the controls go in.
 - The drawer slides out 36 mm without touching anything.
 - A USB-C plug of the largest allowed size goes in completely.
 - No screw comes near the outside.
@@ -57,15 +70,15 @@ Checked with `build.py`, on every change in CI:
 - Yamper stands in the dock and slides out without touching it, the plug lines up with the port, and the power button stays free.
 - Every part is one closed shape, fits on the printer and has almost nothing hanging in the air.
 
-Also checked once, on 26 December 2026: PiSugar's own 3D models of the PiSugar 3 and the Pi Zero do not touch the back or the keeper, and Bambu Studio slices all files without warnings.
+For the unchanged drawer, checked on 26 December 2026: PiSugar's own 3D models of the PiSugar 3 and the Pi Zero do not touch the back or the keeper.
 
 **Not known until it is printed:** how tight the real parts are, whether the power button clicks nicely, how loud the speaker is behind its slots, how warm it gets inside, and whether the wires fold away well. Those checks are in [OWNER_TASKS.md](../../docs/OWNER_TASKS.md).
 
-## Why version 11 was replaced
+## Why the original case was replaced
 
 Its files are in [`archive/v11`](../cad/archive/v11). Measured in those files:
 
-| Problem in version 11 | Now |
+| Problem in the original case | Now |
 |---|---|
 | There was no hole for the charging cable anywhere, so Yamper had to be opened to charge it | Port in the back |
 | The slot for the PiSugar power button was in the back cover, but behind it was the battery. The button is on the side edge of the board, so the plunger could never reach it | Springy button in the panel, right on the switch |

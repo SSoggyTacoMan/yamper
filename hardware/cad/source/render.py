@@ -5,6 +5,7 @@ python -m yamper --render-face /tmp/yamper-render/face     # in software/, for t
 blender --background --python render.py -- /tmp/yamper-render hardware/images
 """
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ SHOTS = {
     # name: (direction to look from, distance, {part: moved along Y})
     "front": ((-0.42, -1, 0.22), 420, dict.fromkeys((*OUTSIDE, *FACE_PARTS), 0)),
     "back": ((0.45, 1, 0.3), 420, dict.fromkeys(OUTSIDE, 0)),
-    "inside": ((0.3, 1, 0.3), 400, dict.fromkeys(("body", *FACE_PARTS, *CLAMPS, "button", "encoder"), 0)),
+    "inside": ((0, 1, 0), 370, dict.fromkeys(("body", *FACE_PARTS, *CLAMPS), 0)),
     "drawer": ((-0.65, -1, 0.75), 400, dict.fromkeys(DRAWER, 0)),
     "dial": ((-0.35, -1, 1.25), 330, dict.fromkeys((*OUTSIDE, *FACE_PARTS), 0)),
     "docked": ((-0.75, -1, 0.45), 520, dict.fromkeys((*OUTSIDE, *FACE_PARTS, "dock"), 0)),
@@ -71,10 +72,11 @@ def screens():
     if not sheet.exists():
         return
     glow = material("screen", (0, 0, 0), picture=sheet)
-    for x, left in ((-20.0, 0.0), (20.0, 132 / 260)):
-        bpy.ops.mesh.primitive_plane_add(size=1, location=(x, 2.95, 62))
+    layout = json.loads((SOURCE / "screens.json").read_text())
+    for centre, left in zip(layout["centres"], (0.0, 132 / 260), strict=True):
+        bpy.ops.mesh.primitive_plane_add(size=1, location=centre)
         plane = bpy.context.object
-        plane.scale = (21.74, 10.86, 1)
+        plane.scale = (*layout["size"], 1)
         plane.rotation_euler = (math.pi / 2, 0, 0)
         plane.data.materials.append(glow)
         for corner in plane.data.uv_layers[0].data:
@@ -95,9 +97,10 @@ def shot(name, direction, distance, moved):
             low = Vector(map(min, low, place))
             high = Vector(map(max, high, place))
         metallic = 0.9 if part in ("button", "encoder") else 0.0
-        item.data.materials.append(
-            material(part, COLORS[part], metallic, 0.35 if metallic else 0.6)
-        )
+        color = COLORS[part]
+        if part.startswith("OLED_") and name in ("front", "dial", "docked"):
+            color = (0, 0, 0)  # Only the glass is visible through the sockets.
+        item.data.materials.append(material(part, color, metallic, 0.35 if metallic else 0.6))
     if name in ("front", "dial", "docked"):
         screens()
 

@@ -10,7 +10,7 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 
 ## 1. Before you order or print
 
-- [ ] Compare the parts you have with the last column of [BOM.md](BOM.md). Measure the OLED board (27.5 x 27.8 mm, 2.6 to 3.2 mm thick with its glass) and the speaker (35 x 25 x 6.2 to 6.5 mm).
+- [ ] Compare the parts you have with the last column of [BOM.md](BOM.md). Measure the OLED board (up to 37 x 34 mm, 2.6 to 3.2 mm thick with 34.5 x 23 mm glass) and the speaker (35 x 25 x 6.2 to 6.5 mm).
 - [ ] Check that the ring of the button is for 3 to 6 V.
 - [ ] If Yamper has ever run with your `SENTRY_DSN` before 25 December: look in that Sentry project for old conversations or WiFi passwords, and delete them.
 - [ ] Order the dial: Bourns **PEC11L-4115F-S0020**, exactly that number.
@@ -20,16 +20,17 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 
 ## 2. Fit test
 
-- [ ] Print `yamper_v12_fit_test_face.stl` and fill in the list in [PRINTING.md](../hardware/docs/PRINTING.md). Write down every size that is off.
+- [ ] Print `yamper_v1_fit_test_face.stl` and `yamper_v1_eye_clamp.stl`. Check the fit and record the results in [PRINTING.md](../hardware/docs/PRINTING.md). Write down every size that is off.
 - [ ] Print the knob and push it on the shaft of the dial. It must hold, and come off by hand. Too tight or too loose: change the `0.05` in `knob()` in `case.py`.
-- [ ] Print plate 1 and 2. The dock on plate 3 can wait until the charging cable fits.
-- [ ] Check without any electronics: the back slides in and closes, all 13 screws bite, no screw shows on the outside, and the power button on the back moves.
 
 ## 3. On the table
 
 - [ ] Solder the five wires of the dial, at most 3 seconds for each pin.
 - [ ] Give the right eye address `0x3D`, solder the microphone pins on the chip side, and make the five split wires ([WIRING.md](WIRING.md)).
 - [ ] Run [SOFTWARE_SETUP.md](SOFTWARE_SETUP.md) from start to finish on a new memory card. Write down where you got stuck.
+- [ ] With both displays wired, follow the [alignment test](../hardware/docs/PRINTING.md#1-print-the-fit-test-first). Confirm all four edges are visible on both eyes.
+- [ ] Print plates 1 and 2. The dock on plate 3 can wait until the charging cable fits.
+- [ ] Check without any electronics that the back slides in and closes, all 14 screws bite, no screw shows on the outside, and the power button on the back moves.
 - [ ] Confirm that `i2cdetect -y 1` shows both OLED addresses `0x3c` and `0x3d` (and `57` and `68` for the PiSugar).
 - [ ] Run `arecord -l` and `aplay -l`; confirm that both list `sndrpigooglevoi` and record the output. Leave `MIC_DEVICE_INDEX` / `SPEAKER_DEVICE_INDEX` unset.
 - [ ] Run `python3 tools/self_test.py` and `python3 tools/test_hardware.py` on the Pi; verify eyes, button and light, dial, microphone, speaker, and an answer from the AI.
@@ -79,6 +80,6 @@ Only you can do these: they need the printer, the real parts, your accounts or y
 
 ## Decisions for you
 
-- [ ] Delete `hardware/cad/archive/v11` (185 MB) once version 12 has been printed and fits. *You already said yes; it only waits for the print.*
+- [ ] Delete `hardware/cad/archive/v11` (185 MB) once Yamper V1 has been printed and fits. *You already said yes; it only waits for the print.*
 - [ ] Password on the setup hotspot (`WIFI_SETUP_AP_PASSWORD`), or keep it open? Default: open, with a warning.
 - [ ] Turn off by itself after some time (`IDLE_SHUTDOWN_MINUTES`)? Default: off.

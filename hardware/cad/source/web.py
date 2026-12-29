@@ -9,6 +9,7 @@ Whole numbers of 0.005 mm and shared corners, which is a quarter of the size of 
 import base64
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import trimesh
@@ -22,14 +23,18 @@ def pack(array: np.ndarray) -> str:
     return base64.b64encode(array.tobytes()).decode()
 
 
-source, target = sys.argv[1:3]
-packed = {}
-for name in VISIBLE:
-    mesh = trimesh.load(f"{source}/{name}.stl")
-    mesh.merge_vertices()
-    corners = np.round(mesh.vertices * 200)
-    assert np.abs(corners).max() < 32767 and len(corners) < 65536, name
-    packed[name] = {"v": pack(corners.astype("<i2")), "f": pack(mesh.faces.astype("<u2"))}
-    print(f"{name}: {len(mesh.faces)} triangles")
-with open(target, "w") as file:
-    json.dump(packed, file)
+def export_model(source: Path, target: Path) -> None:
+    """Pack assembly coordinates and active screen rectangles together."""
+    packed = {}
+    for name in VISIBLE:
+        mesh = trimesh.load(source / f"{name}.stl")
+        mesh.merge_vertices()
+        corners = np.round(mesh.vertices * 200)
+        assert np.abs(corners).max() < 32767 and len(corners) < 65536, name
+        packed[name] = {"v": pack(corners.astype("<i2")), "f": pack(mesh.faces.astype("<u2"))}
+    screens = json.loads((source / "screens.json").read_text())
+    target.write_text(json.dumps({"parts": packed, "screens": screens}))
+
+
+if __name__ == "__main__":
+    export_model(Path(sys.argv[1]), Path(sys.argv[2]))

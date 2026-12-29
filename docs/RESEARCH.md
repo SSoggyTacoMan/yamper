@@ -3,7 +3,7 @@
 Research notes from a quick Firecrawl/web pass over AI companion robots, open-source voice
 robots and voice-interface design guides. Use this for direction, not for copying another
 product's art, code, copy or sounds. Yamper's hardware ceiling is a Raspberry Pi Zero 2 W
-(4× Cortex-A53, 512 MB RAM, two 128×64 SSD1306 OLEDs, INMP441 mic, MAX98357A speaker,
+(4× Cortex-A53, 512 MB RAM, two 128×64 SH1106 OLEDs, INMP441 mic, MAX98357A speaker,
 PiSugar 3 battery): anything heavy must stay cloud/relay-side or be skipped.
 
 ## Sources / references

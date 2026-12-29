@@ -93,7 +93,7 @@ Legend: `[ ]` open, `[~]` partly done, `[x]` done on software/simulation (not Pi
   feedback. Respect mute/volume; no external assets required.
 - [x] **Button LED patterns** (on only while recording; slow pulse for thinking/charging,
   etc.) with existing safety rule that LED is unmistakable while recording.
-- [x] **Two eyes sync**: keep both SSD1306 displays synchronized (same frame, mirrored or
+- [x] **Two eyes sync**: keep both SH1106 displays synchronized (same frame, mirrored or
   expressive pairs), handle one missing display gracefully.
 
 ## 4. Setup portal and control surface
@@ -169,7 +169,7 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
   front shell, both OLEDs, speaker thickness, MAX98357A board size, INMP441, 16 mm button
   rear depth, PiSugar 3 button location, PCB/mounting posts, screw bosses, cable routing,
   tolerances/clearances, wall thickness, print orientation/supports and assembly order.
-  *Findings: `hardware/docs/DESIGN.md`. Version 11 could not be charged or turned on without opening it.*
+  *Findings: `hardware/docs/DESIGN.md`. The original prototype could not be charged or turned on without opening it.*
 - [x] **Make CAD/BOM/wiring/assembly docs match each other**: every printed part maps to a
   BOM row and assembly step; no ghost parts, no outdated dimensions; document dimensions
   and design rules; regenerate/verify STL/STEP from the source SCAD (OpenSCAD headless
@@ -180,7 +180,7 @@ one coherent thing. Real printing/Pi verification stays on Maaren's hardware tas
   button feel, PiSugar access/charging port, serviceability, screws, cable strain relief,
   stand/weight/stability); keep it printable on an FDM printer and avoid supports where
   possible.
-  *Version 12, checked by computer only. The fit test print is next.*
+  *Yamper V1, checked by computer only. The fit test print is next.*
 - [x] **Firmware/software ↔ hardware coherence**: pin map, ALSA/I2S, OLED addresses,
   LED/button wiring, PiSugar thresholds/commands, audio levels, power path and docs all
   agree; self-test/hardware probes reflect the physical build; setup docs reflect the real

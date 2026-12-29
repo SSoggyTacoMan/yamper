@@ -210,15 +210,23 @@ def test_oled_display_sends_only_changed_window_and_reconnects(capsys):
     image.putpixel((3, 2), 1)
     display.display(image)
     luma = devices[-1]
-    assert len(luma.data_sent) == 1
-    assert luma.commands[0] == (0x21, 0, config.OLED_WIDTH - 1, 0x22, 0, 7)
+    assert luma.commands == [(0xB0 | page, 2, 0x10) for page in range(8)]
+    assert all(len(row) == 128 for row in luma.data_sent)
+    assert luma.data_sent[0][3] == 4
     count = len(luma.data_sent)
     display.display(image)
     assert len(luma.data_sent) == count  # identical frame sends nothing
     image.putpixel((4, 2), 1)
     display.display(image)
     assert len(luma.data_sent) == count + 1
-    assert luma.commands[-1][1:3] == (4, 4)
+    assert luma.commands[-1] == (0xB0, 6, 0x10)
+    assert luma.data_sent[-1] == [4]
+    image.putpixel((127, 63), 1)
+    image.putpixel((127, 0), 1)
+    display.display(image)
+    assert len(luma.data_sent) == count + 3
+    assert luma.commands[-2:] == [(0xB0, 1, 0x18), (0xB7, 1, 0x18)]
+    assert luma.data_sent[-2:] == [[1], [128]]
     display.set_brightness(50)
     assert luma.contrast_values[-1] == 63
     display.set_brightness(50)

@@ -320,7 +320,7 @@ def test_text_on_the_eyes_can_be_read(state, monkeypatch):
             assert len(drawn) <= 2 * 2 * 2  # two eyes, two lines, two frames
             for words, font in drawn:
                 left, top, right, bottom = font.getbbox("H")
-                assert (bottom - top) * 10.86 / 64 >= 2.5, words
+                assert (bottom - top) * 14.7 / 64 >= 2.5, words
                 assert font.getlength(words) <= WIDEST, words
 
 
