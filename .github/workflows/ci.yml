@@ -26,10 +26,10 @@ jobs:
           python -m pip install -r software/requirements.txt -r software/requirements-dev.txt
       - name: Ruff
         run: |
-          ruff check software hardware
-          ruff format --check software hardware
+          ruff check software hardware v2
+          ruff format --check software hardware v2
       - name: Mypy
-        run: mypy
+        run: mypy -p yamper -p v2
       - name: Pytest (hardware and network mocked)
         run: pytest --cov=yamper --cov-report=term-missing
 
