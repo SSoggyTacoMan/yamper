@@ -17,6 +17,15 @@ void hold(Controls &c, uint32_t now) {
 }
 
 int main() {
+    Schedule agenda;
+    assert(agenda.edit(1000, 0, "t5"));
+    assert(agenda.edit(1000, 1, "a15"));
+    assert(!agenda.edit(6000, 2, "-0"));  // Expiry wins over a late edit.
+    assert(agenda.expire(6000));
+    assert(!agenda.edit(6100, 2, "-0") && agenda.count == 1);
+    assert(!agenda.edit(6100, 3, "-1") && !agenda.edit(6100, 3, "-00"));
+    assert(agenda.edit(6100, 3, "-0") && !agenda.running());
+
     Controls rest;
     uint32_t last = UINT32_MAX - 500;
     rest.rest(last, true);
@@ -31,12 +40,16 @@ int main() {
     rest.rest(last + 800000, false);
     assert(!rest.asleep && !rest.dimmed);
     assert(rest.remote("asleep", 1) && rest.asleep);
+    assert(!rest.canPrompt());
     assert(rest.remote("asleep", 0) && !rest.asleep);
+    assert(rest.canPrompt());
     assert(!rest.remote("mic", 1) && !rest.remote("follow", 1));
     rest.mode = Controls::Erase;
+    assert(!rest.canPrompt());
     assert(!rest.remote("hush", 1) && !rest.remote("asleep", 1));
     assert(rest.mode == Controls::Erase);
     rest.mode = Controls::Ring;
+    assert(!rest.canPrompt());
     assert(!rest.remote("asleep", 1) && rest.mode == Controls::Ring);
     assert(rest.remote("hush", 1) && rest.mode == Controls::Normal);
 

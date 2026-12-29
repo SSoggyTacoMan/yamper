@@ -46,6 +46,7 @@ struct Controls : Schedule {
     }
 
     bool editing() const { return mode != Normal && mode != Ring; }
+    bool canPrompt() const { return mode == Normal && !asleep && !wipeRequested; }
 
     void rest(uint32_t now, bool busy) {
         if (busy || mode != Normal || asleep) activeAt = now;

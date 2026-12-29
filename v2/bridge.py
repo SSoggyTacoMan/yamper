@@ -25,7 +25,7 @@ from yamper.reply_text import ReplyReader, sounds_like
 
 from .companion import Command, Companion, Levels
 from .countdown import LIMIT
-from .dashboard import READS, Dashboard, Site
+from .dashboard import READS, Dashboard, Prompt, Site
 from .research import Research
 from .schedule import Slot, decode
 
@@ -49,6 +49,9 @@ class Turn:
     mode: str = ""
     slots: tuple[Slot, ...] | None = None
     dashboard: Dashboard | None = None
+    prompt: Prompt | None = None
+    heard: str = ""
+    answer: str = ""
     revision: int | None = None
     follow: bool = False
     delivered: Callable[[], None] | None = None
@@ -93,11 +96,8 @@ def pcm(clip: dsp.Clip) -> bytes:
     return samples.astype("<i2").tobytes()
 
 
-def voice_reply(
-    ai: AI, recording: bytes, context: Turn, *, web: bool = False, think: bool = False
-) -> Iterator[bytes | Command]:
+def transcribe(ai: AI, recording: bytes, context: Turn) -> str:
     wav = dsp.encode_wav(np.frombuffer(recording, dtype="<i2"), RATE)
-    pup = context.companion
     started = monotonic()
     try:
         text = ai.transcribe(wav).strip()
@@ -107,6 +107,15 @@ def voice_reply(
         text = ""
     finally:
         context.stt = monotonic() - started
+    return text
+
+
+def voice_reply(
+    ai: AI, recording: bytes, context: Turn, *, web: bool = False, think: bool = False
+) -> Iterator[bytes | Command]:
+    pup = context.companion
+    prompt = context.prompt
+    text = prompt.text if prompt else transcribe(ai, recording, context)
     if context.mode == "follow" and (not text or sounds_like(text, pup.last_reply)):
         context.silent = True
         return
@@ -118,19 +127,30 @@ def voice_reply(
             context.revision is not None and context.revision != pup.chat_revision
         ):
             return
-        reply, change = pup.local(
-            text,
-            context.seconds_left(),
-            context.levels,
-            context.slots,
-            monotonic() - context.stopped,
-        )
+        if prompt and prompt.repeat:
+            reply, change = None, None
+        else:
+            reply, change = pup.local(
+                text,
+                context.seconds_left(),
+                context.levels,
+                context.slots,
+                monotonic() - context.stopped,
+            )
+            if not text.lower().startswith("forget ") and not (
+                reply and reply.action == "forget_everything"
+            ):
+                context.heard = text
         arm = pup.defer_question() if reply and reply.listen else None
 
     audible = not context.levels or (not pup.settings.muted and pup.settings.volume > 0)
+    if prompt and prompt.repeat and context.levels:
+        audible = not context.levels.muted and context.levels.volume > 0
+    if prompt and (not prompt.aloud or not audible):
+        context.silent = True
 
     def speak(sentence: str, feeling: str | None) -> Iterator[bytes | Command]:
-        if context.cancelled.is_set():
+        if context.cancelled.is_set() or context.silent:
             return
         began = monotonic()
         try:
@@ -146,16 +166,21 @@ def voice_reply(
             yield Command("face", str(persona.EMOTIONS.index(feeling)))
         yield audio
 
+    if prompt and prompt.repeat:
+        yield from speak(text, None)
+        return
     if reply:
         if change:
             yield change
         if reply.speech:
+            context.answer = reply.speech
             yield from speak(reply.speech, reply.emotion)
         else:
+            context.answer = "Done."
             context.silent = True
         if reply.action == "sleep":
             yield Command("sleep")
-        if audible and reply.speech and not context.cancelled.is_set():
+        if (audible or prompt) and reply.speech and not context.cancelled.is_set():
             context.follow = bool(
                 context.mode and not reply.ends and not reply.action and not reply.listen
             )
@@ -177,6 +202,7 @@ def voice_reply(
     for sentence, feeling in reader.finish():
         yield from speak(sentence, feeling)
     if reader.text and not context.cancelled.is_set():
+        context.answer = reader.text
 
         def finish() -> None:
             pup.finish(text, reader.text, chat=True)
@@ -217,8 +243,14 @@ async def play(
                         context.first_frame = monotonic() - context.stopped
                     deadline += len(frame) / (2 * RATE)
                     await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
-            if speaking and context.delivered:
+            if context.prompt and not context.prompt.repeat and not context.answer:
+                raise ValueError("Empty answer")
+            if (speaking or context.prompt) and context.delivered:
                 context.delivered()
+            if context.dashboard and context.answer:
+                if context.heard:
+                    context.dashboard.line("you", context.heard)
+                context.dashboard.line("yamper", context.answer)
             if speaking and context.follow:
                 await socket.send(f"follow {turn}")
             await socket.send(f"idle {turn}" if speaking or context.silent else f"error {turn}")
@@ -227,6 +259,8 @@ async def play(
         return
     except Exception:
         outcome = "error"
+        if context.prompt and context.dashboard:
+            context.dashboard.line("yamper", "I couldn't finish that reply. Please try again.")
         # Provider exceptions can contain private text. Only report the failed turn.
         try:
             await socket.send(f"error {turn}")
@@ -291,6 +325,9 @@ async def session(
                 if dashboard:
                     dashboard.panel(message)
                 continue
+            if message.startswith("agenda ") and dashboard:
+                dashboard.agenda(message)
+                continue
             if message in ("pair", "pair-close"):
                 if dashboard:
                     await dashboard.pair(message == "pair")
@@ -306,6 +343,19 @@ async def session(
                     await asyncio.gather(playback, return_exceptions=True)
                 await dashboard.wiped()
                 continue
+            typed = re.fullmatch(r"typed ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9}) (.+)", message)
+            prompt = None
+            if typed:
+                if not dashboard or recording is not None or not turn < int(typed[1]) <= 0xFFFFFFFF:
+                    raise ValueError
+                turn = int(typed[1])
+                prompt = await dashboard.take_prompt(int(typed[2]))
+                if not prompt:
+                    await socket.send(f"idle {turn}")
+                    continue
+                capture_mode = ""
+                recording = bytearray()
+                message = f"stop {turn} {typed[3]}"
             command = re.fullmatch(
                 r"(start|stop|cancel) ([1-9][0-9]{0,9})(?: (chat|follow))?"
                 r"(?: ([0-9]{1,5})(?: ([0-9]{1,3}) ([01]) ([0-9]{1,3})(?: ([-a-f0-9tr:,]+))?)?)?",
@@ -339,7 +389,7 @@ async def session(
                 await socket.send(f"idle {turn}")
             elif int(number) == turn and action == "stop" and recording is not None:
                 deadline = None
-                if recording:
+                if recording or prompt:
                     context = Turn(
                         int(seconds) if seconds is not None else None,
                         companion,
@@ -347,6 +397,7 @@ async def session(
                         mode=capture_mode,
                         slots=slots,
                         dashboard=dashboard,
+                        prompt=prompt,
                         revision=companion.chat_revision,
                         timings=timings,
                     )
@@ -451,7 +502,21 @@ async def main() -> None:
         action="store_true",
         help="Allow paired household members to view, export and edit memories",
     )
+    parser.add_argument(
+        "--household-chat",
+        action="store_true",
+        help="Share recent voice turns and accept typed questions and speech from the household",
+    )
+    parser.add_argument(
+        "--share-timers",
+        action="store_true",
+        help="Allow household members to view and edit the board schedule (included with chat)",
+    )
     args = parser.parse_args()
+    if args.household_chat and not args.share_memory:
+        parser.error("--household-chat requires --share-memory")
+    if args.share_timers and not args.dashboard:
+        parser.error("--share-timers requires --dashboard")
     if args.share_memory and not (args.live and args.dashboard):
         parser.error("--share-memory requires --live and --dashboard")
     if bool(args.dashboard) != bool(args.identity_dir):
@@ -466,6 +531,8 @@ async def main() -> None:
                 args.identity_dir.expanduser(),
                 tuple(args.read_app),
                 args.share_memory,
+                args.household_chat,
+                args.share_timers,
             )
         except ValueError as exc:
             parser.error(str(exc))

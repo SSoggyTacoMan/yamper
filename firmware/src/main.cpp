@@ -47,6 +47,7 @@ NetworkProfile profile{};
 Schedule::Snapshot savedTimers{};
 bool syncing = false;
 bool dashboard = false, resetting = false;
+bool agendaSent = false;
 uint32_t resetAt = 0;
 QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
@@ -249,6 +250,7 @@ bool setupAudio() {
 
 void offline() {
     dashboard = false;
+    agendaSent = false;
     panel.wipeRequested = false;
     if (panel.mode == Controls::Pairing || panel.mode == Controls::Erase) panel.dismiss();
     followUps.stop();
@@ -263,7 +265,7 @@ void report(const char *text) {
     if (!transport::send(packet)) offline();
 }
 
-void command(const char *verb) {
+void command(const char *verb, int request = 0) {
     transport::Packet packet{transport::Packet::Text};
     packet.size = snprintf(reinterpret_cast<char *>(packet.data), sizeof(packet.data),
                            "%s %lu", verb, (unsigned long)turn);
@@ -271,11 +273,21 @@ void command(const char *verb) {
         packet.size += snprintf(reinterpret_cast<char *>(packet.data + packet.size),
                                 sizeof(packet.data) - packet.size, speech.follow ? " follow" : " chat");
     }
-    if (!strcmp(verb, "stop")) {
+    if (request) {
+        packet.size += snprintf(reinterpret_cast<char *>(packet.data + packet.size),
+                                sizeof(packet.data) - packet.size, " %d", request);
+    }
+    if (request || !strcmp(verb, "stop")) {
         soundAtStop = panel.settings();
         uint32_t now = millis();
         if (panel.running() && !panel.remaining(now)) {
             // The next control tick will cancel this turn and ring the alert.
+            if (request) {
+                char refused[24];
+                snprintf(refused, sizeof(refused), "refused %d", request);
+                report(refused);
+                setState(State::Idle);
+            }
             return;
         }
         char schedule[Schedule::wireSize];
@@ -371,6 +383,37 @@ void onPacket(transport::Packet &packet) {
         const String timerPrefix = "timer" + id + " ";
         if (message == "ready 1") setState(State::Idle);
         else if (message == "dashboard" && transport::removable()) dashboard = true;
+        else if (dashboard && message.startsWith("agenda ")) {
+            int number;
+            unsigned long revision;
+            char operation[68], extra;
+            if (sscanf(message.c_str(), "agenda %10d %10lu %67s%c", &number, &revision,
+                       operation, &extra) == 3 && number > 0) {
+                bool accepted = !syncing && !panel.wipeRequested && panel.mode == Controls::Normal &&
+                    (face.state == State::Idle || face.state == State::Error) &&
+                    panel.edit(millis(), revision, operation);
+                char confirmation[24];
+                snprintf(confirmation, sizeof(confirmation), "%s %d",
+                         accepted ? "applied" : "refused", number);
+                report(confirmation);
+            }
+        }
+        else if (dashboard && message.startsWith("prompt ")) {
+            int request = message.substring(7).toInt();
+            if (request <= 0 || message.substring(7) != String(request)) return;
+            if (!panel.canPrompt() || syncing ||
+                (face.state != State::Idle && face.state != State::Error)) {
+                char refused[24];
+                snprintf(refused, sizeof(refused), "refused %d", request);
+                report(refused);
+            } else {
+                // A typed turn allocates an ID without opening the microphone.
+                ++turn;
+                followUps.stop();
+                setState(State::Thinking);
+                command("typed", request);
+            }
+        }
         else if (dashboard && !panel.wipeRequested && message.startsWith("adjust ")) {
             int number, value;
             char key[20], extra;
@@ -548,7 +591,7 @@ void setupScreen(Setup screen);
 
 void panelStatus(uint32_t now) {
     static char previous[64]{};
-    static uint32_t reported = 0;
+    static uint32_t reported = 0, revision = 0;
     if (!dashboard) {
         previous[0] = 0;
         return;
@@ -559,13 +602,24 @@ void panelStatus(uint32_t now) {
     if (panel.mode == Controls::Ring) state = 6;
     else if (face.state == State::Thinking && face.activity > sleepEye)
         state = 6 + face.activity - sleepEye;
-    snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d %d %lu %lu", panel.volume,
+    snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d %d %lu %lu v2", panel.volume,
              int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
              state, face.emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
              (unsigned long)panel.sleepSeconds);
     if (strcmp(previous, current)) {
         report(current);
         strcpy(previous, current);
+        reported = now;
+    } else if (!syncing && (!agendaSent || revision != panel.revision) &&
+               (!panel.running() || panel.remaining(now))) {
+        char slots[Schedule::wireSize], line[Schedule::wireSize + 32];
+        static_assert(sizeof(line) <= sizeof(transport::Packet::data), "Agenda too large");
+        panel.encode(now, slots);
+        snprintf(line, sizeof(line), "agenda %lu %d %s", (unsigned long)panel.revision,
+                 panel.remaining(now), slots);
+        report(line);
+        revision = panel.revision;
+        agendaSent = dashboard;
         reported = now;
     }
 }

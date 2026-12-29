@@ -23,16 +23,25 @@ from .test_conversation import receive, record
 
 
 @asynccontextmanager
-async def lab(directory, reply=bridge.echo, reads=(), share_memory=False):
+async def lab(
+    directory,
+    reply=bridge.echo,
+    reads=(),
+    share_memory=False,
+    household_chat=False,
+    share_timers=False,
+):
     connections: asyncio.Queue[ServerConnection] = asyncio.Queue()
 
     async def household(socket):
         await connections.put(socket)
         await socket.wait_closed()
 
-    async with asyncio.timeout(10), serve(household, "127.0.0.1", 0) as website:
+    async with asyncio.timeout(20), serve(household, "127.0.0.1", 0) as website:
         port = website.sockets[0].getsockname()[1]
-        site = Site(f"http://127.0.0.1:{port}", directory, reads, share_memory)
+        site = Site(
+            f"http://127.0.0.1:{port}", directory, reads, share_memory, household_chat, share_timers
+        )
         async with bridge.server(
             "127.0.0.1", 0, TOKEN, reply, site=site, memory_dir=directory
         ) as server:
@@ -220,6 +229,152 @@ def test_fresh_during_transcription_does_not_relearn_forgotten_name(tmp_path):
     asyncio.run(run())
     ai.speak.assert_not_called()
     assert not Companion(tmp_path).settings.owner_name
+
+
+def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
+    ai = provider("How big is it?")
+    ai.stream.side_effect = [iter(["[happy] A planet."]), iter(["Smaller than Earth."])]
+
+    async def run():
+        async with (
+            lab(
+                tmp_path, partial(bridge.voice_reply, ai), share_memory=True, household_chat=True
+            ) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            assert json.loads(await home.recv())["s"]["follow_up_seconds"] == 8
+            browser = await watch(home)
+
+            async def chat():
+                raw = await home.recv()
+                assert not re.search("Mars|planet|Earth|big", raw)
+                return browser.open(json.loads(raw)["p"])
+
+            async def typed(n, text, action="ask", aloud=False):
+                x = browser.close({"text": text, "aloud": aloud})
+                await home.send(json.dumps({"t": "do", "do": action, "n": n, "x": x}))
+                assert await device.recv() == f"prompt {n}"
+                await device.send(f"typed {n} {n} 0 55 0 70 -")
+                assert json.loads(await home.recv())["a"] == [{"n": n}]
+                assert await device.recv() == f"thinking {n}"
+                return await receive(device, n)
+
+            assert (await chat())["lines"] == []
+            assert not await typed(1, "What is Mars?")
+            first = await chat()
+            assert first["c1"] == ["you", "What is Mars?"]
+            assert first["c2"] == ["yamper", "A planet."]
+            ai.transcribe.assert_not_called()
+            ai.speak.assert_not_called()
+            await record(device, 2)
+            await receive(device, 2)
+            assert (await chat())["c4"][1] == "Smaller than Earth."
+            assert ai.stream.call_args.args[0][2]["content"] == "A planet."
+            assert await typed(3, "Repeat", aloud=True) == ["face 3 1", "speaking 3"]
+            assert (await chat())["c6"][1] == "Smaller than Earth."
+            assert await typed(4, "Forget everything", "say") == ["speaking 4"]
+            assert ai.speak.call_args.args[0] == "Forget everything"
+            assert ai.transcribe.call_count == 1
+            await home.send('{"t":"do","do":"fresh","n":5}')
+            assert json.loads(await home.recv())["a"] == [{"n": 5}]
+            cleared = await chat()
+            assert cleared["lines"] == [] and "c1" not in cleared
+            await home.send('{"t":"do","do":"ask","n":6,"x":"bad"}')
+            assert json.loads(await home.recv())["a"][0]["no"]
+
+    asyncio.run(run())
+
+
+def test_chat_needs_permission_and_a_current_board_request(tmp_path):
+    with pytest.raises(ValueError, match="share-memory"):
+        Site("https://example.org", tmp_path, household_chat=True)
+
+    async def run():
+        async with (
+            lab(tmp_path, share_memory=True) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            browser = await watch(home)
+            assert "lines" not in browser.open(json.loads(await home.recv())["p"])
+            x = browser.close({"text": "Tell me a joke"})
+            await home.send(json.dumps({"t": "do", "do": "ask", "n": 12, "x": x}))
+            assert json.loads(await home.recv())["a"][0]["no"]
+            await device.send("typed 1 12 0 55 0 70 -")
+            assert await device.recv() == "idle 1"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("share", [False, True])
+def test_alert_snapshots_are_private_and_edits_require_current_ids(tmp_path, share):
+    async def run():
+        async with (
+            lab(tmp_path, share_timers=share) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await device.send("agenda 8 10 t10:746561,a50")
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            state = json.loads(await home.recv())["s"]
+            assert "timers" not in state and "labels" not in state
+            browser = await watch(home)
+
+            async def snapshot():
+                raw = await home.recv()
+                assert not re.search("tea|746561|labels|timers", raw)
+                return browser.open(json.loads(raw)["p"])
+
+            async def set_timer(data):
+                await home.send(
+                    json.dumps(
+                        {
+                            "t": "do",
+                            "do": "timer",
+                            "n": 9,
+                            "x": browser.close(data),
+                        }
+                    )
+                )
+
+            first = await snapshot()
+            if not share:
+                assert "timers" not in first
+                await set_timer({"seconds": 20})
+                assert json.loads(await home.recv())["a"][0]["no"]
+                return
+            timer, alarm = first["timers"]
+            assert first["labels"] == {str(timer[0]): "tea"}
+            assert timer[3] and not alarm[3] and alarm[2] - timer[2] == 40
+            for invalid in (
+                {"seconds": 0},
+                {"seconds": 86401},
+                {"seconds": True},
+                {"seconds": 30, "label": "a" * 31},
+                {"at": 1},
+            ):
+                await set_timer(invalid)
+                assert json.loads(await home.recv())["a"][0]["no"]
+            await set_timer({"seconds": 120, "label": "tea"})
+            assert await device.recv() == "agenda 9 8 t120:746561"
+            await device.send("applied 9")
+            assert json.loads(await home.recv())["a"] == [{"n": 9}]
+            await device.send("agenda 9 9 t9:746561,a49,t120:746561")
+            second = await snapshot()
+
+            async def remove(key):
+                await home.send(json.dumps({"t": "do", "do": "untimer", "timer": key, "n": 10}))
+
+            await remove(timer[0])
+            assert json.loads(await home.recv())["a"][0]["no"]
+            await remove(second["timers"][2][0])
+            assert await device.recv() == "agenda 10 9 -2"
+            await device.send("refused 10")
+            assert json.loads(await home.recv())["a"][0]["no"]
+
+    asyncio.run(run())
 
 
 def test_extended_panel_actions_wait_for_board_and_never_publish_labels(tmp_path):

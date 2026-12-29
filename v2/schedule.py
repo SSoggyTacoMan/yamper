@@ -3,6 +3,7 @@
 import math
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from yamper.timers import ALARM, REMINDER, TIMER, Timer, Timers
 
@@ -22,6 +23,25 @@ class Slot:
     def encode(self) -> str:
         suffix = ":" + self.label.encode("ascii").hex() if self.label else ""
         return f"{self.kind[0]}{self.seconds}{suffix}"
+
+
+def requested(data: dict[str, Any], now: float) -> Slot:
+    label = data.get("label", "")
+    if not isinstance(label, str):
+        raise ValueError
+    label = " ".join(label.split())
+    if len(label) > LABEL or not label.isascii() or not label.isprintable():
+        raise ValueError
+    if "seconds" in data and "at" not in data:
+        seconds, kind = data["seconds"], TIMER
+    elif "seconds" not in data and type(data.get("at")) in (int, float):
+        seconds = math.ceil(data["at"] - now)
+        kind = REMINDER if label else ALARM
+    else:
+        raise ValueError
+    if type(seconds) is not int or not 1 <= seconds <= LIMIT:
+        raise ValueError
+    return Slot(kind, seconds, label)
 
 
 def decode(value: str, remaining: int) -> tuple[Slot, ...]:

@@ -177,6 +177,9 @@ class Companion(Skills):
         self.last_reply = ""
         self._question = None
 
+    def expired(self) -> bool:
+        return self.clock.monotonic() - self.last_used > config.CONVERSATION_TIMEOUT
+
     def forget_profile(self) -> None:
         with self.lock:
             if self.profile:
@@ -285,7 +288,7 @@ class Companion(Skills):
         slots: tuple[schedule.Slot, ...] | None,
         elapsed: float,
     ) -> tuple[Reply | None, Command | None]:
-        if self.clock.monotonic() - self.last_used > config.CONVERSATION_TIMEOUT:
+        if self.expired():
             self.clear_chat()
         self.last_used = self.clock.monotonic()
         self.mood.tick(hour=self.now().hour)

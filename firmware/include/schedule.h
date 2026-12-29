@@ -19,6 +19,7 @@ public:
 
     int count = 0;
     bool dirty = false;
+    uint32_t revision = 0;
     Entry ringing{};
 
     bool running() const { return count > 0; }
@@ -45,6 +46,7 @@ public:
         for (int i = 0; i < count; ++i)
             if (!(mask & (1 << i))) entries[kept++] = entries[i];
         count = kept;
+        ++revision;
         dirty = true;
         return true;
     }
@@ -53,6 +55,15 @@ public:
         if (!running() || remaining(now)) return false;
         ringing = entries[0];
         return drop(1);
+    }
+
+    // A dashboard index belongs to exactly one ordered snapshot.
+    bool edit(uint32_t now, uint32_t expected, const char *operation) {
+        if (revision != expected || (running() && !remaining(now))) return false;
+        if (*operation != '-') return parse(now, operation);
+        if (!operation[1] || operation[2] || operation[1] < '0' || operation[1] >= '0' + count)
+            return false;
+        return drop(1 << (operation[1] - '0'));
     }
 
     // t60 or r120:746561. Hex keeps delimiters and whitespace out of labels.
@@ -141,6 +152,7 @@ private:
             --i;
         }
         entries[i] = e;
+        ++revision;
         dirty = true;
     }
 };

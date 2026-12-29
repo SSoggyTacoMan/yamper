@@ -21,6 +21,7 @@ from yamper.apps import TOOLS, OwnTool
 from yamper.sealed import Seal, SealError
 from yamper.state import JsonFile
 
+from . import schedule
 from .companion import PREFERENCES, Companion
 
 # Explicit list. New V1 tools must be reviewed before they can be enabled here.
@@ -52,11 +53,21 @@ MODES = ("auto", "hold", "toggle")
 
 
 @dataclass(frozen=True)
+class Prompt:
+    number: int
+    text: str
+    aloud: bool
+    repeat: bool
+
+
+@dataclass(frozen=True)
 class Site:
     origin: str
     directory: Path
     reads: tuple[str, ...] = ()
     share_memory: bool = False
+    household_chat: bool = False
+    share_timers: bool = False
     removal: asyncio.Event = field(default_factory=asyncio.Event, init=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -76,6 +87,8 @@ class Site:
             raise ValueError("Use an HTTPS site origin or an HTTP loopback origin without a path.")
         if set(self.reads) - set(READS):
             raise ValueError("Unsupported app tool.")
+        if self.household_chat and not self.share_memory:
+            raise ValueError("--household-chat requires --share-memory; chat can recall facts.")
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.identity().get("wiped"):
             self.removal.set()
@@ -146,6 +159,14 @@ class Dashboard:
         self.changes: dict[int, tuple[str, int | bool]] = {}
         self.interrupt: Callable[[], Awaitable[None]] | None = None
         self.extended = False
+        self.interactive = False
+        self.prompt: Prompt | None = None
+        self.prompt_until = 0.0
+        self.lines: list[tuple[int, str, str]] = []
+        self.line_id = 0
+        self.chat_revision = pup.chat_revision
+        self.agenda_revision: int | None = None
+        self.alerts: dict[int, tuple[schedule.Slot, float]] = {}
         self.preferences = JsonFile(site.directory / "v2-preferences.json")
         self.allowed = (*PREFERENCES, "learn_from_chat") if site.share_memory else PREFERENCES
         for name, value in self.preferences.load().items():
@@ -168,7 +189,7 @@ class Dashboard:
         # Only bounded, non-personal device fields can cross to the dashboard.
         match = re.fullmatch(
             r"panel (\d{1,3}) ([01]) (\d{1,3}) ([012]) ([01]) ([0-9]) (\d{1,2})"
-            r"(?: ([01]) (\d{1,5}) (\d{1,5}))?",
+            r"(?: ([01]) (\d{1,5}) (\d{1,5})( v2)?)?",
             line,
         )
         if not match:
@@ -182,7 +203,8 @@ class Dashboard:
             return
         self.extended = match[8] is not None
         if self.extended:
-            follow, dim, sleep = map(int, match.groups()[7:])
+            follow, dim, sleep = map(int, match.groups()[7:10])
+            self.interactive = bool(match[11])
             if dim > 86400 or sleep > 86400:
                 raise ValueError
             self.state.update(
@@ -311,15 +333,109 @@ class Dashboard:
         await self.device.send(f"adjust {number} {name} {int(value)}")
 
     async def applied(self, number: int, accepted: bool) -> None:
+        if self.prompt and self.prompt.number == number and not accepted:
+            self.prompt = None
+            with suppress(OSError, WebSocketException):
+                await self.answer(number, "Wake the board and finish any active turn first.")
+            return
         change = self.changes.pop(number, None)
         if not change:
             return
         name, value = change
-        if accepted and name != "hush":
+        if accepted and name not in ("hush", "agenda"):
             self.state[name] = value
             self.dirty = True
         with suppress(OSError, WebSocketException):
             await self.answer(number, "" if accepted else "Finish the current action on the board.")
+
+    def agenda(self, line: str) -> None:
+        if not (self.site.share_timers or self.site.household_chat):
+            return
+        match = re.fullmatch(r"agenda (\d{1,10}) (\d{1,5}) (.+)", line)
+        if not match or int(match[1]) > 0xFFFFFFFF:
+            raise ValueError
+        slots = schedule.decode(match[3], int(match[2]))
+        self.agenda_revision = int(match[1])
+        # IDs expire with the snapshot, even across board or bridge restarts.
+        first = secrets.randbelow(999_999_990) + 1
+        now = self.pup.clock.time()
+        self.alerts = {first + i: (slot, now + slot.seconds) for i, slot in enumerate(slots)}
+
+    async def change_alert(self, number: int, message: dict[str, Any]) -> None:
+        if self.agenda_revision is None or not 0 < number < 2**31:
+            await self.answer(number, "Timer access is unavailable on this board.")
+            return
+        try:
+            if message["do"] == "timer":
+                if len(self.alerts) >= schedule.CAPACITY:
+                    await self.answer(number, "All eight alert slots are in use.")
+                    return
+                data = self.seal.open(message["x"])
+                operation = schedule.requested(data, self.pup.clock.time()).encode()
+            else:
+                key = message["timer"]
+                if type(key) is not int or key not in self.alerts:
+                    await self.answer(number, "The schedule changed. Please refresh.")
+                    return
+                operation = f"-{list(self.alerts).index(key)}"
+        except (KeyError, TypeError, ValueError, OverflowError):
+            await self.answer(number, "Use a time within 24 hours and up to 30 plain characters.")
+            return
+        if any(name == "agenda" for name, _ in self.changes.values()):
+            await self.answer(number, "Wait for the board to confirm the previous change.")
+            return
+        self.changes[number] = ("agenda", 0)
+        await self.device.send(f"agenda {number} {self.agenda_revision} {operation}")
+
+    def line(self, who: str, text: str) -> None:
+        if not self.site.household_chat or self.wipe is not None:
+            return
+        if self.chat_revision != self.pup.chat_revision:
+            self.lines.clear()
+            self.chat_revision = self.pup.chat_revision
+        self.line_id += 1
+        self.lines.append((self.line_id, who, text[:1000]))
+        del self.lines[:-20]
+
+    async def ask(self, number: int, action: str, message: dict[str, Any]) -> None:
+        if not self.site.household_chat or not self.interactive:
+            await self.answer(number, "Household chat is unavailable on this bridge or board.")
+            return
+        if action == "say" and (self.state.get("muted") or not self.state.get("volume")):
+            await self.answer(number, "Turn up the speaker first.")
+            return
+        if self.prompt and self.loop.time() < self.prompt_until:
+            await self.answer(number, "Please wait for the previous question.")
+            return
+        try:
+            data = self.seal.open(message["x"])
+            text = data["text"]
+            aloud = data.get("aloud", False)
+            if (
+                type(aloud) is not bool
+                or not isinstance(text, str)
+                or not 1 <= len(text.strip()) <= 600
+                or not 0 < number < 2**31
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            await self.answer(number, "Check your message and try again.")
+            return
+        self.prompt = Prompt(number, text.strip(), aloud or action == "say", action == "say")
+        self.prompt_until = self.loop.time() + 8
+        await self.device.send(f"prompt {number}")
+
+    async def take_prompt(self, number: int) -> Prompt | None:
+        if not self.prompt or self.prompt.number != number:
+            return None
+        pending, self.prompt = self.prompt, None
+        if not self.watch or self.wipe is not None or self.loop.time() >= self.prompt_until:
+            return None
+        try:
+            await self.answer(number)
+        except (OSError, WebSocketException):
+            return None
+        return pending
 
     def private(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -328,6 +444,17 @@ class Dashboard:
         }
         if self.site.share_memory:
             result.update(self.pup.private_fields())
+        if self.site.household_chat and self.interactive:
+            if self.chat_revision != self.pup.chat_revision or self.pup.expired():
+                self.lines.clear()
+            result["lines"] = [n for n, _, _ in self.lines]
+            result.update({f"c{n}": [who, text] for n, who, text in self.lines})
+        if self.agenda_revision is not None:
+            result["timers"] = [
+                [key, slot.kind, due, slot.kind == "timer"]
+                for key, (slot, due) in self.alerts.items()
+            ]
+            result["labels"] = {str(k): s.label for k, (s, _) in self.alerts.items() if s.label}
         return result
 
     async def edit(self, number: int, action: str, message: dict[str, Any]) -> None:
@@ -349,6 +476,7 @@ class Dashboard:
             await self.answer(number, "Couldn't change that memory. Refresh and try again.")
             return
         if self.interrupt:
+            self.prompt = None
             await self.interrupt()
         await self.answer(number)
 
@@ -394,6 +522,7 @@ class Dashboard:
             self.watch = bool(message.get("on"))
             if not self.watch:
                 self.undo = None
+                self.prompt = None
                 self.seal.renew()
             self.dirty = True
         elif kind == "key" and self.watch:
@@ -415,13 +544,19 @@ class Dashboard:
             action = message.get("do")
             if action == "wipe":
                 self.apps = frozenset()
+                self.prompt = None
                 self.wipe = number
                 await self.device.send("wipe")
             elif self.wipe is not None or not self.watch:
                 await self.answer(number, "Reopen the dashboard to use this action.")
             elif action in ("learn", "personal", "forget", "undo"):
                 await self.edit(number, action, message)
+            elif action in ("ask", "say"):
+                await self.ask(number, action, message)
+            elif action in ("timer", "untimer"):
+                await self.change_alert(number, message)
             elif action == "fresh":
+                self.prompt = None
                 with self.pup.lock:
                     self.pup.clear_chat()
                 if self.interrupt:
@@ -523,6 +658,7 @@ class Dashboard:
                 pass
             finally:
                 self.socket = None
+                self.prompt = None
                 self.undo = None
                 self.seal.renew()
                 self.changes.clear()

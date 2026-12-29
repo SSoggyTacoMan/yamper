@@ -9,7 +9,7 @@
 ### Next parity checks
 
 - **At the desk** — Measure mic gain and gate thresholds against quiet speech, long vowels, TV noise and speaker echo. Check the recording ring, short tap cancellation, missed alerts, both displays and the USB setup prompts on the actual board. Compare bridge timing counters with audible first words.
-- **Private dashboard and apps** — Repeat the loopback tests on an actual board and the intended site. Verify account isolation, revocation, forgetting, memory export, encrypted report access, connected app permissions, settings and live eye sync. Test the bridge's removal retry and the remaining gap if a board loses connectivity before the bridge saves its confirmation. Plan typed chat and remote scheduling without exposing transcripts or reminder labels to the public site.
+- **Private dashboard and apps** — Repeat the loopback tests on an actual board and the intended site. Verify account isolation, revocation, forgetting, memory export, encrypted report access, connected app permissions, settings and live eye sync. Test the bridge's removal retry and the remaining gap if a board loses connectivity before the bridge saves its confirmation. Check [opt-in typed chat and scheduling](../v2/README.md#household-chat-and-scheduling) with multiple browsers, stale edits and interruptions.
 - **Device resilience** — Test loss of Wi-Fi, NTP, power and provider access. Add signed firmware updates with rollback and compare local wake word options. Verify flash confidentiality, battery telemetry, thermal behavior and enclosure fit before release.
 
 ## The experience to preserve
