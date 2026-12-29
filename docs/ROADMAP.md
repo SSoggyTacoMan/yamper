@@ -5,6 +5,8 @@ software-side; do not stop at "software work without a Pi is finished". Use
 `docs/RESEARCH.md` (Firecrawl research notes) and check boxes as things land. Hardware
 verification stays in `docs/OWNER_TASKS.md`.
 
+See the [V2 plan](V2_PLAN.md) for the ESP32-S3 and `a1` prototype, and the [V1 buying guide](V1_BUYING_GUIDE.md) for the Netherlands parts list.
+
 **Status 26 December 2026:** everything that can be done on a computer is done. What is left needs the
 printer, the real parts, an API key or a decision: `docs/OWNER_TASKS.md`.
 
