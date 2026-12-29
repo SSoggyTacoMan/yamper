@@ -1,6 +1,7 @@
 /** Who is on the website: a code by email, no passwords. */
 
 import { settle } from "./family";
+import { codeEmail } from "./mail";
 import { connection, type Data, fingerprint, limit, now, randomId, randomText, Refused, same } from "./util";
 
 const CODE_MINUTES = 10;
@@ -83,14 +84,7 @@ async function makeCode(env: Env, email: string): Promise<string | undefined> {
 async function mail(env: Env, email: string): Promise<void> {
   const code = await makeCode(env, email);
   if (!code) return;
-  const words = `Your code for Yamper is ${code}. It works once, for ${CODE_MINUTES} minutes.`;
-  const message = {
-    to: email,
-    subject: `${code} is your code for Yamper`,
-    text: `${words}\n\nDidn't ask for it? Then you can ignore this mail.`,
-    html: `<p style="font:16px sans-serif">Your code for Yamper is</p><p style="font:700 34px sans-serif;letter-spacing:4px">${code}</p><p style="font:16px sans-serif">It works once, for ${CODE_MINUTES} minutes. Didn't ask for it? Then you can ignore this mail.</p>`,
-  };
-  await deliver(env, message);
+  await deliver(env, codeEmail(code, email, CODE_MINUTES, env.MAIL_FROM));
 }
 
 export async function deliver(
