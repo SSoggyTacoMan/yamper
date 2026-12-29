@@ -444,6 +444,8 @@ class Dashboard:
         }
         if self.site.share_memory:
             result.update(self.pup.private_fields())
+        if self.pup.battery_mv:
+            result["battery_mv"] = self.pup.battery_mv
         if self.site.household_chat and self.interactive:
             if self.chat_revision != self.pup.chat_revision or self.pup.expired():
                 self.lines.clear()

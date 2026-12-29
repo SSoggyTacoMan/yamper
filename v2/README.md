@@ -56,6 +56,7 @@ Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series
 | INMP441 and MAX98357A | 14, 15 | Shared BCLK and WS/LRCLK |
 | INMP441 | 16 | SD output, L/R tied low for left channel, 3.3 V supply |
 | MAX98357A | 17 | DIN, rated supply with enough current, speaker across the two amplifier outputs |
+| Optional T8-S3 V1.2 battery sense | 4 | Onboard ADC1 input only. No external wiring. |
 
 The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, external QSPI PSRAM and USB CDC settings. Build from the repository root with `uvx --from platformio pio run -d firmware`. Blank settings boot into the offline face.
 
@@ -103,6 +104,46 @@ Use a trusted USB cable and computer. Install the optional helper with `software
 3. At **SAVE?**, tap the dial within 30 seconds. Press talk to cancel. **DONE** confirms storage. Check the normal face for an actual bridge connection. Invalid credentials or a wrong hostname can be corrected by repeating setup.
 
 USB settings override compiled defaults. To remove only this network profile, repeat the boot gesture and run `software/.venv/bin/python -m v2.provision /dev/cu.usbmodem101 --clear`. Confirm **WIPE?** on the dial. Compiled credentials, if present, become active again. The Wi-Fi password and bridge token are stored unencrypted on the device. Clearing a profile does not revoke a copied token. Replace the token at the bridge too if a board is lost.
+
+## Signed USB updates
+
+The stock build **refuses updates**. Enrol a public key in a trusted initial wired build first. Use the 16 MB T8-S3 partition layout in this repository, including its rollback-enabled bootloader. No signing keys or firmware are supplied by the dashboard. Keep the private key encrypted and outside the checkout, preferably on a separate offline signing machine. Use a dedicated P-256 key. For example, from a private directory, with fresh filenames:
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out yamper-sign.pem
+openssl pkey -in yamper-sign.pem -pubout -out yamper-public.pem
+```
+
+From the repo root, set `PUBLIC` to the path to that **public** PEM file. Generate the ignored header before compiling. Use USB provisioning for network credentials; don't distribute builds containing Wi-Fi or bridge secrets. Give the first wired build number 1. For every subsequent release choose a strictly higher number, up to 4294967295.
+
+```sh
+python -m v2.upgrade prepare "$PUBLIC" 2 > firmware/include/update_key.h.new &&
+  mv firmware/include/update_key.h.new firmware/include/update_key.h
+uvx --from platformio pio run -d firmware
+```
+
+Sign just the application image on the signing machine and transfer the resulting package to the USB host. `PRIVATE` is the path to the encrypted private key, `PORT` the trusted USB serial device. Staging uses `pyserial`. Never share the signing key or passphrase.
+
+```sh
+python -m v2.upgrade sign "$PRIVATE" firmware/.pio/build/t8-s3/firmware.bin yamper-2.yup
+python -m v2.upgrade verify "$PUBLIC" yamper-2.yup
+# Only when ready to update the board:
+python -m v2.upgrade stage "$PUBLIC" yamper-2.yup "$PORT"
+```
+
+1. Use stable USB power. Don't update with an imminent alert. Hold the dial through reset until **USB WAIT**, then release. Start staging. At **FW?** tap the dial within 30 seconds; press talk to cancel. No remote command starts an update.
+2. The board checks the signature over the target, increasing build number, length and SHA-256 digest before requesting data. It writes the inactive slot in 1 KiB blocks, checks the hash and ESP image, then selects the trial slot. **STAGED** does not mean the trial passed.
+3. The trial skips USB setup and delays Arduino acceptance. After eight seconds in boot it checks NVS, audio initialization and both displays. Network access is not required. A failed check requests rollback. A reset before acceptance should roll back with the matching bootloader. A hung image may need a manual reset. Keep a known-good wired image available.
+
+This is application-level verification, not hardware secure boot, flash encryption or eFuse anti-rollback. A wired reflash can replace the trust root. Test acceptance, a failed trial and power loss on a spare board before relying on this mechanism. The initial wired installation and actual rollback have **not** been tested on hardware.
+
+## Battery and wake checks
+
+For a verified V1.2 board with a compatible protected cell, add `-DYAMPER_BATTERY` to the firmware build flags. The [V1.2 schematic](https://github.com/Xinyuan-LilyGO/T8-S3/blob/main/project/T8-S3_v1.2.pdf) shows equal 100 kOhm resistors to GPIO4. The board averages eight calibrated readings at idle every 30 seconds. The bridge answers “Battery status” and includes voltage in the encrypted dashboard snapshot. `battery 0` clears an implausible reading. The charger can bias an unpopulated input; leave this feature **off** for USB-only builds. Compare with a meter under load. There is no inferred charge percentage, USB status, cell protection or shutdown based on this estimate.
+
+`PYTHONPATH=software python -m v2.wake_bench` runs the two synthetic WAV files in `software/tests/data` through the local V1 detectors with the development dependencies installed. Pass additional mono 16 kHz, 16-bit WAV paths for consented offline evaluation. No microphone, upload or bridge is involved. Each result identifies the detector, sample index, earliest detection relative to the start of the file (null for no detection), and host CPU time per second of padded audio.
+
+In a host smoke test both detectors matched their own sample and rejected the other. The three “Hey Yamper” ONNX files total about 5.8 MiB; the “Hey Jarvis” microWakeWord preset is 52,272 bytes plus a declared 22,860-byte tensor arena, frontend and runtime. These aren't comparable accuracy measurements. The V1 ONNX model is not an ESP firmware model. Keep push-to-talk as the default until a local microWakeWord candidate, including a trained Yamper phrase, passes a real test for missed speech, false triggers per hour, current draw and memory headroom. No always-on mic is enabled.
 
 ## Household dashboard
 
@@ -170,4 +211,4 @@ Update the bridge **before** the board. The optional dashboard channel announces
 
 ## What remains
 
-Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Local WebSocket fixtures exercise the household protocol. Still open are tests with the deployed site and real accounts, wake word, battery reporting and firmware updates with rollback. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.
+Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Local WebSocket fixtures exercise the household protocol. Still open are tests with the deployed site and real accounts, on-device wake detection, battery calibration and physical update/rollback trials. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.

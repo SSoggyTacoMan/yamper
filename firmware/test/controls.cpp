@@ -1,6 +1,7 @@
 // Compile directly with a host C++11 compiler. No Arduino SDK or board required.
 #include "controls.h"
 #include "provision.h"
+#include "release.h"
 #include <cassert>
 
 void tap(Controls &c, uint32_t now) {
@@ -17,6 +18,15 @@ void hold(Controls &c, uint32_t now) {
 }
 
 int main() {
+    Release release{"YAMPER2", 2, 1024, {}, 70, {}};
+    assert(release.valid(1, 1024));
+    assert(!release.valid(2, 1024) && !release.valid(0, 1023));
+    release.signatureSize = 73;
+    assert(!release.valid(1, 1024));
+    release.signatureSize = 70;
+    release.target[6] = '1';
+    assert(!release.valid(1, 1024));
+
     Schedule agenda;
     assert(agenda.edit(1000, 0, "t5"));
     assert(agenda.edit(1000, 1, "a15"));

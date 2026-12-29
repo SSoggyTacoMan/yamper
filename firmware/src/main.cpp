@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include <Adafruit_SH110X.h>
 #include <Preferences.h>
+#include <atomic>
 #include <time.h>
 #include <mbedtls/x509_crt.h>
 #include <driver/i2s.h>
 #include "controls.h"
 #include "transport.h"
+#include "upgrade.h"
 
 namespace {
 constexpr int talkPin = 5, ringPin = 6, dialA = 39, dialB = 40, mutePin = 41;
@@ -19,7 +21,7 @@ constexpr int emotions = 19, stateFrames = 40;
 constexpr int idleEye = emotions, listenEye = emotions + 1, thinkEye = emotions + 2,
               sleepEye = emotions + 3;
 enum class State { Offline, Idle, Listening, Thinking, Speaking, Error };
-enum class Setup { Off, Wait, Save, Clear, Done, Failed, Reset };
+enum class Setup { Off, Wait, Save, Clear, Done, Failed, Reset, Install, Writing };
 struct Face {
     Setup usb = Setup::Off;
     char code[5] = "WAIT";
@@ -51,6 +53,14 @@ bool agendaSent = false;
 uint32_t resetAt = 0;
 QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
+std::atomic<bool> eyesReady{false};
+bool trial = false;
+bool typedTurn = false;
+#if defined(YAMPER_BATTERY)
+constexpr int batteryPin = 4;  // V1.2: equal 100 kOhm divider on ADC1.
+int batteryMv = 0;
+bool batterySent = false;
+#endif
 uint32_t turn = 0;
 uint8_t soundAtStop = 0;
 int captured = 0;
@@ -80,7 +90,7 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
     bool countdown = f.seconds && (f.state == State::Idle || f.state == State::Offline ||
                                   f.state == State::Error);
     if (f.usb != Setup::Off) {
-        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL", "DONE"};
+        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL", "DONE", "FW?", "WRITE"};
         const char *label = left ? (f.usb == Setup::Reset ? "WIPE" : "USB") : labels[int(f.usb)];
         eye.setTextSize(4);
         eye.setTextColor(white);
@@ -223,6 +233,7 @@ void animate(void *) {
             showVolume = bar;
             if (hasLeft) drawEye(left, f, frame, bar, true);
             if (hasRight) drawEye(right, f, frame, bar, false);
+            eyesReady = hasLeft && hasRight;
             redraw = false;
         }
     }
@@ -250,6 +261,9 @@ bool setupAudio() {
 
 void offline() {
     dashboard = false;
+#if defined(YAMPER_BATTERY)
+    batterySent = false;
+#endif
     agendaSent = false;
     panel.wipeRequested = false;
     if (panel.mode == Controls::Pairing || panel.mode == Controls::Erase) panel.dismiss();
@@ -303,6 +317,7 @@ void command(const char *verb, int request = 0) {
 
 void listen(bool automatic = false) {
     if (face.state == State::Offline || !audioReady) return;
+    typedTurn = false;
     ++turn;
     captured = 0;
     if (!automatic) followUps.manual();
@@ -409,6 +424,7 @@ void onPacket(transport::Packet &packet) {
             } else {
                 // A typed turn allocates an ID without opening the microphone.
                 ++turn;
+                typedTurn = true;
                 followUps.stop();
                 setState(State::Thinking);
                 command("typed", request);
@@ -478,7 +494,7 @@ void onPacket(transport::Packet &packet) {
             panel.asleep = true;
         } else if (message == "speaking" + id) setState(State::Speaking);
         else if (message == "follow" + id && face.state == State::Speaking)
-            followUps.offered = panel.followUps;
+            followUps.offered = panel.followUps && !typedTurn;
         else if (message == "idle" + id) {
             if (face.state == State::Speaking) followUps.idle(millis());
             setState(State::Idle);
@@ -624,6 +640,29 @@ void panelStatus(uint32_t now) {
     }
 }
 
+#if defined(YAMPER_BATTERY)
+void sampleBattery(uint32_t now) {
+    static uint32_t last = 0;
+    if (!last || now - last >= 30000) {
+        last = now;
+        int total = 0;
+        for (int i = 0; i < 8; ++i) total += analogReadMilliVolts(batteryPin);
+        int mv = (total + 2) / 4;
+        if (mv < 2500 || mv > 4400) mv = 0;
+        if (!mv || abs(mv - batteryMv) >= 20) {
+            batteryMv = mv;
+            batterySent = false;
+        }
+    }
+    if (!batterySent && face.state == State::Idle && transport::audioSpace()) {
+        char line[20];
+        snprintf(line, sizeof(line), "battery %d", batteryMv);
+        report(line);
+        batterySent = face.state == State::Idle;
+    }
+}
+#endif
+
 void controls() {
     uint32_t now = millis();
     if (syncing && time(nullptr) > 1700000000) {
@@ -635,6 +674,9 @@ void controls() {
     mute.pressed();
     bool canEdit = face.state == State::Idle || face.state == State::Offline ||
                    face.state == State::Error;
+#if defined(YAMPER_BATTERY)
+    if (canEdit && panel.mode == Controls::Normal) sampleBattery(now);
+#endif
     int step = dialStep();
     panel.dial(now, mute.down, step, canEdit);
     bool press = talk.pressed();
@@ -715,6 +757,21 @@ void setupScreen(Setup screen) {
     xQueueOverwrite(faces, &face);
 }
 
+bool confirmUsb() {
+    Serial.println("CONFIRM");
+    uint32_t started = millis();
+    bool released = false;
+    while (millis() - started < 30000 && digitalRead(talkPin)) {
+        if (digitalRead(mutePin)) released = true;
+        else if (released) {
+            delay(35);
+            if (!digitalRead(mutePin) && digitalRead(talkPin)) return true;
+        }
+        delay(10);
+    }
+    return false;
+}
+
 // Only the physical boot gesture opens the USB listener. A separate local
 // press commits a complete transfer. Normal operation never reads USB input.
 bool usbSetup() {
@@ -734,6 +791,17 @@ bool usbSetup() {
         size_t length = Serial.readBytesUntil('\n', line, sizeof(line) - 1);
         line[length] = 0;
         if (!strcmp(line, "YAMPER?")) Serial.println("YAMPER SETUP 1");
+        else if (!strcmp(line, "UPDATE")) {
+            if (!upgrade::receive(talkPin, []() {
+                setupScreen(Setup::Install);
+                return confirmUsb();
+            }, []() { setupScreen(Setup::Writing); })) return false;
+            setupScreen(Setup::Done);
+            Serial.println("STAGED");
+            delay(1000);
+            ESP.restart();
+            return false;
+        }
         else if (!strcmp(line, "WIPE")) {
             wipe = true;
             break;
@@ -760,25 +828,14 @@ bool usbSetup() {
     }
     if (!wipe && !received) return false;
     setupScreen(wipe ? Setup::Clear : Setup::Save);
-    Serial.println("CONFIRM");
-    started = millis();
-    bool released = false;
-    while (millis() - started < 30000 && digitalRead(talkPin)) {
-        if (digitalRead(mutePin)) released = true;
-        else if (released) {
-            delay(35);
-            if (digitalRead(mutePin)) continue;
-            if (wipe) return !preferences.isKey("network") || preferences.remove("network");
-            return preferences.putBytes("network", &profile, sizeof(profile)) == sizeof(profile);
-        }
-        delay(10);
-    }
-    return false;
+    if (!confirmUsb()) return false;
+    if (wipe) return !preferences.isKey("network") || preferences.remove("network");
+    return preferences.putBytes("network", &profile, sizeof(profile)) == sizeof(profile);
 }
 
 bool loadNetwork() {
     if (!preferencesReady) return false;
-    if (!digitalRead(mutePin)) {
+    if (!trial && !digitalRead(mutePin)) {
         uint32_t began = millis();
         while (!digitalRead(mutePin) && millis() - began < 1500) delay(10);
         if (!digitalRead(mutePin)) {
@@ -797,6 +854,10 @@ bool loadNetwork() {
 }  // namespace
 
 void setup() {
+    trial = upgrade::pending();
+#if defined(YAMPER_BATTERY)
+    analogSetPinAttenuation(batteryPin, ADC_11db);
+#endif
     pinMode(ringPin, OUTPUT);
     for (int pin : {talkPin, dialA, dialB, mutePin}) pinMode(pin, INPUT_PULLUP);
     preferencesReady = preferences.begin("yamper", false);
@@ -827,6 +888,10 @@ void setup() {
 }
 
 void loop() {
+    if (trial && millis() >= 8000) {
+        upgrade::check(preferencesReady && audioReady && eyesReady.load());
+        trial = false;
+    }
     if (!resetting) controls();
     else if (millis() - resetAt >= 10000) ESP.restart();
     transport::Packet packet;

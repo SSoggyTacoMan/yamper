@@ -325,6 +325,12 @@ async def session(
                 if dashboard:
                     dashboard.panel(message)
                 continue
+            if reading := re.fullmatch(r"battery (0|[1-9][0-9]{3})", message):
+                mv = int(reading[1])
+                if mv and not 2500 <= mv <= 4400:
+                    raise ValueError
+                companion.battery_mv = mv
+                continue
             if message.startswith("agenda ") and dashboard:
                 dashboard.agenda(message)
                 continue

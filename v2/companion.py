@@ -117,10 +117,16 @@ class Companion(Skills):
         self.reports = Reports(SessionStore(), clock)
         self.history: list[dict[str, str]] = []
         self.last_used = self.clock.monotonic()
+        self.battery_mv = 0
         self.levels: Levels | None = None
         self.scheduled = False
 
     def invoke(self, handler: Handler, match: re.Match[str]) -> Reply | None:
+        if handler is skills._battery and self.battery_mv:
+            return Reply(
+                f"My battery reads {self.battery_mv / 1000:.2f} volts. "
+                "I can't tell if I'm charging."
+            )
         # Keep Pi-only requests out of both the model and the bridge host.
         if handler in (skills._shutdown, skills._reboot, skills._settings_page):
             return Reply("That control isn't available on this build.", "confused")

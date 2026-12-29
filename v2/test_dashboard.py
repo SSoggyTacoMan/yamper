@@ -81,6 +81,32 @@ async def watch(home):
     return browser
 
 
+def test_optional_battery_reading_and_disconnect(tmp_path):
+    ai = provider("Battery status")
+
+    async def run():
+        async with (
+            lab(tmp_path, partial(bridge.voice_reply, ai)) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            browser = await watch(home)
+            assert "battery_mv" not in browser.open(json.loads(await home.recv())["p"])
+            await device.send("battery 3820")
+            update = json.loads(await home.recv())
+            assert "s" not in update and browser.open(update["p"])["battery_mv"] == 3820
+            await record(device, 1)
+            await receive(device, 1)
+            assert "3.82 volts" in ai.speak.call_args.args[0]
+            await device.send("battery 0")
+            assert "battery_mv" not in browser.open(json.loads(await home.recv())["p"])
+            await device.send("battery 9999")
+            await device.wait_closed()
+            assert device.close_code == 1008
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("sharing", [False, True])
 def test_household_memory_round_trip_and_public_state(tmp_path, sharing):
     pup = Companion(tmp_path)

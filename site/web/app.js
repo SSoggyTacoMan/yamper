@@ -113,7 +113,9 @@ function stage() {
   const who = $('#who'); who.hidden = S.first || !Y();
   // Only when it is really different: Safari loses a click when the button changes under the finger.
   if (name() !== called) who.innerHTML = (called = name()) + I('down'); const b = real('battery');
-  const facts = away() || S.first ? '' : `${b == null ? '' : `<span aria-label="Battery ${b}%${real('plugged') ? ', charging' : ''}">${I('bat')}${b}%</span>`}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
+  const volts = v2() && Y().secret.battery_mv ? (Y().secret.battery_mv / 1000).toFixed(2) : '';
+  const battery = volts ? `<span aria-label="Battery ${volts} volts">${I('bat')}${volts} V</span>` : b == null ? '' : `<span aria-label="Battery ${b}%${real('plugged') ? ', charging' : ''}">${I('bat')}${b}%</span>`;
+  const facts = away() || S.first ? '' : `${battery}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
   if (facts !== about) $('#facts').innerHTML = about = facts; $('#stage').classList.toggle('short', !S.first && S.page !== 'home' && !n.act); pose(n);
 }
 /** Look at something for a moment. The eyes are not in here: those are Yamper's own. */
