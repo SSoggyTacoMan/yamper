@@ -1,7 +1,8 @@
-"""Run one simulated device turn against a temporary loopback bridge."""
+"""Test V2 voice transport or try local skills in a text session."""
 
 import argparse
 import asyncio
+import math
 import secrets
 from contextlib import ExitStack
 from functools import partial
@@ -11,6 +12,35 @@ import numpy as np
 from websockets.asyncio.client import connect
 
 from . import bridge
+from .companion import Companion, Levels
+
+
+def text_demo() -> None:
+    """Run the same local skills without a microphone, provider or saved profile."""
+    pup = Companion()
+    levels = Levels(50, False, 80)
+    due = 0.0
+    print("Local skills only. Try 'my name is Alex', 'what is my name?' or 'volume up'.")
+    while True:
+        try:
+            text = input("You > ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if not text or text == "/quit":
+            return
+        remaining = max(0, math.ceil(due - monotonic()))
+        reply, command = pup.local(text, remaining, levels)
+        if not reply:
+            print("This would go to the chat provider in live mode.")
+            continue
+        if command:
+            print(f"Device > {command.name} {command.value}")
+            if command.name == "timer":
+                due = monotonic() + int(command.value)
+            levels = Levels(pup.settings.volume, pup.settings.muted, pup.settings.brightness)
+        print(f"Yamper [{reply.emotion}] > {reply.speech or '(silent)'}")
+        if reply.speech and not reply.listen:
+            pup.finish(text, reply.speech, chat=False)
 
 
 async def demo(mic: bool = False, live: bool = False) -> None:
@@ -70,18 +100,23 @@ async def demo(mic: bool = False, live: bool = False) -> None:
                     received.extend(message[4:])
                     if mic:
                         await asyncio.to_thread(sink.write, message[4:])
-            if not received or (not live and sent != received):
+            if not live and sent != received:
                 raise RuntimeError("Missing or incorrect audio")
             print(f"Received {len(received) // 2} samples. Turn complete.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mic", action="store_true", help="Record four seconds and play the reply")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mic", action="store_true", help="Record four seconds and play the reply")
+    mode.add_argument("--text", action="store_true", help="Try local skills without cloud calls")
     parser.add_argument(
         "--live", action="store_true", help="Send recording to configured providers"
     )
     args = parser.parse_args()
     if args.live and not args.mic:
         parser.error("--live requires --mic")
-    asyncio.run(demo(args.mic, args.live))
+    if args.text:
+        text_demo()
+    else:
+        asyncio.run(demo(args.mic, args.live))

@@ -8,7 +8,9 @@ struct Controls {
     enum Mode { Normal, SetTime, Cancel, Ring };
     Mode mode = Normal;
     int volume = 50;
+    int brightness = 80;
     bool muted = false;
+    bool asleep = false;
     int choice = 60;
     uint32_t rangAt = 0;
 
@@ -30,6 +32,7 @@ struct Controls {
     // Signal expiry once so the caller can interrupt recording or playback.
     bool tick(uint32_t now) {
         if (running() && !remaining(now)) {
+            asleep = false;
             duration = 0;
             mode = Ring;
             rangAt = now;
@@ -46,6 +49,10 @@ struct Controls {
 
     // Consume a talk press used to dismiss the timer. Never open the mic for it.
     bool dismiss() {
+        if (asleep) {
+            asleep = false;
+            return true;
+        }
         if (mode == Normal) return false;
         mode = Normal;
         return true;
@@ -54,10 +61,10 @@ struct Controls {
     void dial(uint32_t now, bool down, int step, bool canEdit) {
         if (down && !wasDown) {
             pressed = now;
-            handled = (mode == Ring);
+            handled = (mode == Ring || asleep);
             if (handled) dismiss();
         }
-        if (step && mode != Ring) {
+        if (step && mode != Ring && !asleep) {
             if (down) handled = true;
             if (mode == SetTime) {
                 int unit = choice - (step < 0 ? 1 : 0);
@@ -86,6 +93,18 @@ struct Controls {
     }
 
     uint8_t settings() const { return volume | (muted ? 128 : 0); }
+    bool sound(int percent, int mute) {
+        if (percent < 0 || percent > 100 || (mute != 0 && mute != 1)) return false;
+        volume = percent;
+        muted = mute;
+        return true;
+    }
+
+    bool light(int percent) {
+        if (percent < 1 || percent > 100) return false;
+        brightness = percent;
+        return true;
+    }
     void restore(uint8_t value) {
         if ((value & 127) <= 100) {
             volume = value & 127;

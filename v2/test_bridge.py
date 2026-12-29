@@ -14,6 +14,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedError
 
 from . import bridge
+from .countdown import timer_request
 
 TOKEN = "test" * 10
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -72,6 +73,10 @@ def test_authentication_and_exclusive_access():
         "start 4294967296",
         "start 2 0",
         "stop 1 86401",
+        "stop 1 0 101 0 80",
+        "stop 1 0 50 2 80",
+        "stop 1 0 50 0 0",
+        "stop 1 0 50 0 101",
         "stop 1 -1",
         "cancel 1 0",
         b"\x00\x00\x00\x01\xff",
@@ -253,5 +258,5 @@ def test_only_explicit_commands_can_change_timer():
         "Explain how to set a timer for 10 minutes",
         "How long is a day?",
     ):
-        result = bridge.timer_request(text, 0)
+        result = timer_request(text, 0)
         assert result is None or result.seconds is None

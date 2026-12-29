@@ -12,17 +12,19 @@ import struct
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from threading import Event
 from time import monotonic
 
 import numpy as np
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
-from yamper import dsp, persona
+from yamper import config, dsp, persona
 from yamper.providers import AI, CloudAI
 from yamper.reply_text import ReplyReader
 
-from .countdown import LIMIT, timer_request
+from .companion import Command, Companion, Levels
+from .countdown import LIMIT
 
 RATE = 16000
 SAMPLES = RATE // 50  # 20 ms per frame
@@ -36,6 +38,9 @@ MAX_BYTES = 2 * RATE * MAX_SECONDS
 class Turn:
     # Legacy clients omit the countdown and cannot accept timer commands.
     remaining: int | None
+    companion: Companion = field(default_factory=Companion)
+    levels: Levels | None = None
+    silent: bool = False
     stopped: float = field(default_factory=monotonic)
     cancelled: Event = field(default_factory=Event)
 
@@ -45,12 +50,7 @@ class Turn:
         return max(0, self.remaining - int(monotonic() - self.stopped))
 
 
-@dataclass(frozen=True)
-class SetTimer:
-    seconds: int
-
-
-Reply = Callable[[bytes, Turn], Iterator[bytes | SetTimer]]
+Reply = Callable[[bytes, Turn], Iterator[bytes | Command]]
 
 
 def echo(recording: bytes, context: Turn) -> Iterator[bytes]:
@@ -67,33 +67,56 @@ def pcm(clip: dsp.Clip) -> bytes:
     return samples.astype("<i2").tobytes()
 
 
-def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | SetTimer]:
+def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | Command]:
     wav = dsp.encode_wav(np.frombuffer(recording, dtype="<i2"), RATE)
     text = ai.transcribe(wav).strip()
     if not text or context.cancelled.is_set():
         return
-    timer = timer_request(text, context.seconds_left())
-    if timer:
-        if timer.seconds is not None:
-            yield SetTimer(timer.seconds)
-        if not context.cancelled.is_set():
-            yield pcm(ai.speak(timer.speech))
+    pup = context.companion
+    reply, change = pup.local(text, context.seconds_left(), context.levels)
+
+    def speak(sentence: str, feeling: str | None) -> Iterator[bytes | Command]:
+        if context.cancelled.is_set():
+            return
+        audio = pcm(ai.speak(sentence, config.TTS_VOICE, config.SPEECH_RATE, feeling or ""))
+        if not audio:
+            raise ValueError("Empty speech clip")
+        if context.levels and feeling in persona.EMOTIONS:
+            yield Command("face", str(persona.EMOTIONS.index(feeling)))
+        yield audio
+
+    if reply:
+        arm = pup.defer_question() if reply.listen else None
+        if change:
+            yield change
+        if reply.speech:
+            yield from speak(reply.speech, reply.emotion)
+        else:
+            context.silent = True
+        if reply.action == "sleep":
+            yield Command("sleep")
+        if (
+            arm
+            and not context.cancelled.is_set()
+            and (not context.levels or (not context.levels.muted and context.levels.volume > 0))
+        ):
+            arm()
+        if not context.cancelled.is_set() and reply.speech and not reply.listen:
+            pup.finish(text, reply.speech, chat=False)
         return
-    messages = [
-        {"role": "system", "content": persona.build_prompt("Yamper", length="short")},
-        {"role": "user", "content": text},
-    ]
     reader = ReplyReader()
-    for piece in ai.stream(messages):
+    for piece in ai.stream(pup.messages(text)):
         if context.cancelled.is_set():
             return
         if isinstance(piece, str):
             for sentence, feeling in reader.feed(piece):
-                yield pcm(ai.speak(sentence, feeling=feeling or ""))
+                yield from speak(sentence, feeling)
         if reader.full:
             break
     for sentence, feeling in reader.finish():
-        yield pcm(ai.speak(sentence, feeling=feeling or ""))
+        yield from speak(sentence, feeling)
+    if reader.text and not context.cancelled.is_set():
+        pup.finish(text, reader.text, chat=True)
 
 
 async def play(
@@ -105,8 +128,8 @@ async def play(
             clips = reply(recording, context)
             speaking = False
             while (chunk := await asyncio.to_thread(next, clips, None)) is not None:
-                if isinstance(chunk, SetTimer):
-                    await socket.send(f"timer {turn} {chunk.seconds}")
+                if isinstance(chunk, Command):
+                    await socket.send(f"{chunk.name} {turn} {chunk.value}".rstrip())
                     continue
                 if not chunk:
                     continue
@@ -119,7 +142,7 @@ async def play(
                     await socket.send(HEADER.pack(turn) + frame)
                     deadline += len(frame) / (2 * RATE)
                     await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
-            await socket.send(f"idle {turn}" if speaking else f"error {turn}")
+            await socket.send(f"idle {turn}" if speaking or context.silent else f"error {turn}")
     except ConnectionClosed:
         return
     except Exception:
@@ -133,7 +156,8 @@ async def play(
         context.cancelled.set()
 
 
-async def session(socket: ServerConnection, reply: Reply) -> None:
+async def session(socket: ServerConnection, reply: Reply, memory_dir: Path | None) -> None:
+    companion = Companion(memory_dir)
     await socket.send("ready 1")
     turn = 0
     recording: bytearray | None = None
@@ -155,11 +179,18 @@ async def session(socket: ServerConnection, reply: Reply) -> None:
                 recording.extend(message[HEADER.size :])
                 continue
             command = re.fullmatch(
-                r"(start|stop|cancel) ([1-9][0-9]{0,9})(?: ([0-9]{1,5}))?", message
+                r"(start|stop|cancel) ([1-9][0-9]{0,9})"
+                r"(?: ([0-9]{1,5})(?: ([0-9]{1,3}) ([01]) ([0-9]{1,3}))?)?",
+                message,
             )
             if not command:
                 raise ValueError
-            action, number, seconds = command.groups()
+            action, number, seconds, volume, muted, brightness = command.groups()
+            levels = None
+            if volume is not None:
+                if int(volume) > 100 or not 1 <= int(brightness) <= 100:
+                    raise ValueError
+                levels = Levels(int(volume), muted == "1", int(brightness))
             if seconds is not None and (action != "stop" or int(seconds) > LIMIT):
                 raise ValueError
             if action == "start" and turn < int(number) <= 0xFFFFFFFF:
@@ -177,7 +208,7 @@ async def session(socket: ServerConnection, reply: Reply) -> None:
             elif int(number) == turn and action == "stop" and recording is not None:
                 deadline = None
                 if recording:
-                    context = Turn(int(seconds) if seconds is not None else None)
+                    context = Turn(int(seconds) if seconds is not None else None, companion, levels)
                     playback = asyncio.create_task(
                         play(socket, turn, reply, bytes(recording), context)
                     )
@@ -196,7 +227,15 @@ async def session(socket: ServerConnection, reply: Reply) -> None:
             await asyncio.gather(playback, return_exceptions=True)
 
 
-def server(host: str, port: int, token: str, reply: Reply, tls: ssl.SSLContext | None = None):
+def server(
+    host: str,
+    port: int,
+    token: str,
+    reply: Reply,
+    tls: ssl.SSLContext | None = None,
+    *,
+    memory_dir: Path | None = None,
+):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", token):
         raise ValueError("Set YAMPER_DEVICE_TOKEN to a random URL-safe token (32–128 characters).")
     if tls is None and host not in ("127.0.0.1", "::1"):
@@ -220,7 +259,7 @@ def server(host: str, port: int, token: str, reply: Reply, tls: ssl.SSLContext |
             return
         busy = True
         try:
-            await session(socket, reply)
+            await session(socket, reply, memory_dir)
         finally:
             busy = False
 
@@ -244,7 +283,13 @@ async def main() -> None:
     parser.add_argument("--cert")
     parser.add_argument("--key")
     parser.add_argument("--live", action="store_true", help="Send turns to configured AI providers")
+    parser.add_argument("--memory-dir", type=Path, help="Save explicit names and facts here")
     args = parser.parse_args()
+    if args.memory_dir:
+        if not args.live:
+            parser.error("--memory-dir requires --live")
+        args.memory_dir = args.memory_dir.expanduser()
+        args.memory_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     tls = None
     if args.cert or args.key:
         if not (args.cert and args.key):
@@ -253,7 +298,14 @@ async def main() -> None:
         tls.load_cert_chain(args.cert, args.key)
     reply: Reply = partial(voice_reply, CloudAI()) if args.live else echo
     try:
-        listener = server(args.host, args.port, os.getenv("YAMPER_DEVICE_TOKEN", ""), reply, tls)
+        listener = server(
+            args.host,
+            args.port,
+            os.getenv("YAMPER_DEVICE_TOKEN", ""),
+            reply,
+            tls,
+            memory_dir=args.memory_dir,
+        )
     except ValueError as exc:
         parser.error(str(exc))
     async with listener:

@@ -74,4 +74,17 @@ int main() {
     assert(c.mode == Controls::Ring);
     c.tick(86436000);
     assert(c.mode == Controls::Normal && !c.running());
+
+    assert(c.sound(65, 1) && c.volume == 65 && c.muted);
+    assert(!c.sound(101, 0) && !c.sound(-1, 0) && !c.sound(50, 2));
+    assert(c.volume == 65 && c.muted);
+    assert(c.light(30) && !c.light(0) && !c.light(101) && c.brightness == 30);
+    c.asleep = true;
+    tap(c, 86437000);
+    assert(!c.asleep && c.muted);
+    c.asleep = true;
+    assert(c.dismiss() && !c.asleep);
+    assert(c.set(86438000, 5));
+    c.asleep = true;
+    assert(c.tick(86443000) && !c.asleep && c.mode == Controls::Ring);
 }

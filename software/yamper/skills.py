@@ -266,7 +266,7 @@ class Skills:
             match = pattern.fullmatch(sentence)
             if match:
                 try:
-                    reply = handler(self, match)
+                    reply = self.invoke(handler, match)
                 except TimerError as exc:
                     reply = Reply(str(exc), "confused")
                 if reply is not None:
@@ -276,6 +276,10 @@ class Skills:
             if fact:
                 self.memory.remember(fact)
         return None
+
+    def invoke(self, handler: Handler, match: re.Match[str]) -> Reply | None:
+        """Device variants can decline unsupported commands before any side effects."""
+        return handler(self, match)
 
     def as_heard(self, part: str) -> str:
         """Give back a part of the normalised sentence with its original capitals."""

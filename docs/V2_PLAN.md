@@ -4,7 +4,7 @@
 
 [V1 BOM](BOM.md) · [V1 Netherlands buying links](V1_BUYING_GUIDE.md) · [Product research](RESEARCH.md)
 
-**Bench prototype** — [Run the laptop demo, build the ESP32-S3 firmware and connect the bench bridge](../v2/README.md). The ESP32 owns one [offline countdown](../v2/README.md#offline-controls) and saves volume and mute. Physical verification, timer recovery after power loss and the `a1` pilot remain open.
+**Bench prototype** — [Try the laptop demo or build the ESP32-S3 firmware](../v2/README.md). V2 now supports [multi-turn push-to-talk, selected V1 skills and optional memory](../v2/README.md#conversation-and-privacy), plus [19 speaking expressions and voice controls](../v2/README.md#voice-controls-and-eyes). The ESP32 owns one [offline countdown](../v2/README.md#offline-controls) and saves volume, mute and brightness. Physical verification, timer recovery after power loss and the `a1` pilot remain open.
 
 ## The experience to preserve
 
