@@ -10,8 +10,10 @@ import re
 import ssl
 import struct
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from functools import partial
 from threading import Event
+from time import monotonic
 
 import numpy as np
 from websockets.asyncio.server import ServerConnection, serve
@@ -20,16 +22,38 @@ from yamper import dsp, persona
 from yamper.providers import AI, CloudAI
 from yamper.reply_text import ReplyReader
 
+from .countdown import LIMIT, timer_request
+
 RATE = 16000
 SAMPLES = RATE // 50  # 20 ms per frame
 HEADER = struct.Struct("!I")
 FRAME_BYTES = 2 * SAMPLES
 MAX_SECONDS = 15
 MAX_BYTES = 2 * RATE * MAX_SECONDS
-Reply = Callable[[bytes, Event], Iterator[bytes]]
 
 
-def echo(recording: bytes, cancelled: Event) -> Iterator[bytes]:
+@dataclass
+class Turn:
+    # Legacy clients omit the countdown and cannot accept timer commands.
+    remaining: int | None
+    stopped: float = field(default_factory=monotonic)
+    cancelled: Event = field(default_factory=Event)
+
+    def seconds_left(self) -> int | None:
+        if self.remaining is None:
+            return None
+        return max(0, self.remaining - int(monotonic() - self.stopped))
+
+
+@dataclass(frozen=True)
+class SetTimer:
+    seconds: int
+
+
+Reply = Callable[[bytes, Turn], Iterator[bytes | SetTimer]]
+
+
+def echo(recording: bytes, context: Turn) -> Iterator[bytes]:
     yield recording
 
 
@@ -43,10 +67,17 @@ def pcm(clip: dsp.Clip) -> bytes:
     return samples.astype("<i2").tobytes()
 
 
-def voice_reply(ai: AI, recording: bytes, cancelled: Event) -> Iterator[bytes]:
+def voice_reply(ai: AI, recording: bytes, context: Turn) -> Iterator[bytes | SetTimer]:
     wav = dsp.encode_wav(np.frombuffer(recording, dtype="<i2"), RATE)
     text = ai.transcribe(wav).strip()
-    if not text or cancelled.is_set():
+    if not text or context.cancelled.is_set():
+        return
+    timer = timer_request(text, context.seconds_left())
+    if timer:
+        if timer.seconds is not None:
+            yield SetTimer(timer.seconds)
+        if not context.cancelled.is_set():
+            yield pcm(ai.speak(timer.speech))
         return
     messages = [
         {"role": "system", "content": persona.build_prompt("Yamper", length="short")},
@@ -54,7 +85,7 @@ def voice_reply(ai: AI, recording: bytes, cancelled: Event) -> Iterator[bytes]:
     ]
     reader = ReplyReader()
     for piece in ai.stream(messages):
-        if cancelled.is_set():
+        if context.cancelled.is_set():
             return
         if isinstance(piece, str):
             for sentence, feeling in reader.feed(piece):
@@ -65,14 +96,18 @@ def voice_reply(ai: AI, recording: bytes, cancelled: Event) -> Iterator[bytes]:
         yield pcm(ai.speak(sentence, feeling=feeling or ""))
 
 
-async def play(socket: ServerConnection, turn: int, reply: Reply, recording: bytes) -> None:
-    cancelled = Event()
+async def play(
+    socket: ServerConnection, turn: int, reply: Reply, recording: bytes, context: Turn
+) -> None:
     try:
         async with asyncio.timeout(90):
             await socket.send(f"thinking {turn}")
-            clips = reply(recording, cancelled)
+            clips = reply(recording, context)
             speaking = False
             while (chunk := await asyncio.to_thread(next, clips, None)) is not None:
+                if isinstance(chunk, SetTimer):
+                    await socket.send(f"timer {turn} {chunk.seconds}")
+                    continue
                 if not chunk:
                     continue
                 if not speaking:
@@ -95,7 +130,7 @@ async def play(socket: ServerConnection, turn: int, reply: Reply, recording: byt
             pass
     finally:
         # A provider call already running in a worker may outlive its asyncio task.
-        cancelled.set()
+        context.cancelled.set()
 
 
 async def session(socket: ServerConnection, reply: Reply) -> None:
@@ -119,10 +154,14 @@ async def session(socket: ServerConnection, reply: Reply) -> None:
                     raise ValueError
                 recording.extend(message[HEADER.size :])
                 continue
-            command = re.fullmatch(r"(start|stop|cancel) ([1-9][0-9]{0,9})", message)
+            command = re.fullmatch(
+                r"(start|stop|cancel) ([1-9][0-9]{0,9})(?: ([0-9]{1,5}))?", message
+            )
             if not command:
                 raise ValueError
-            action, number = command.groups()
+            action, number, seconds = command.groups()
+            if seconds is not None and (action != "stop" or int(seconds) > LIMIT):
+                raise ValueError
             if action == "start" and turn < int(number) <= 0xFFFFFFFF:
                 if playback:
                     playback.cancel()
@@ -138,7 +177,10 @@ async def session(socket: ServerConnection, reply: Reply) -> None:
             elif int(number) == turn and action == "stop" and recording is not None:
                 deadline = None
                 if recording:
-                    playback = asyncio.create_task(play(socket, turn, reply, bytes(recording)))
+                    context = Turn(int(seconds) if seconds is not None else None)
+                    playback = asyncio.create_task(
+                        play(socket, turn, reply, bytes(recording), context)
+                    )
                 else:
                     await socket.send(f"idle {turn}")
                 recording = None

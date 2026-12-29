@@ -1,15 +1,9 @@
 #include <Arduino.h>
 #include <Adafruit_SH110X.h>
-#include <WebSocketsClient.h>
-#include <WiFi.h>
+#include <Preferences.h>
 #include <driver/i2s.h>
-#include <time.h>
-
-#if __has_include("local.h")
-#include "local.h"
-#else
-#include "settings.example.h"
-#endif
+#include "controls.h"
+#include "transport.h"
 
 namespace {
 constexpr int talkPin = 5, ringPin = 6, dialA = 39, dialB = 40, mutePin = 41;
@@ -22,11 +16,14 @@ struct Face {
     State state = State::Offline;
     int volume = 50;
     bool muted = false;
+    Controls::Mode mode = Controls::Normal;
+    int seconds = 0;
 };
 Face face;
+Controls panel;
+Preferences preferences;
 QueueHandle_t faces;
-WebSocketsClient socketClient;
-bool audioReady = false, connecting = false;
+bool audioReady = false, preferencesReady = false;
 uint32_t turn = 0, started = 0;
 int captured = 0;
 int32_t stereo[2 * samples];
@@ -37,10 +34,31 @@ void setState(State state) {
     xQueueOverwrite(faces, &face);
 }
 
-void drawEye(Adafruit_SH1106G &eye, Face f, bool blink, bool showVolume) {
+void drawEye(Adafruit_SH1106G &eye, Face f, bool blink, bool showVolume, bool left) {
     eye.clearDisplay();
     const int white = SH110X_WHITE;
-    if (showVolume) {
+    bool countdown = f.seconds && (f.state == State::Idle || f.state == State::Offline ||
+                                  f.state == State::Error);
+    if (f.mode != Controls::Normal || (countdown && !showVolume)) {
+        char label[16];
+        if (f.mode == Controls::Ring) {
+            strcpy(label, left ? "TIME" : "UP!");
+        } else if (left) {
+            strcpy(label, f.mode == Controls::SetTime ? "SET" :
+                          f.mode == Controls::Cancel ? "STOP?" : "LEFT");
+        } else if (f.seconds >= 3600) {
+            snprintf(label, sizeof(label), "%d:%02d:%02d", f.seconds / 3600,
+                     f.seconds / 60 % 60, f.seconds % 60);
+        } else {
+            snprintf(label, sizeof(label), "%02d:%02d", f.seconds / 60, f.seconds % 60);
+        }
+        int scale = strlen(label) > 5 ? 2 : 4;
+        eye.setTextSize(scale);
+        eye.setTextColor(white);
+        eye.setCursor(64 - int(strlen(label)) * 3 * scale, 32 - 4 * scale);
+        eye.print(label);
+        if (f.state == State::Offline) eye.fillRect(4, 57, 12, 3, white);
+    } else if (showVolume) {
         eye.drawRoundRect(13, 24, 102, 16, 5, white);
         if (!f.muted && f.volume) eye.fillRect(14, 26, f.volume, 12, white);
     } else if (blink) {
@@ -78,14 +96,14 @@ void animate(void *) {
             f = next;
             redraw = true;
         }
-        bool closing = (f.state == State::Idle || f.state == State::Offline)
+        bool closing = !f.seconds && (f.state == State::Idle || f.state == State::Offline)
                        && millis() % 4200 > 4050;
         bool bar = changed && millis() - changed < 850 && f.state != State::Listening;
         if (redraw || closing != blink || bar != showVolume) {
             blink = closing;
             showVolume = bar;
-            if (hasLeft) drawEye(left, f, blink, bar);
-            if (hasRight) drawEye(right, f, blink, bar);
+            if (hasLeft) drawEye(left, f, blink, bar, true);
+            if (hasRight) drawEye(right, f, blink, bar, false);
             redraw = false;
         }
     }
@@ -112,16 +130,19 @@ bool setupAudio() {
 }
 
 void offline() {
-    if (audioReady) i2s_zero_dma_buffer(audio);
+    if (audioReady && panel.mode != Controls::Ring) i2s_zero_dma_buffer(audio);
     setState(State::Offline);
 }
 
 void command(const char *verb) {
-    String message = String(verb) + " " + turn;
-    if (!socketClient.sendTXT(message)) {
-        offline();
-        socketClient.disconnect();
+    transport::Packet packet{transport::Packet::Text};
+    packet.size = snprintf(reinterpret_cast<char *>(packet.data), sizeof(packet.data),
+                           "%s %lu", verb, (unsigned long)turn);
+    if (!strcmp(verb, "stop")) {
+        packet.size += snprintf(reinterpret_cast<char *>(packet.data + packet.size),
+                                sizeof(packet.data) - packet.size, " %d", panel.remaining(millis()));
     }
+    if (!transport::send(packet)) offline();
 }
 
 void listen() {
@@ -150,37 +171,43 @@ void record(bool held) {
     i2s_read(audio, stereo, sizeof(stereo), &bytes, 0);
     if (!bytes) return;
     const int count = min(int(bytes / 8), maxSamples - captured);
-    uint8_t packet[4 + 2 * samples];
+    transport::Packet chunk{transport::Packet::Audio};
+    chunk.size = 4 + 2 * count;
+    auto packet = chunk.data;
     for (int i = 0; i < 4; ++i) packet[i] = turn >> (24 - 8 * i);
     for (int i = 0; i < count; ++i) {
         int16_t sample = stereo[2 * i] >> 16;
         memcpy(packet + 4 + 2 * i, &sample, 2);
     }
     captured += count;
-    if (!socketClient.sendBIN(packet, 4 + 2 * count)) {
-        offline();
-        socketClient.disconnect();
-    }
+    if (!transport::send(chunk)) offline();
 }
 
-void onSocket(WStype_t type, uint8_t *data, size_t size) {
-    if (type == WStype_DISCONNECTED || type == WStype_ERROR) {
+void onPacket(transport::Packet &packet) {
+    auto data = packet.data;
+    size_t size = packet.size;
+    if (packet.kind == transport::Packet::Lost) {
         offline();
-    } else if (type == WStype_TEXT) {
+    } else if (packet.kind == transport::Packet::Text) {
         String message;
         message.concat(reinterpret_cast<char *>(data), size);
-        String id = " " + String(turn);
+        const String id = " " + String(turn);
+        const String timerPrefix = "timer" + id + " ";
         if (message == "ready 1") setState(State::Idle);
-        else if (message == "speaking" + id) setState(State::Speaking);
+        else if (face.state == State::Thinking && message.startsWith(timerPrefix)) {
+            String duration = message.substring(timerPrefix.length());
+            int seconds = duration.toInt();
+            if (duration == String(seconds)) panel.set(millis(), seconds);
+        } else if (message == "speaking" + id) setState(State::Speaking);
         else if (message == "idle" + id) setState(State::Idle);
         else if (message == "error" + id) setState(State::Error);
-    } else if (type == WStype_BIN && face.state == State::Speaking && !face.muted &&
+    } else if (face.state == State::Speaking && !panel.muted && panel.mode != Controls::Ring &&
                size > 4 && size <= 4 + 2 * samples && size % 2 == 0) {
         for (int i = 0; i < 4; ++i) {
             if (data[i] != uint8_t(turn >> (24 - 8 * i))) return;
         }
         const int count = (size - 4) / 2;
-        const int gain = face.volume * face.volume;
+        const int gain = panel.volume * panel.volume;
         for (int i = 0; i < count; ++i) {
             int16_t sample;
             memcpy(&sample, data + 4 + 2 * i, 2);
@@ -211,59 +238,107 @@ struct Button {
 };
 Button talk(talkPin), mute(mutePin);
 
-void controls() {
+// A short, tapered 1 kHz alert repeated once a second. No network or audio file needed.
+void alert(uint32_t now) {
+    static uint32_t last = 0;
+    if (!audioReady || panel.muted || now - last < 20) return;
+    uint32_t offset = (now - panel.rangAt) % 1000;
+    if (offset >= 200) return;
+    last = now;
+    static const int wave[] = {0, 1531, 2828, 3696, 4000, 3696, 2828, 1531,
+                               0, -1531, -2828, -3696, -4000, -3696, -2828, -1531};
+    int gain = panel.volume * panel.volume;
+    int fade = min(int(offset + 20), 200 - int(offset));
+    for (int i = 0; i < samples; i++) {
+        int value = wave[i % 16] * gain / 10000 * fade / 100;
+        stereo[2 * i] = stereo[2 * i + 1] = value * 65536;
+    }
+    size_t written;
+    i2s_write(audio, stereo, sizeof(stereo), &written, pdMS_TO_TICKS(20));
+}
+
+void saveSettings(uint32_t now) {
+    static uint8_t saved = panel.settings();
+    static uint8_t last = saved;
+    static uint32_t changed = now;
+    if (last != panel.settings()) {
+        last = panel.settings();
+        changed = now;
+    }
+    if (preferencesReady && saved != last && now - changed >= 1500 &&
+        face.state != State::Listening && face.state != State::Speaking) {
+        if (preferences.putUChar("sound", last)) saved = last;
+        changed = now;
+    }
+}
+
+int dialStep() {
     static uint8_t history = 0;
     static int steps = 0;
     static const int8_t delta[] = {0, 1, -1, 0, -1, 0, 0, 1, 1, 0, 0, -1, 0, -1, 1, 0};
     history = ((history << 2) | (digitalRead(dialA) << 1) | digitalRead(dialB)) & 15;
     steps += delta[history];
     if (abs(steps) >= 4) {
-        face.volume = constrain(face.volume + (steps > 0 ? 5 : -5), 0, 100);
+        int step = steps > 0 ? 1 : -1;
         steps = 0;
-        xQueueOverwrite(faces, &face);
+        return step;
     }
-    if (mute.pressed()) {
-        face.muted = !face.muted;
-        if (audioReady && face.muted) i2s_zero_dma_buffer(audio);
-        xQueueOverwrite(faces, &face);
+    return 0;
+}
+
+void controls() {
+    uint32_t now = millis();
+    if (panel.tick(now)) {
+        if (audioReady) i2s_zero_dma_buffer(audio);
+        if (face.state == State::Listening || face.state == State::Thinking ||
+            face.state == State::Speaking) {
+            setState(State::Idle);
+            command("cancel");
+            ++turn;  // Ignore audio still in transit for the interrupted turn.
+        }
     }
-    if (talk.pressed()) listen();
+    mute.pressed();
+    bool canEdit = face.state == State::Idle || face.state == State::Offline ||
+                   face.state == State::Error;
+    panel.dial(now, mute.down, dialStep(), canEdit);
+    if (talk.pressed() && !panel.dismiss()) listen();
     if (face.state == State::Listening) record(talk.down);
+    if (panel.mode == Controls::Ring) {
+        alert(now);
+    } else if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
+        i2s_zero_dma_buffer(audio);
+    }
+    int seconds = panel.mode == Controls::SetTime ? panel.choice : panel.remaining(now);
+    if (face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
+        face.volume != panel.volume) {
+        face.mode = panel.mode;
+        face.seconds = seconds;
+        face.muted = panel.muted;
+        face.volume = panel.volume;
+        xQueueOverwrite(faces, &face);
+    }
+    saveSettings(now);
 }
 }  // namespace
 
 void setup() {
     pinMode(ringPin, OUTPUT);
     for (int pin : {talkPin, dialA, dialB, mutePin}) pinMode(pin, INPUT_PULLUP);
+    preferencesReady = preferences.begin("yamper", false);
+    if (preferencesReady) panel.restore(preferences.getUChar("sound", 50));
+    face.volume = panel.volume;
+    face.muted = panel.muted;
     faces = xQueueCreate(1, sizeof(Face));
     setState(State::Offline);
     xTaskCreate(animate, "eyes", 4096, nullptr, 1, nullptr);
     audioReady = setupAudio();
     if (!audioReady) setState(State::Error);
-    else if (*WIFI_SSID && *BRIDGE_HOST && strlen(DEVICE_TOKEN) >= 32 && *ROOT_CA) {
-        WiFi.mode(WIFI_STA);
-        WiFi.setAutoReconnect(true);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-        configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-    }
+    else transport::begin();
 }
 
 void loop() {
     controls();
-    if (WiFi.status() == WL_CONNECTED && time(nullptr) > 1700000000) {
-        if (!connecting) {
-            socketClient.beginSslWithCA(BRIDGE_HOST, BRIDGE_PORT, "/v2", ROOT_CA, "");
-            socketClient.setAuthorization((String("Bearer ") + DEVICE_TOKEN).c_str());
-            socketClient.onEvent(onSocket);
-            socketClient.setReconnectInterval(3000);
-            socketClient.enableHeartbeat(15000, 5000, 2);
-            connecting = true;
-        }
-        socketClient.loop();
-    } else if (connecting) {
-        offline();
-        socketClient.disconnect();
-        connecting = false;
-    }
+    transport::Packet packet;
+    if (transport::receive(packet)) onPacket(packet);
     delay(1);
 }

@@ -31,7 +31,25 @@ Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series
 | INMP441 | 16 | SD output, L/R tied low for left channel, 3.3 V supply |
 | MAX98357A | 17 | DIN, rated supply with enough current, speaker across the two amplifier outputs |
 
-The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, external QSPI PSRAM and USB CDC settings. Build from the repository root with `uvx --from platformio pio run -d firmware`. Blank settings boot into the offline face. Turn the dial to see the volume bar and press it for speaker mute. The talk button needs a connected bridge. Speaker mute leaves push-to-talk available.
+The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, external QSPI PSRAM and USB CDC settings. Build from the repository root with `uvx --from platformio pio run -d firmware`. Blank settings boot into the offline face.
+
+## Offline controls
+
+- Turn the dial for volume in 5% steps. Tap to mute or unmute the speaker. Changes save to flash after 1.5 seconds of inactivity outside recording and playback. Mute silences the timer too. Push-to-talk still works with a connected bridge.
+- Hold the dial for 0.7 seconds while idle. At **SET**, turn to choose a duration and tap to start. Steps are five seconds below a minute, one minute up to an hour, then five minutes up to 24 hours.
+- The left eye shows **LEFT** and the right eye counts down. A short line at the lower left indicates offline mode. To cancel, hold the dial and tap at **STOP?**. Press talk to back out of either menu without recording, or wait ten seconds.
+- At **TIME UP!**, playback or recording stops. The board beeps once a second for up to 30 seconds if audible. Press either button to dismiss. The talk press that dismisses the alert never starts recording.
+
+The board owns one countdown. It keeps time during Wi-Fi loss, reconnection and bridge restarts. A device reboot or power loss clears the countdown. For a quick bench check, set a 15-second timer, disconnect Wi-Fi, then reconnect after dismissal and check that the alert stays dismissed. Test the volume and mute settings separately across a power cycle.
+
+With the bridge in `--live` mode, try “Set a timer for two minutes and thirty seconds”, “How much time is left?” or “Cancel my timer”. The bridge recognizes these commands after transcription and skips the chat model. It sends changes before requesting spoken confirmation. Check the display if speech fails. An active countdown must be cancelled before starting another. The one-shot laptop demo has no persistent timer.
+
+To run the same dial and countdown logic on a laptop without hardware, use a C++11 compiler from the repository root.
+
+```sh
+c++ -std=c++11 -Ifirmware/include firmware/test/controls.cpp -o /tmp/yamper-controls
+/tmp/yamper-controls
+```
 
 ## Connect a board
 
@@ -51,10 +69,11 @@ The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, externa
 
 The board opens `wss://HOST:8765/v2` with an `Authorization: Bearer TOKEN` header. Plain WebSockets are allowed only on loopback. The server sends `ready 1` for protocol version 1. Each turn uses a new increasing positive 32-bit ID.
 
-- Send `start ID`, binary frames and `stop ID`. Each frame starts with the four-byte big-endian ID followed by up to 320 signed 16-bit little-endian mono samples at 16 kHz. The bridge holds up to 15 seconds of input in memory with two seconds of network allowance.
+- Send `start ID`, binary frames and `stop ID REMAINING`. Each frame starts with the four-byte big-endian ID followed by up to 320 signed 16-bit little-endian mono samples at 16 kHz. The bridge holds up to 15 seconds of input in memory with two seconds of network allowance.
+- `REMAINING` reports whole seconds on the board, from 0 to 86400. Between thinking and speech, the bridge may send `timer ID SECONDS` to start a countdown or zero to cancel. Only the current turn can change the timer. The bridge accepts legacy `stop ID` without timer support. Update the bridge before flashing this firmware.
 - Expect `thinking ID`, `speaking ID`, binary frames in the same format, then `idle ID`. An empty recording returns to idle. A failed reply sends `error ID`. Reply timeout is 90 seconds.
 - A newer start or `cancel ID` stops the previous reply. The board ignores stale playback IDs. A provider request already in flight can still finish.
 
 ## What remains
 
-Validate both screens, button timing, dial direction, Wi-Fi recovery, mic level and speaker quality on a physical board. The current I²S clocks run continuously. Only a connected button hold sends mic samples. Check buffering and audible gaps on real Wi-Fi. The bench build has no wake word, saved volume, account pairing, memory, skills, timers, dashboard sync or firmware updater. The enclosure and power system still need fit tests. There is no deployment to `a1` in this prototype.
+Validate both screens, button timing, dial direction, Wi-Fi recovery, mic level and speaker quality on a physical board. The current I²S clocks run continuously. Only a connected button hold sends mic samples. Check buffering and audible gaps on real Wi-Fi. Wake word, pairing, memory, other skills, multiple timers, dashboard sync and firmware updates remain open. The enclosure and power system still need fit tests. There is no deployment to `a1` in this prototype.

@@ -70,6 +70,10 @@ def test_authentication_and_exclusive_access():
         "start 1",
         "stop 2",
         "start 4294967296",
+        "start 2 0",
+        "stop 1 86401",
+        "stop 1 -1",
+        "cancel 1 0",
         b"\x00\x00\x00\x01\xff",
         b"\x00\x00\x00\x02\x00\x00",
         b"\x00\x00\x00\x01",
@@ -92,9 +96,9 @@ def test_cancel_and_interrupt_in_flight_provider():
     entered = Event()
     exited = Event()
 
-    def slow(recording, cancelled):
+    def slow(recording, context):
         entered.set()
-        if cancelled.wait(timeout=2):
+        if context.cancelled.wait(timeout=2):
             exited.set()
         yield recording
 
@@ -153,3 +157,101 @@ def test_reject_weak_token_or_external_plaintext():
         bridge.server("127.0.0.1", 0, "", bridge.echo)
     with pytest.raises(ValueError, match="cert"):
         bridge.server("0.0.0.0", 0, TOKEN, bridge.echo)
+
+
+@pytest.mark.parametrize(
+    ("text", "left", "command", "spoken"),
+    [
+        ("Hey Yamper, set a timer for two minutes and 30 seconds.", 0, 150, "2 minutes"),
+        ("Start a five-second timer", 0, 5, "5 seconds"),
+        ("Timer for half an hour", 0, 1800, "30 minutes"),
+        ("Timer for one hour and a half", 0, 5400, "1 hour"),
+        ("Set a 2.5 minute timer", 0, 150, "2 minutes"),
+        ("Timer for 25 hours", 0, None, "between"),
+        ("Timer for zero minutes", 0, None, "between"),
+        ("Timer for a second", 60, None, "already running"),
+        ("How much time is left on my timer?", 70, None, "1 minute and 10 seconds"),
+        ("Stop my timer", 52, 0, "cancelled"),
+        ("Cancel timer", 0, None, "No timer"),
+        ("Set a timer for 10 minutes", None, None, "doesn't support"),
+    ],
+)
+def test_voice_timer(text, left, command, spoken):
+    ai = Mock()
+    ai.transcribe.return_value = text
+    ai.speak.return_value = bridge.dsp.Clip(np.ones(160, dtype=np.int16), 16000)
+
+    async def run():
+        async with (
+            bench(partial(bridge.voice_reply, ai)) as url,
+            connect(url, additional_headers=AUTH) as client,
+        ):
+            assert await client.recv() == "ready 1"
+            await client.send("start 7")
+            await client.send(bridge.HEADER.pack(7) + bytes(8))
+            await client.send("stop 7" if left is None else f"stop 7 {left}")
+            assert await client.recv() == "thinking 7"
+            if command is not None:
+                assert await client.recv() == f"timer 7 {command}"
+            assert await client.recv() == "speaking 7"
+            assert isinstance(await client.recv(), bytes)
+            assert await client.recv() == "idle 7"
+
+    asyncio.run(run())
+    ai.stream.assert_not_called()
+    assert spoken in ai.speak.call_args.args[0]
+
+
+def test_timer_starts_even_when_speech_provider_fails():
+    ai = Mock()
+    ai.transcribe.return_value = "Set a 10 second timer"
+    ai.speak.side_effect = RuntimeError("private message")
+
+    async def run():
+        async with (
+            bench(partial(bridge.voice_reply, ai)) as url,
+            connect(url, additional_headers=AUTH) as client,
+        ):
+            assert await client.recv() == "ready 1"
+            await client.send("start 1")
+            await client.send(bridge.HEADER.pack(1) + bytes(2))
+            await client.send("stop 1 0")
+            assert await client.recv() == "thinking 1"
+            assert await client.recv() == "timer 1 10"
+            assert await client.recv() == "error 1"
+
+    asyncio.run(run())
+
+
+def test_timer_interrupts_playback_and_new_turn_can_start():
+    async def run():
+        async with bench() as url, connect(url, additional_headers=AUTH) as client:
+            assert await client.recv() == "ready 1"
+            await client.send("start 1")
+            frame = bridge.HEADER.pack(1) + bytes(640)
+            for _ in range(50):
+                await client.send(frame)
+            await client.send("stop 1 1")
+            assert await client.recv() == "thinking 1"
+            assert await client.recv() == "speaking 1"
+            assert await client.recv() == frame
+            await client.send("cancel 1")
+            while (reply := await client.recv()) != "idle 1":
+                assert reply == frame
+            await client.send("start 3")
+            await client.send("stop 3 0")
+            assert await client.recv() == "idle 3"
+
+    asyncio.run(run())
+
+
+def test_only_explicit_commands_can_change_timer():
+    for text in (
+        "Don't set a five-minute timer",
+        "What is a timer?",
+        "Timer for 2 minutes or five minutes",
+        "Explain how to set a timer for 10 minutes",
+        "How long is a day?",
+    ):
+        result = bridge.timer_request(text, 0)
+        assert result is None or result.seconds is None

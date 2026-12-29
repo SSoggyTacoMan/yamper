@@ -4,7 +4,7 @@
 
 [V1 BOM](BOM.md) · [V1 Netherlands buying links](V1_BUYING_GUIDE.md) · [Product research](RESEARCH.md)
 
-**First prototype** — [Run the laptop demo, build the ESP32-S3 firmware and connect the bench bridge](../v2/README.md). Physical verification and the `a1` pilot remain open.
+**Bench prototype** — [Run the laptop demo, build the ESP32-S3 firmware and connect the bench bridge](../v2/README.md). The ESP32 owns one [offline countdown](../v2/README.md#offline-controls) and saves volume and mute. Physical verification, timer recovery after power loss and the `a1` pilot remain open.
 
 ## The experience to preserve
 
