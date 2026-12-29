@@ -1,4 +1,4 @@
-"""State for one authenticated voice connection. Only explicit memories may outlive it."""
+"""State for one authenticated voice connection. Persistence is opt-in."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from yamper import config, persona, skills
 from yamper.clock import Clock
 from yamper.history import trim_history
-from yamper.memory import Memory
+from yamper.link import fact_id
+from yamper.memory import Memory, from_speaker
 from yamper.mood import Mood
 from yamper.settings import Settings
 from yamper.skills import Handler, Reply, Skills, normalise
@@ -21,6 +23,18 @@ from yamper.toolbox import Reports
 
 from . import schedule
 from .countdown import duration_seconds, timer_request
+
+PREFERENCES = (
+    "robot_name",
+    "timezone",
+    "speech_rate",
+    "tts_voice",
+    "talk_length",
+    "playful",
+    "moods",
+    "case_color",
+    "dial_color",
+)
 
 
 @dataclass(frozen=True)
@@ -69,13 +83,31 @@ class Link:
 
 class Companion(Skills):
     def __init__(self, directory: Path | None = None, clock: Clock | None = None):
+        # Provider workers and the dashboard share this session. Keep all disk
+        # and memory edits together. No lock is held during a provider request.
+        self.lock = RLock()
+        self.revision = 0
+        self.chat_revision = 0
         self.profile = JsonFile(directory / "v2-profile.json") if directory else None
         saved = self.profile.load() if self.profile else {}
         cfg = config.Config(
-            robot_name=config.ROBOT_NAME, timezone=config.TIMEZONE, learn_from_chat=False
+            robot_name=config.ROBOT_NAME,
+            timezone=config.TIMEZONE,
+            learn_from_chat=False,
+            speech_rate=config.SPEECH_RATE,
+            tts_voice=config.TTS_VOICE,
         )
         super().__init__(
-            settings=Settings(SessionStore({"owner_name": saved.get("name", "")}), cfg),
+            settings=Settings(
+                SessionStore(
+                    {
+                        "owner_name": saved.get("name", ""),
+                        "wishes": saved.get("wishes", ""),
+                        "talk_length": "short",
+                    }
+                ),
+                cfg,
+            ),
             memory=Memory(SessionStore({"facts": saved.get("facts", [])}), clock),
             mood=Mood(SessionStore(), clock),
             timers=Timers(SessionStore(), clock),
@@ -140,18 +172,89 @@ class Companion(Skills):
         return result
 
     def clear_chat(self) -> None:
+        self.chat_revision += 1
         self.history.clear()
         self.last_reply = ""
         self._question = None
 
     def forget_profile(self) -> None:
-        self.clear_chat()
-        self.memory.forget_everything()
-        self.reports.clear()
-        self.settings.set("owner_name", "")
-        self.mood.reset()
-        if self.profile:
-            self.profile.delete()
+        with self.lock:
+            if self.profile:
+                self.profile.delete()
+            self.clear_chat()
+            self.memory.forget_everything()
+            self.reports.clear()
+            self.settings.update({"owner_name": "", "wishes": ""})
+            self.mood.reset()
+            self.revision += 1
+
+    def profile_data(self) -> dict[str, Any]:
+        data = {"name": self.settings.owner_name, "facts": self.memory.facts}
+        if self.settings.wishes:
+            data["wishes"] = self.settings.wishes
+        return data
+
+    def save_profile(self, before: dict[str, Any]) -> None:
+        data = self.profile_data()
+        if before == data:
+            return
+        if self.profile and not self.profile.save(data):
+            self.settings.update({"owner_name": before["name"], "wishes": before.get("wishes", "")})
+            self.memory = Memory(SessionStore({"facts": before["facts"]}), self.clock)
+            raise OSError("Profile write failed")
+        self.revision += 1
+
+    def private_fields(self) -> dict[str, Any]:
+        with self.lock:
+            facts = []
+            if self.settings.owner_name:
+                facts.append(["name", f"Your name is {self.settings.owner_name}"])
+            for fact in reversed(self.memory.facts):
+                line = from_speaker(fact)
+                facts.append([fact_id(fact), line[:1].upper() + line[1:]])
+            return {
+                "owner_name": self.settings.owner_name,
+                "wishes": self.settings.wishes,
+                "facts": facts,
+                "memory": self.profile_data(),
+            }
+
+    def edit_profile(self, action: str, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Return a single undo snapshot only when something was removed."""
+        with self.lock:
+            before = self.profile_data()
+            if action == "personal":
+                if not data or data.keys() - {"owner_name", "wishes"}:
+                    raise ValueError
+                self.settings.update(data)
+            elif action == "learn":
+                if not isinstance(data["text"], str) or not normalise(data["text"]):
+                    raise ValueError
+                self.memory.remember(data["text"][:200])
+            elif action == "forget":
+                if data["id"] == "name":
+                    if not self.settings.owner_name:
+                        raise ValueError
+                    self.settings.set("owner_name", "")
+                else:
+                    fact = next((f for f in self.memory.facts if fact_id(f) == data["id"]), None)
+                    if fact is None or not self.memory.forget_exactly(fact):
+                        raise ValueError
+            else:
+                raise ValueError
+            self.save_profile(before)
+            self.clear_chat()
+            return before if action == "forget" else None
+
+    def undo_forget(self, revision: int, snapshot: dict[str, Any]) -> None:
+        with self.lock:
+            if revision != self.revision:
+                raise ValueError
+            before = self.profile_data()
+            self.settings.set("owner_name", snapshot["name"])
+            self.memory = Memory(SessionStore({"facts": snapshot["facts"]}), self.clock)
+            self.save_profile(before)
+            self.clear_chat()
 
     def defer_question(self) -> Callable[[], None]:
         """Only arm a confirmation after the device has received its question."""
@@ -170,6 +273,17 @@ class Companion(Skills):
         levels: Levels | None,
         slots: tuple[schedule.Slot, ...] | None = None,
         elapsed: float = 0,
+    ) -> tuple[Reply | None, Command | None]:
+        with self.lock:
+            return self._local(text, remaining, levels, slots, elapsed)
+
+    def _local(
+        self,
+        text: str,
+        remaining: int | None,
+        levels: Levels | None,
+        slots: tuple[schedule.Slot, ...] | None,
+        elapsed: float,
     ) -> tuple[Reply | None, Command | None]:
         if self.clock.monotonic() - self.last_used > config.CONVERSATION_TIMEOUT:
             self.clear_chat()
@@ -215,8 +329,15 @@ class Companion(Skills):
             change = Command("timer", str(timer.seconds)) if timer.seconds is not None else None
             return Reply(timer.speech), change
 
-        before = self.settings.owner_name, self.memory.facts
+        before = self.profile_data()
         reply = self.handle(text)
+        try:
+            if reply and reply.action == "forget_everything":
+                self.forget_profile()
+            else:
+                self.save_profile(before)
+        except OSError:
+            return Reply("I couldn't save that change to disk.", "confused"), None
         if not reply:
             return None, None
         if slots is not None:
@@ -226,18 +347,8 @@ class Companion(Skills):
                 return Reply(str(exc), "confused"), None
             if operation:
                 return reply, Command(*operation)
-        if reply.action == "forget_everything":
-            self.forget_profile()
-        else:
-            if not reply.listen and sentence.startswith("forget "):
-                self.clear_chat()
-            name, facts = self.settings.owner_name, self.memory.facts
-            if (
-                self.profile
-                and before != (name, facts)
-                and not self.profile.save({"name": name, "facts": facts})
-            ):
-                return Reply("I couldn't save that change to disk.", "confused"), None
+        if not reply.listen and sentence.startswith("forget "):
+            self.clear_chat()
 
         if levels:
             s = self.settings
@@ -248,13 +359,19 @@ class Companion(Skills):
         return reply, None
 
     def messages(self, text: str, apps: str = "") -> list[dict[str, Any]]:
+        with self.lock:
+            return self._messages(text, apps)
+
+    def _messages(self, text: str, apps: str) -> list[dict[str, Any]]:
         prompt = persona.build_prompt(
             self.settings.robot_name,
             owner=self.settings.owner_name,
             now=self.now(),
-            mood_hint=self.mood.prompt_hint,
+            mood_hint=self.mood.prompt_hint if self.settings.moods else "",
+            playful=self.settings.playful,
+            wishes=self.settings.wishes,
             memory_notes=self.memory.prompt_notes(),
-            length="short",
+            length=self.settings.talk_length,
             apps=apps,
         )
         return [

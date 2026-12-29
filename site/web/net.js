@@ -34,6 +34,7 @@ export class Home {
   }
   #lost(s, code) {
     if (this.#socket !== s) return; clearTimeout(this.#pulse); this.#socket = null; this.connected = false; for (const r of this.#refs.values()) r.no('No connection. Try again in a moment.'); this.#refs.clear();
+    for (const y of this.yampers.values()) if (y.s.version === 'esp32-v2') y.secret = {};
     if (this.#stopped) return; if (code === 4003) return location.reload(); this.changed('connection'); if (document.hidden) return;
     this.#timer = setTimeout(async () => { try { await ask('me'); } catch (e) { if (e.status === 401) return location.reload(); } this.open(); }, Math.min(1000 * 2 ** this.#tries++, 30e3) * (.5 + Math.random() / 2));
   }
@@ -53,10 +54,22 @@ export class Home {
     if (m.t !== 'y') return;
     if (m.s) Object.assign(y.s, m.s); if (m.w) y.w = m.w; if (m.l) Object.assign(y.live, m.l); if (m.leaving) y.leaving = true;
     if ('online' in m) { y.online = m.online; y.live = {}; if (m.online) this.#invite(y.id); else { y.seen = m.seen; y.secret = { ...y.secret, say: '', ring: '' }; } }
+    if (y.s.version === 'esp32-v2' && ('online' in m || y.leaving)) y.secret = {};
     if (m.p) this.#open(y, m.p); this.changed(m.no ? 'refused' : 'online' in m ? 'online' : 'now', y.id, m);
   }
   // One after the other, so the key is there first and an older sentence never overtakes a newer one.
-  #open(y, sealed) { y.opening = (y.opening || Promise.resolve()).then(async () => { if (!this.#seal.has(y.id)) return; Object.assign(y.secret, await this.#seal.open(y.id, sealed)); this.changed('now', y.id, {}); }).catch(() => { }); }
+  #open(y, sealed) {
+    const seal = this.#seal, target = y.secret;
+    y.opening = (y.opening || Promise.resolve()).then(async () => {
+      if (!seal.has(y.id)) return;
+      const fields = await seal.open(y.id, sealed);
+      if (seal !== this.#seal || target !== y.secret || y.leaving) return;
+      // V2 sends complete snapshots. Never merge a previous visit's memories into one.
+      if (y.s.version === 'esp32-v2') for (const k of Object.keys(target)) delete target[k];
+      Object.assign(target, fields);
+      this.changed('now', y.id, {});
+    }).catch(() => { });
+  }
 
   /** Ask for another value. It counts when Yamper confirms it. */
   set(id, values) { for (const k in values) { clearTimeout(this.#slow.get(k)?.timer); this.#slow.delete(k); } return this.#send({ t: 'set', id, s: values }); }

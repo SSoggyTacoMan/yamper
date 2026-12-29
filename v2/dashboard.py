@@ -6,8 +6,9 @@ import asyncio
 import json
 import re
 import secrets
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,12 +16,12 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import WebSocketException
-from yamper import config, persona
+from yamper import persona
 from yamper.apps import TOOLS, OwnTool
 from yamper.sealed import Seal, SealError
 from yamper.state import JsonFile
 
-from .companion import Companion
+from .companion import PREFERENCES, Companion
 
 # Explicit list. New V1 tools must be reviewed before they can be enabled here.
 READS = (
@@ -35,7 +36,18 @@ READS = (
     "github_read",
     "issues_read",
 )
-STATES = ("offline", "idle", "listening", "thinking", "speaking", "error")
+STATES = (
+    "offline",
+    "idle",
+    "listening",
+    "thinking",
+    "speaking",
+    "error",
+    "alarm",
+    "searching",
+    "reading",
+    "writing",
+)
 MODES = ("auto", "hold", "toggle")
 
 
@@ -44,6 +56,8 @@ class Site:
     origin: str
     directory: Path
     reads: tuple[str, ...] = ()
+    share_memory: bool = False
+    removal: asyncio.Event = field(default_factory=asyncio.Event, init=False, compare=False)
 
     def __post_init__(self) -> None:
         url = urlsplit(self.origin)
@@ -63,7 +77,8 @@ class Site:
         if set(self.reads) - set(READS):
             raise ValueError("Unsupported app tool.")
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.identity()
+        if self.identity().get("wiped"):
+            self.removal.set()
 
     def identity(self) -> dict[str, Any]:
         saved = self.store().load()
@@ -73,12 +88,45 @@ class Site:
             re.fullmatch("[a-f0-9]{24}", str(saved.get("id", "")))
             and re.fullmatch("[A-Za-z0-9_-]{43}", str(saved.get("secret", "")))
             and type(saved.get("paired")) is bool
+            and type(saved.get("wiped", False)) is bool
         ):
             raise ValueError("Invalid V2 household identity.")
         return saved
 
     def store(self) -> JsonFile:
         return JsonFile(self.directory / "v2-household.json")
+
+    def connection(self, identity: dict[str, Any]) -> connect:
+        key = f"Yamper {identity['id']}.{identity['secret']}"
+        return connect(
+            self.origin.replace("http", "ws", 1) + "/api/device",
+            additional_headers={"Authorization": key},
+            compression=None,
+            max_size=65536,
+            open_timeout=10,
+            close_timeout=1,
+        )
+
+    async def finish_removals(self) -> None:
+        """A wiped board no longer has Wi-Fi. Finish only previously confirmed removals."""
+        while True:
+            await self.removal.wait()
+            try:
+                saved = self.identity()
+                if saved.get("wiped"):
+                    async with asyncio.timeout(30), self.connection(saved) as socket:
+                        while True:
+                            message = json.loads(await socket.recv())
+                            if message.get("t") in ("gone", "code"):
+                                self.store().delete()
+                                break
+                            if message.get("t") == "do" and message.get("do") == "wipe":
+                                await socket.send(
+                                    json.dumps({"t": "now", "a": [{"n": message["n"]}]})
+                                )
+                self.removal.clear()
+            except (OSError, WebSocketException, KeyError, TypeError, ValueError):
+                await asyncio.sleep(5)
 
 
 class Dashboard:
@@ -95,12 +143,21 @@ class Dashboard:
         self.apps: frozenset[str] = frozenset()
         self.number = 0
         self.waiting: dict[int, asyncio.Future[Any]] = {}
-        self.changes: dict[str, tuple[int, int | bool]] = {}
+        self.changes: dict[int, tuple[str, int | bool]] = {}
+        self.interrupt: Callable[[], Awaitable[None]] | None = None
+        self.extended = False
+        self.preferences = JsonFile(site.directory / "v2-preferences.json")
+        self.allowed = (*PREFERENCES, "learn_from_chat") if site.share_memory else PREFERENCES
+        for name, value in self.preferences.load().items():
+            if name in self.allowed:
+                with suppress(ValueError):
+                    self.pup.settings.set(name, value)
         self.state: dict[str, Any] = {
             "version": "esp32-v2",
-            "robot_name": config.ROBOT_NAME,
-            "timezone": config.TIMEZONE,
+            "learn_from_chat": False,
+            **{k: getattr(pup.settings, k) for k in self.allowed},
         }
+        self.undo: tuple[float, int, dict[str, Any]] | None = None
         self.live: dict[str, Any] = {}
         self.watch = False
         self.seal = Seal()
@@ -110,17 +167,29 @@ class Dashboard:
     def panel(self, line: str) -> None:
         # Only bounded, non-personal device fields can cross to the dashboard.
         match = re.fullmatch(
-            r"panel (\d{1,3}) ([01]) (\d{1,3}) ([012]) ([01]) ([0-5]) (\d{1,2})", line
+            r"panel (\d{1,3}) ([01]) (\d{1,3}) ([012]) ([01]) ([0-9]) (\d{1,2})"
+            r"(?: ([01]) (\d{1,5}) (\d{1,5}))?",
+            line,
         )
         if not match:
             raise ValueError
-        volume, muted, light, mode, asleep, state, emotion = map(int, match.groups())
+        volume, muted, light, mode, asleep, state, emotion = map(int, match.groups()[:7])
         if volume > 100 or not 1 <= light <= 100 or emotion >= len(persona.EMOTIONS):
             raise ValueError
         if self.identity.get("paired"):
             self.requested.set()
         if self.identity.get("wiped"):
             return
+        self.extended = match[8] is not None
+        if self.extended:
+            follow, dim, sleep = map(int, match.groups()[7:])
+            if dim > 86400 or sleep > 86400:
+                raise ValueError
+            self.state.update(
+                follow_up_seconds=8 if follow else 0,
+                idle_dim_seconds=dim,
+                idle_sleep_seconds=sleep,
+            )
         self.state.update(
             volume=volume,
             muted=bool(muted),
@@ -197,30 +266,91 @@ class Dashboard:
         await self.send({"t": "now", "a": [answer]})
 
     async def configure(self, name: str, number: int, value: Any) -> None:
+        if self.wipe is not None or not 0 < number <= 2**31 - 1:
+            await self.answer(number, "This setting is unavailable.")
+            return
+        if name in self.allowed:
+            try:
+                accepted = self.pup.settings.validate(name, value)
+            except ValueError:
+                await self.answer(number, "Check that setting and try again.")
+                return
+            updated = {key: self.state[key] for key in self.allowed}
+            updated[name] = accepted
+            if not self.preferences.save(updated):
+                await self.answer(number, "I couldn't save this setting.")
+                return
+            self.pup.settings.set(name, accepted)
+            self.state[name] = accepted
+            self.dirty = True
+            await self.answer(number)
+            return
         # Remote controls cannot activate the microphone, enable follow-ups
         # or change trigger modes. Confirm only after the actual board applies it.
         allowed = (
             (name == "muted" and type(value) is bool)
             or (name == "volume" and type(value) is int and 0 <= value <= 100)
             or (name == "brightness" and type(value) is int and 1 <= value <= 100)
+            or (
+                self.extended
+                and name in ("idle_dim_seconds", "idle_sleep_seconds")
+                and type(value) is int
+                and 0 <= value <= 86400
+            )
         )
-        if not allowed or self.wipe is not None or not 0 < number <= 2**31 - 1:
+        if not allowed:
             await self.answer(number, "Change this setting on the V2 dial.")
             return
-        self.changes[name] = (number, value)
+        await self.adjust(name, number, value)
+
+    async def adjust(self, name: str, number: int, value: int | bool) -> None:
+        if len(self.changes) >= 32 or not 0 < number <= 2**31 - 1:
+            await self.answer(number, "The board is busy. Try again in a moment.")
+            return
+        self.changes[number] = (name, value)
         await self.device.send(f"adjust {number} {name} {int(value)}")
 
-    async def applied(self, number: int) -> None:
-        for name, (pending, value) in self.changes.items():
-            if number == pending:
-                del self.changes[name]
-                self.state[name] = value
-                self.dirty = True
-                # The household may have disconnected after dispatching the change.
-                # It retries pending settings on reconnect.
-                with suppress(OSError, WebSocketException):
-                    await self.answer(number)
-                return
+    async def applied(self, number: int, accepted: bool) -> None:
+        change = self.changes.pop(number, None)
+        if not change:
+            return
+        name, value = change
+        if accepted and name != "hush":
+            self.state[name] = value
+            self.dirty = True
+        with suppress(OSError, WebSocketException):
+            await self.answer(number, "" if accepted else "Finish the current action on the board.")
+
+    def private(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "reports": [(r["id"], r["title"], r["at"]) for r in self.pup.reports.items[::-1]],
+            "share_memory": self.site.share_memory,
+        }
+        if self.site.share_memory:
+            result.update(self.pup.private_fields())
+        return result
+
+    async def edit(self, number: int, action: str, message: dict[str, Any]) -> None:
+        if not self.site.share_memory:
+            await self.answer(number, "Memory sharing is off on this bridge.")
+            return
+        try:
+            if action == "undo":
+                undo, self.undo = self.undo, None
+                if not undo or self.loop.time() >= undo[0]:
+                    raise ValueError
+                self.pup.undo_forget(undo[1], undo[2])
+            else:
+                data = self.seal.open(message["x"])
+                with self.pup.lock:
+                    old = self.pup.edit_profile(action, data)
+                    self.undo = (self.loop.time() + 30, self.pup.revision, old) if old else None
+        except (KeyError, TypeError, SealError, ValueError, OSError):
+            await self.answer(number, "Couldn't change that memory. Refresh and try again.")
+            return
+        if self.interrupt:
+            await self.interrupt()
+        await self.answer(number)
 
     async def receive(self, message: dict[str, Any]) -> bool:
         kind = message.get("t")
@@ -263,6 +393,7 @@ class Dashboard:
         elif kind == "watch":
             self.watch = bool(message.get("on"))
             if not self.watch:
+                self.undo = None
                 self.seal.renew()
             self.dirty = True
         elif kind == "key" and self.watch:
@@ -286,7 +417,25 @@ class Dashboard:
                 self.apps = frozenset()
                 self.wipe = number
                 await self.device.send("wipe")
-            elif action == "report" and self.watch:
+            elif self.wipe is not None or not self.watch:
+                await self.answer(number, "Reopen the dashboard to use this action.")
+            elif action in ("learn", "personal", "forget", "undo"):
+                await self.edit(number, action, message)
+            elif action == "fresh":
+                with self.pup.lock:
+                    self.pup.clear_chat()
+                if self.interrupt:
+                    await self.interrupt()
+                await self.answer(number)
+            elif self.extended and action in ("sleep", "wake", "hush"):
+                if action == "hush":
+                    await self.adjust("hush", number, 1)
+                else:
+                    await self.adjust("asleep", number, action == "sleep")
+            elif action == "unreport":
+                self.pup.reports.remove(int(message["report"]))
+                await self.answer(number)
+            elif action == "report":
                 report = self.pup.reports.get(int(message["report"]))
                 if report:
                     await self.answer(number, result={"x": self.seal.close(report)})
@@ -301,6 +450,8 @@ class Dashboard:
             raise ValueError
         # The device has already physically confirmed and cleared its NVS.
         self.pup.forget_profile()
+        self.preferences.delete()
+        self.undo = None
         self.identity["wiped"] = True
         if not self.store.save(self.identity):
             raise OSError
@@ -318,22 +469,13 @@ class Dashboard:
             if not self.store.save(self.identity):
                 self.identity = {}
                 raise OSError
-        key = f"Yamper {self.identity['id']}.{self.identity['secret']}"
-        url = self.site.origin.replace("http", "ws", 1) + "/api/device"
-        async with connect(
-            url,
-            additional_headers={"Authorization": key},
-            compression=None,
-            max_size=65536,
-            open_timeout=10,
-            close_timeout=1,
-        ) as socket:
+        async with self.site.connection(self.identity) as socket:
             self.socket = socket
             self.watch = False
             self.seal.renew()
             ready = False
             sent = self.loop.time()
-            reports: list[Any] | None = None
+            private: dict[str, Any] | None = None
             previous: dict[str, Any] = {}
             while self.requested.is_set():
                 try:
@@ -347,19 +489,23 @@ class Dashboard:
                     if message.get("t") == "apps":
                         ready = True
                     elif message.get("t") in ("watch", "key"):
-                        reports = None
+                        private = None
                 if ready and self.wipe is None and not self.identity.get("wiped"):
-                    current = [(r["id"], r["title"], r["at"]) for r in self.pup.reports.items[::-1]]
-                    if self.dirty or (self.watch and reports != current):
+                    if self.undo and (
+                        self.loop.time() >= self.undo[0] or self.pup.revision != self.undo[1]
+                    ):
+                        self.undo = None
+                    current = self.private() if self.watch else None
+                    if self.dirty or (self.watch and private != current):
                         update: dict[str, Any] = {"t": "now"}
                         if previous != self.state:
                             update["s"] = self.state
                             previous = self.state.copy()
                         if self.watch:
                             update["l"] = self.live
-                            if reports != current:
-                                update["p"] = self.seal.close({"reports": current})
-                                reports = current
+                            if private != current:
+                                update["p"] = self.seal.close(current)
+                                private = current
                         if len(update) > 1:
                             await self.send(update)
                             sent = self.loop.time()
@@ -377,6 +523,7 @@ class Dashboard:
                 pass
             finally:
                 self.socket = None
+                self.undo = None
                 self.seal.renew()
                 self.changes.clear()
                 self.apps = frozenset()

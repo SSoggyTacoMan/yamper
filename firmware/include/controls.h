@@ -18,6 +18,8 @@ struct Controls : Schedule {
     int brightness = 80;
     bool muted = false;
     bool asleep = false;
+    uint32_t dimSeconds = 60, sleepSeconds = 300;
+    bool dimmed = false;
     int choice = 60;
     uint32_t rangAt = 0;
 
@@ -44,6 +46,28 @@ struct Controls : Schedule {
     }
 
     bool editing() const { return mode != Normal && mode != Ring; }
+
+    void rest(uint32_t now, bool busy) {
+        if (busy || mode != Normal || asleep) activeAt = now;
+        uint32_t idle = (now - activeAt) / 1000;
+        if (sleepSeconds && idle >= sleepSeconds) asleep = true;
+        dimmed = !asleep && dimSeconds && idle >= dimSeconds;
+    }
+
+    int contrast() const { return dimmed && brightness > 10 ? 10 : brightness; }
+
+    bool remote(const char *key, int level) {
+        if (editing() || wipeRequested) return false;
+        if (!strcmp(key, "hush") && level == 1) {
+            if (mode == Ring) dismiss();
+            return true;
+        }
+        if (!strcmp(key, "asleep") && mode == Normal && (level == 0 || level == 1)) {
+            asleep = level;
+            return true;
+        }
+        return false;
+    }
 
     uint8_t inputSettings() const { return int(talkMode) | (followUps ? 4 : 0); }
     void restoreInput(uint8_t input) {
@@ -158,7 +182,11 @@ struct Controls : Schedule {
         if (!strcmp(key, "volume")) return sound(level, muted);
         if (!strcmp(key, "muted")) return sound(volume, level);
         if (!strcmp(key, "brightness")) return light(level);
-        return false;
+        if (level < 0 || level > 86400) return false;
+        if (!strcmp(key, "idle_dim_seconds")) dimSeconds = level;
+        else if (!strcmp(key, "idle_sleep_seconds")) sleepSeconds = level;
+        else return false;
+        return true;
     }
 
     bool light(int percent) {
@@ -174,6 +202,6 @@ struct Controls : Schedule {
     }
 
 private:
-    uint32_t interacted = 0, pressed = 0;
+    uint32_t interacted = 0, pressed = 0, activeAt = 0;
     bool wasDown = false, handled = false;
 };

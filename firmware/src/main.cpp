@@ -350,6 +350,15 @@ void record(bool held, bool pressed) {
     }
 }
 
+void interruptTurn() {
+    followUps.stop();
+    if (audioReady) i2s_zero_dma_buffer(audio);
+    if (face.state == State::Listening || face.state == State::Thinking ||
+        face.state == State::Speaking) {
+        endRecording(true);  // Cancel and ignore any audio still in transit.
+    }
+}
+
 void onPacket(transport::Packet &packet) {
     auto data = packet.data;
     size_t size = packet.size;
@@ -364,12 +373,19 @@ void onPacket(transport::Packet &packet) {
         else if (message == "dashboard" && transport::removable()) dashboard = true;
         else if (dashboard && !panel.wipeRequested && message.startsWith("adjust ")) {
             int number, value;
-            char key[12], extra;
-            if (sscanf(message.c_str(), "adjust %10d %11s %3d%c", &number, key, &value,
-                       &extra) == 3 && number > 0 && panel.adjust(key, value)) {
+            char key[20], extra;
+            if (sscanf(message.c_str(), "adjust %10d %19s %5d%c", &number, key, &value,
+                       &extra) == 3 && number > 0) {
+                bool accepted = panel.adjust(key, value);
+                if (!accepted && panel.remote(key, value)) {
+                    if (value) interruptTurn();  // Wake never opens or interrupts the mic.
+                    accepted = true;
+                }
+                if (accepted) panel.rest(millis(), true);
                 char confirmation[24];
-                snprintf(confirmation, sizeof(confirmation), "applied %d", number);
-                report(confirmation);
+                snprintf(confirmation, sizeof(confirmation), "%s %d",
+                         accepted ? "applied" : "refused", number);
+                if (dashboard) report(confirmation);
             }
         }
         else if (dashboard && message == "wipe") {
@@ -491,6 +507,11 @@ void alert(uint32_t now) {
 }
 
 void saveSettings(uint32_t now) {
+    static uint32_t dim = panel.dimSeconds, sleep = panel.sleepSeconds;
+    if (preferencesReady && dim != panel.dimSeconds &&
+        preferences.putUInt("dim", panel.dimSeconds)) dim = panel.dimSeconds;
+    if (preferencesReady && sleep != panel.sleepSeconds &&
+        preferences.putUInt("sleep", panel.sleepSeconds)) sleep = panel.sleepSeconds;
     static uint8_t input = panel.inputSettings();
     if (preferencesReady && input != panel.inputSettings() &&
         preferences.putUChar("input", panel.inputSettings())) input = panel.inputSettings();
@@ -534,9 +555,14 @@ void panelStatus(uint32_t now) {
     }
     if (now - reported < 120 || !transport::audioSpace()) return;
     char current[64];
-    snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d", panel.volume,
+    int state = int(face.state);
+    if (panel.mode == Controls::Ring) state = 6;
+    else if (face.state == State::Thinking && face.activity > sleepEye)
+        state = 6 + face.activity - sleepEye;
+    snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d %d %lu %lu", panel.volume,
              int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
-             int(face.state), face.emotion);
+             state, face.emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
+             (unsigned long)panel.sleepSeconds);
     if (strcmp(previous, current)) {
         report(current);
         strcpy(previous, current);
@@ -551,21 +577,14 @@ void controls() {
         savedTimers = {};
         syncing = false;
     }
-    if (panel.tick(now)) {
-        followUps.stop();
-        if (audioReady) i2s_zero_dma_buffer(audio);
-        if (face.state == State::Listening || face.state == State::Thinking ||
-            face.state == State::Speaking) {
-            setState(State::Idle);
-            command("cancel");
-            ++turn;  // Ignore audio still in transit for the interrupted turn.
-        }
-    }
+    if (panel.tick(now)) interruptTurn();
     mute.pressed();
     bool canEdit = face.state == State::Idle || face.state == State::Offline ||
                    face.state == State::Error;
-    panel.dial(now, mute.down, dialStep(), canEdit);
+    int step = dialStep();
+    panel.dial(now, mute.down, step, canEdit);
     bool press = talk.pressed();
+    panel.rest(now, !canEdit || press || mute.down || step || followUps.waiting);
     if (face.state == State::Listening) {
         record(talk.down, press);
     } else if (press) {
@@ -605,7 +624,7 @@ void controls() {
     if (face.count != panel.count || face.syncing != syncing || face.wipe != panel.wipeRequested ||
         face.item != panel.item || face.value != value ||
         face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
-        face.volume != panel.volume || face.brightness != panel.brightness ||
+        face.volume != panel.volume || face.brightness != panel.contrast() ||
         face.asleep != panel.asleep) {
         face.wipe = panel.wipeRequested;
         face.count = panel.count;
@@ -613,7 +632,7 @@ void controls() {
         face.syncing = syncing;
         face.item = panel.item;
         face.value = value;
-        face.brightness = panel.brightness;
+        face.brightness = panel.contrast();
         face.asleep = panel.asleep;
         face.mode = panel.mode;
         face.seconds = seconds;
@@ -732,6 +751,8 @@ void setup() {
         panel.restore(levels & 255);
         panel.light(levels >> 8);
         panel.restoreInput(preferences.getUChar("input", 0));
+        panel.adjust("idle_dim_seconds", preferences.getUInt("dim", panel.dimSeconds));
+        panel.adjust("idle_sleep_seconds", preferences.getUInt("sleep", panel.sleepSeconds));
         if (preferences.getBytesLength("schedule") == sizeof(savedTimers) &&
             preferences.getBytes("schedule", &savedTimers, sizeof(savedTimers)) == sizeof(savedTimers))
             syncing = savedTimers.entries[0].due != 0;

@@ -19,7 +19,7 @@ from time import monotonic
 import numpy as np
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
-from yamper import config, dsp, errors, persona
+from yamper import dsp, errors, persona
 from yamper.providers import AI, CloudAI
 from yamper.reply_text import ReplyReader, sounds_like
 
@@ -49,6 +49,7 @@ class Turn:
     mode: str = ""
     slots: tuple[Slot, ...] | None = None
     dashboard: Dashboard | None = None
+    revision: int | None = None
     follow: bool = False
     delivered: Callable[[], None] | None = None
 
@@ -111,9 +112,20 @@ def voice_reply(
         return
     if not text or context.cancelled.is_set():
         return
-    reply, change = pup.local(
-        text, context.seconds_left(), context.levels, context.slots, monotonic() - context.stopped
-    )
+    with pup.lock:
+        # A dashboard reset can finish while transcription is still in flight.
+        if context.cancelled.is_set() or (
+            context.revision is not None and context.revision != pup.chat_revision
+        ):
+            return
+        reply, change = pup.local(
+            text,
+            context.seconds_left(),
+            context.levels,
+            context.slots,
+            monotonic() - context.stopped,
+        )
+        arm = pup.defer_question() if reply and reply.listen else None
 
     audible = not context.levels or (not pup.settings.muted and pup.settings.volume > 0)
 
@@ -122,7 +134,9 @@ def voice_reply(
             return
         began = monotonic()
         try:
-            audio = pcm(ai.speak(sentence, config.TTS_VOICE, config.SPEECH_RATE, feeling or ""))
+            audio = pcm(
+                ai.speak(sentence, pup.settings.tts_voice, pup.settings.speech_rate, feeling or "")
+            )
         finally:
             context.tts += monotonic() - began
         context.segments += 1
@@ -133,7 +147,6 @@ def voice_reply(
         yield audio
 
     if reply:
-        arm = pup.defer_question() if reply.listen else None
         if change:
             yield change
         if reply.speech:
@@ -247,10 +260,22 @@ async def session(
     recording: bytearray | None = None
     deadline = None
     playback: asyncio.Task[None] | None = None
+
+    async def interrupt() -> None:
+        # Don't wait for a blocked provider, or let its eventual reply restore history.
+        if playback and not playback.done() and not playback.cancelling():
+            context.cancelled.set()
+            playback.cancel()
+            await socket.send(f"idle {turn}")
+
+    if dashboard:
+        dashboard.interrupt = interrupt
     try:
         while True:
             async with asyncio.timeout_at(deadline):
                 message = await socket.recv()
+            if dashboard and dashboard.identity.get("wiped"):
+                continue
             if isinstance(message, bytes):
                 if (
                     recording is None
@@ -272,8 +297,8 @@ async def session(
                 elif message == "pair":
                     await socket.send("link OFF")
                 continue
-            if dashboard and (ack := re.fullmatch(r"applied ([1-9][0-9]{0,9})", message)):
-                await dashboard.applied(int(ack[1]))
+            if dashboard and (ack := re.fullmatch(r"(applied|refused) ([1-9][0-9]{0,9})", message)):
+                await dashboard.applied(int(ack[2]), ack[1] == "applied")
                 continue
             if message == "wiped" and dashboard:
                 if playback:
@@ -322,6 +347,7 @@ async def session(
                         mode=capture_mode,
                         slots=slots,
                         dashboard=dashboard,
+                        revision=companion.chat_revision,
                         timings=timings,
                     )
                     playback = asyncio.create_task(
@@ -340,6 +366,8 @@ async def session(
         if relay:
             relay.cancel()
             await asyncio.gather(relay, return_exceptions=True)
+        if dashboard and dashboard.identity.get("wiped"):
+            dashboard.site.removal.set()
         if playback:
             playback.cancel()
             await asyncio.gather(playback, return_exceptions=True)
@@ -374,8 +402,8 @@ def server(
         ):
             await socket.close(1008, "Unauthorized")
             return
-        if busy:
-            await socket.close(1013, "Device already connected")
+        if busy or (site and site.removal.is_set()):
+            await socket.close(1013, "Device already connected" if busy else "Removal pending")
             return
         busy = True
         try:
@@ -418,7 +446,14 @@ async def main() -> None:
         default=[],
         help="Allow a specific read-only household tool in live mode",
     )
+    parser.add_argument(
+        "--share-memory",
+        action="store_true",
+        help="Allow paired household members to view, export and edit memories",
+    )
     args = parser.parse_args()
+    if args.share_memory and not (args.live and args.dashboard):
+        parser.error("--share-memory requires --live and --dashboard")
     if bool(args.dashboard) != bool(args.identity_dir):
         parser.error("--dashboard and --identity-dir go together")
     if args.read_app and not (args.live and args.dashboard):
@@ -427,7 +462,10 @@ async def main() -> None:
     if args.dashboard:
         try:
             site = Site(
-                args.dashboard.rstrip("/"), args.identity_dir.expanduser(), tuple(args.read_app)
+                args.dashboard.rstrip("/"),
+                args.identity_dir.expanduser(),
+                tuple(args.read_app),
+                args.share_memory,
             )
         except ValueError as exc:
             parser.error(str(exc))
@@ -462,6 +500,8 @@ async def main() -> None:
         parser.error(str(exc))
     async with listener:
         print(f"Yamper {'voice' if args.live else 'echo'} bridge on {args.host}:{args.port}/v2")
+        if site:
+            await site.finish_removals()
         await asyncio.Future()
 
 

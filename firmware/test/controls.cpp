@@ -17,6 +17,29 @@ void hold(Controls &c, uint32_t now) {
 }
 
 int main() {
+    Controls rest;
+    uint32_t last = UINT32_MAX - 500;
+    rest.rest(last, true);
+    rest.rest(last + 60000, false);
+    assert(rest.contrast() == 10 && rest.brightness == 80 && !rest.asleep);
+    rest.rest(last + 300000, false);
+    assert(rest.asleep && rest.dismiss());
+    rest.rest(last + 300001, true);
+    assert(!rest.asleep && rest.contrast() == 80);
+    assert(rest.adjust("idle_dim_seconds", 0) && rest.adjust("idle_sleep_seconds", 0));
+    assert(!rest.adjust("idle_dim_seconds", -1) && !rest.adjust("idle_sleep_seconds", 86401));
+    rest.rest(last + 800000, false);
+    assert(!rest.asleep && !rest.dimmed);
+    assert(rest.remote("asleep", 1) && rest.asleep);
+    assert(rest.remote("asleep", 0) && !rest.asleep);
+    assert(!rest.remote("mic", 1) && !rest.remote("follow", 1));
+    rest.mode = Controls::Erase;
+    assert(!rest.remote("hush", 1) && !rest.remote("asleep", 1));
+    assert(rest.mode == Controls::Erase);
+    rest.mode = Controls::Ring;
+    assert(!rest.remote("asleep", 1) && rest.mode == Controls::Ring);
+    assert(rest.remote("hush", 1) && rest.mode == Controls::Normal);
+
     NetworkProfile network{"Desk", "testtest", "bridge.test", "8765",
                            "01234567890123456789012345678901",
                            "-----BEGIN CERTIFICATE-----\nVGVzdA==\n-----END CERTIFICATE-----\n"};

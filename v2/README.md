@@ -30,9 +30,9 @@ To allow hands-free replies, hold the dial, select **Follow**, turn to **On** an
 
 The bridge can prepare one more sentence while the previous audio plays. The bridge keeps recent completed chat exchanges in RAM, with V1’s history limits and idle timeout (five minutes by default). A new connection starts fresh. Time and date use the configured `TIMEZONE` or the bridge host’s local timezone.
 
-After transcription, the bridge handles names, explicit facts, repeat, time, date, coin flips, dice, jokes, mood, timers and device controls without asking the chat model. Speech synthesis can still send responses to a provider. Chat requests include the recent conversation, name and remembered facts. The bridge does not automatically learn facts from ordinary chat.
+After transcription, the bridge handles names, explicit facts, repeat, time, date, coin flips, dice, jokes, mood, timers and device controls without asking the chat model. Speech synthesis can still send responses to a provider. Chat requests include the recent conversation, name, remembered facts and custom instructions. Learning simple preferences from ordinary chat is off by default.
 
-Names and facts last for the connection by default. To retain them across reconnects, add `--memory-dir "$HOME/.local/state/yamper-v2"` to the live bridge command. The directory holds one private, unencrypted `v2-profile.json` containing the name and explicit facts. Anyone who can authenticate to this bridge can recall or change that profile. Keep it separate from other devices. Audio and conversation history stay out of the profile.
+Names, facts and custom instructions last for the connection by default. To retain them across reconnects, add `--memory-dir "$HOME/.local/state/yamper-v2"` to the live bridge command. The directory holds one private, unencrypted `v2-profile.json` containing these fields. Anyone who can authenticate to this bridge can recall or change that profile. Keep it separate from other devices. Audio and conversation history stay out of the profile. Persistence and [household sharing](#private-memory) are separate choices.
 
 Say “Forget my name”, “Forget the last thing”, or “Forget everything”. For the last option, listen to the confirmation question and press talk again to answer within 30 seconds. Confirmation clears the V2 profile, reports, mood and chat context. Device alarms and USB network settings have separate controls. Provider-side records are outside this command’s scope.
 
@@ -62,6 +62,7 @@ The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, externa
 ## Offline controls
 
 - Turn the dial for volume in 5% steps. Tap to mute or unmute the speaker. Volume, mute and eye brightness save to flash after 1.5 seconds of inactivity outside recording and playback. Mute silences the timer too. Push-to-talk still works with a connected bridge.
+- By default the eyes dim to at most 10% after one idle minute and close after five. Press either control to wake without recording. These are display settings, not deep sleep. Timers still ring. Change either delay or choose **Never** under **Settings > Rest** on a paired dashboard. Delays are stored on the board and work offline.
 - Hold the dial for 0.7 seconds while idle. Turn to choose **Timer**, **Talk**, **Follow**, **Eyes**, **Sleep**, **Pair** or **Exit**. Tap to select, turn to edit and tap to save. Press talk to exit without recording, or wait ten seconds. Talk mode choices are Auto, Hold and Toggle. Hold sends on release. Toggle keeps listening after release and lets a second press finish early.
 - Select **Timer** and turn to pick a duration. Steps are five seconds below a minute, one minute up to an hour, then five minutes up to 24 hours. Tap to start. When alerts are pending, the same menu shows **STOP?** and a tap cancels the earliest one. The dial sets one standalone timer. Voice can add more.
 - The eyes show the next deadline, with a small count for multiple alerts. A short lower-left line indicates offline mode. At expiry, the board wakes, stops playback or recording and beeps once a second for up to 30 seconds if audible. The displays show the label when present. Press either button to dismiss or turn the dial to snooze five minutes. Simultaneous alerts are presented in order.
@@ -113,12 +114,22 @@ Pairing is opt-in. The bridge speaks the [existing website protocol](../docs/WEB
    --dashboard https://your-yamper-site.example --identity-dir "$HOME/.local/state/yamper-v2/household"
    ```
 
-2. Hold the dial, select **Pair** and tap. **WAIT** changes to a four-character code when the site responds. Sign in to the intended household and enter that code. Anyone who sees the code could claim the board, so keep it private. The code window lasts up to ten minutes. Press talk to leave it early.
+2. Hold the dial, select **Pair** and tap. **WAIT** changes to a four-character code when the site responds. Sign in to the intended household and choose **V2: enter a pairing code**. Anyone who sees the code could claim the board, so keep it private. The code window lasts up to ten minutes. Press talk to leave it early.
 3. **HOME** means the bridge saved the household association. Exit with talk or the dial. Reconnects reuse the private `v2-household.json` credential. Keep this unencrypted file on the bridge host. For local protocol development, HTTP is allowed only on numeric loopback addresses.
 
-The site gets device version, robot name, timezone, talk mode, audio levels, eye brightness and sleep status. While someone watches, the bridge also sends eye and recording-light state. Report titles and report contents use V1’s browser encryption. Opening a report requires an active connection. The bridge keeps recordings, chat transcripts, remembered facts, network credentials and timer labels out of dashboard updates.
+The site gets device version, robot name, timezone, talk mode, follow-up duration, audio levels, display settings and general preferences. While someone watches, the bridge also sends eye, alarm and recording-light state. Recordings, chat transcripts, network credentials and timer labels stay out of dashboard updates. Research titles and reports use V1’s browser encryption. You can open and remove reports while connected.
 
-The website can set volume, speaker mute and brightness. It receives confirmation after the board applies the setting. The dial controls listening mode and automatic follow-ups. Other V1 website controls can still appear in the shared interface and will return an unsupported action message.
+The board confirms volume, speaker mute, brightness, idle delays, sleep, wake and stop commands. **Stop** cancels the current recording or reply, or dismisses a ringing alert. Sleep cannot silence an alert. Wake never starts recording. Listening mode and automatic follow-ups stay under local control. **Chat > Start over** stops a pending reply and clears the conversation and confirmations, not memories.
+
+Robot name, time zone, voice, speech rate, reply length, playfulness, moods and dashboard colours persist in `v2-preferences.json` beside the household identity. Voice choices apply to the next reply, not an audio sample; support depends on the configured provider. No provider keys are set through this dashboard.
+
+### Private memory
+
+Memory sharing is off by default. Add `--share-memory` alongside `--live`, `--dashboard` and `--identity-dir` only if **everyone in that household** should be able to read, change and download the profile. Use a trusted dashboard. The bridge sends a complete encrypted snapshot to watching browsers, never the profile in public state.
+
+- **Settings > Your name** and **Character** let you edit the owner's name, instructions and facts. A change also clears the current conversation so a forgotten fact isn't repeated from chat history. Undo the last dashboard deletion from the toast before it expires. The bridge discards undo after 30 seconds, another memory change, the last viewer leaving or a disconnect.
+- **Download memories as JSON** saves an unencrypted file on the viewer's computer. It includes the name, facts and any instructions, not transcripts or reports. Forgetting on the bridge won't remove downloaded copies.
+- **Pick things up while chatting** separately enables V1's preference matching, such as “I like snow”. The setting persists in the identity directory and is ignored without `--share-memory`. Turn it off before removing the flag if you do not want it restored when sharing resumes.
 
 ### Read-only connected apps
 
@@ -128,7 +139,7 @@ The bridge offers no app tools by default. With `--live` and dashboard pairing, 
 
 **Destructive operation.** After choosing the website’s wipe action, open **Pair** on the board. The menu shows **Wipe** when a request is pending. At **WIPE? HOLD**, hold the dial continuously for 2.5 seconds to confirm. This clears the board’s saved setup, alerts and preferences, deletes the V2 memory profile and reports, and asks the household to release its identity. Press talk to leave the prompt without erasing. The website may request removal again on reconnect.
 
-Keep the board and bridge connected while removal completes. A broken connection can leave the household removal pending even after local settings have cleared. Verify removal on the site and rotate the bridge token before transferring hardware. Provider accounts, server environment variables and provider-side history remain on their respective systems.
+Keep the board and bridge connected while removal completes. Once the bridge records the board's erase confirmation, it retries household removal without the board, including after a bridge restart with the same identity directory. New device connections wait for that removal. A disconnect **before the bridge receives and saves confirmation** still requires manual verification of the board, profile and household. Verify removal on the site and rotate the bridge token before transferring hardware. Provider accounts, server environment variables and provider-side history remain on their respective systems.
 
 ## Voice controls and eyes
 
@@ -147,8 +158,8 @@ The board opens `wss://HOST:8765/v2` with an `Authorization: Bearer TOKEN` heade
 - Expect `thinking ID`, `speaking ID`, audio and `idle ID`. Optional `follow ID` before idle invites another turn only when local controls allow it. Empty input returns to idle. A failed reply sends `error ID`. Reply timeout is 150 seconds.
 - A newer start or `cancel ID` stops the previous reply. The board ignores stale playback IDs. A provider request already in flight can still finish.
 
-The optional dashboard channel announces `dashboard` after `ready 1`. The board publishes `panel VOLUME MUTED BRIGHTNESS MODE ASLEEP STATE EMOTION` on changes. `pair` opens the code window and `pair-close` ends it. `adjust NUMBER FIELD VALUE` expects `applied NUMBER`. A `wipe` request only enables the local confirmation screen. The board acknowledges the local erase with `wiped` and restarts after the household acknowledges removal or ten seconds elapse.
+Update the bridge **before** the board. The optional dashboard channel announces `dashboard` after `ready 1`. The board publishes `panel VOLUME MUTED BRIGHTNESS MODE ASLEEP STATE EMOTION FOLLOW DIM_SECONDS SLEEP_SECONDS` on changes. `FOLLOW` is a boolean digit. States 6 through 9 mean alarm, searching, reading and writing. Older panels without the last three fields still work but cannot receive the new actions or idle delays. `pair` opens the code window and `pair-close` ends it. `adjust NUMBER FIELD VALUE` expects `applied NUMBER` or `refused NUMBER`. A `wipe` request only enables the local confirmation screen. The board acknowledges the local erase with `wiped` and restarts after the household acknowledges removal or ten seconds elapse.
 
 ## What remains
 
-Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Local WebSocket fixtures exercise the household protocol. Still open are tests with the deployed site and real accounts, full dashboard controls and private memory management, wake word, battery reporting and firmware updates with rollback. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.
+Validate both screens, button timing, dial direction, USB provisioning, flash recovery, mic thresholds, Wi-Fi buffering and speaker quality on a physical board. I²S clocks run continuously. Local WebSocket fixtures exercise the household protocol. Still open are tests with the deployed site and real accounts, typed dashboard chat, remote scheduling, wake word, battery reporting and firmware updates with rollback. The enclosure and power system need fit tests. There is no deployment to `a1` in this prototype.
