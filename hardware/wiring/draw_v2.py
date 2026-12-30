@@ -27,12 +27,11 @@ RAILS = {
             "Mic L/R",
             "Amp GND",
             "Talk COM",
-            "Dial C",
-            "Dial E",
+            "Dial GND*",
             "Q1 emitter",
         ),
     ),
-    "3V3": (RED, ("Right VCC", "Left VCC", "Mic VDD")),
+    "3V3": (RED, ("Right VCC", "Left VCC", "Mic VDD", "Dial if safe*")),
     "+5V": (PINK, ("Amp VIN", "R1 to LED+")),
 }
 # GPIO: colour, harness, one or two (module, terminal, drawing Y) destinations,
@@ -48,21 +47,22 @@ SIGNALS = {
     15: (PURPLE, "Audio", (("Mic", "WS", 677), ("Amp", "LRC", 874)), 564),
     16: (BLUE, "Audio", (("Mic", "SD", 726),), 602),
     17: (AMBER, "Audio", (("Amp", "DIN", 923),), 640),
-    41: (PURPLE, "Controls", (("EC11", "D", 403),), 1088),
-    40: (CYAN, "Controls", (("EC11", "B", 455),), 1080),
-    39: (BLUE, "Controls", (("EC11", "A", 507),), 1060),
+    41: (PURPLE, "Controls", (("EC11", "KEY", 403),), 1088),
+    40: (CYAN, "Controls", (("EC11", "S2", 455),), 1080),
+    39: (BLUE, "Controls", (("EC11", "S1", 507),), 1060),
 }
 NOTES = {
     "Eyes": "Face Yamper to identify left and right. Both eyes use 0x3C on separate buses.",
-    "Controls": "Switch inputs have internal pull-ups. Check the contacts with USB unplugged.",
+    "Controls": "p1911998: leave unplugged until 3.3 V operation and all outputs are verified. "
+    "Use verified 3.3 V supply and common GND only. Never feed 5 V to ESP inputs.",
     "Audio": "The mic sends data on SD. The amplifier receives data on DIN. Never join these.",
     5: "Use normally open (NO) and common (COM). Leave NC open. The light is separate.",
     6: "Control only. Connect to R2, never directly to the ring. See the driver on sheet 2.",
     14: "Make one insulated Y joint for the bit clock. Do not join it to GPIO15.",
     15: "Make a second Y joint for word select. LRC and LRCLK are names for the same pin.",
-    41: "D and E are the two push contacts. Connect the other contact E to ground.",
-    "GND": "Ground mic L/R to select the left channel. Neither speaker wire goes here.",
-    "3V3": "Power both OLEDs and the mic. Check the actual labels: OLED VCC and GND can swap.",
+    "GND": "Ground mic L/R for left. Never ground speaker wires. Dial only after 3.3 V checks.",
+    "3V3": "Both eyes and mic. Leave dial disconnected until 3.3 V operation and outputs "
+    "are verified. Check VCC and GND labels.",
     "+5V": "USB-fed output only. Check current capacity. Do not connect an external supply.",
     "speaker": "One 4 ohm speaker only. OUT+ and OUT- are both driven. Never ground either one.",
     "driver": "Verify the B, C and E leads. GPIO6 drives the base via R2, not the ring.",
@@ -281,18 +281,14 @@ def talk():
 
 def encoder():
     panel(1206, 317, 430, 241)
-    text(1227, 354, "EC11", 26, INK, True)
-    text(1320, 354, "Volume + mute", 21, MUTED)
-    for i in range(3):
-        box(1478, 410 + i * 32, 24, 10, GOLD, 2)
-    for i in range(2):
-        box(1598, 426 + i * 32, 20, 10, GOLD, 2)
-    box(1498, 395, 102, 104, "url(#metal1)", 9)
-    for r, c in ((45, INK), (37, "url(#metal1)"), (26, "#748894")):
-        dot(1549, 447, r, c)
-    box(1532, 420, 34, 10, METAL, 1)
-    text(1228, 544, "C + E to GND", 19, INK, True)
-    text(1470, 544, "D / E = press", 18, MUTED)
+    text(1227, 354, "EC11 *", 26, INK, True)
+    text(1320, 354, "p1911998 / marked 5V", 21, PINK, True)
+    for r, c in ((66, BLUE), (49, INK), (33, "#364653")):
+        dot(1549, 442, r, c)
+    box(1542, 402, 14, 43, "#51b6ef", 5)
+    for i in range(5):
+        dot(1519 + i * 15, 490, 5, GOLD)
+    text(1228, 544, "* Verify 3V3 first. See sheet 2.", 20, PINK, True)
 
 
 def sound():
@@ -373,7 +369,7 @@ def signal_wires():
                 else:
                     tag(1228, ty, str(pin), color, 55)
                     text(1301, ty + 7, terminal, 22, color, True, mono=True)
-                    text(1343, ty + 7, "Push" if pin == 41 else "Turn", 20, MUTED)
+                    text(1362, ty + 7, "Push" if pin == 41 else "Turn", 20, MUTED)
 
 
 def signal_sheet():
@@ -395,7 +391,7 @@ def signal_sheet():
     text(1228, 963, "Use R2 on sheet 2, not the LED leads.", 19, MUTED)
     for pin, caption in (
         ("GND", "Common return"),
-        ("3V3", "Both eyes + mic"),
+        ("3V3", "Eyes + mic + verified dial*"),
         ("+5V", "Amp VIN + LED driver"),
     ):
         x, y = header(pin)
@@ -499,7 +495,7 @@ def connector_maps():
     panel(44, 488, 798, 505)
     text(70, 531, "Read the silkscreen", 29, INK, True)
     text(70, 569, "Match these views before flipping a board to attach the plugs.", 20, MUTED)
-    # Bits & Parts p1924326 and p1924314, viewed from the labelled faces.
+    # Bits & Parts p1933434 and p1924314, viewed from the labelled faces.
     wiring = {
         (part, label): pin for pin, (_, _, ends, _) in SIGNALS.items() for part, label, _ in ends
     }
@@ -517,7 +513,7 @@ def connector_maps():
     for y in (618, 878):
         dot(217, y, 11, WHITE)
     center(217, 917, "INMP441", 23)
-    center(217, 949, "Sound hole facing you", 19, MUTED, False)
+    center(217, 949, "Hole and pins facing you", 19, MUTED, False)
     box(401, 619, 410, 253, "#5d3183", 15)
     for x in (435, 777):
         dot(x, 653, 19, METAL)
@@ -559,10 +555,10 @@ def power_sheet():
     return finish(
         [
             (
-                "Mic and OLEDs",
-                "Ground L/R for the left channel. Mic SD is",
-                "data, not shutdown. Check OLED VCC and GND",
-                "against the label on each display.",
+                "* Dial: hold disconnected",
+                "Verify 3.3 V operation and outputs first.",
+                "Only then use 3V3 and GND. Never wire",
+                "a 5 V signal into the ESP32.",
             ),
             (
                 "Amp defaults",

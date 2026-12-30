@@ -48,48 +48,42 @@
 <circle cx="267.0" cy="251" r="7" fill="#182834"/>
 <circle cx="267.0" cy="251" r="2.94" fill="#ffffff"/>
 <text x="267.0" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Right GND</text>
-<path d="M426.75 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="426.75" cy="223" r="8" fill="#182834"/>
-<circle cx="426.75" cy="251" r="9" fill="#ffffff"/>
-<circle cx="426.75" cy="251" r="7" fill="#182834"/>
-<circle cx="426.75" cy="251" r="2.94" fill="#ffffff"/>
-<text x="426.75" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Left GND</text>
-<path d="M586.5 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="586.5" cy="223" r="8" fill="#182834"/>
-<circle cx="586.5" cy="251" r="9" fill="#ffffff"/>
-<circle cx="586.5" cy="251" r="7" fill="#182834"/>
-<circle cx="586.5" cy="251" r="2.94" fill="#ffffff"/>
-<text x="586.5" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic GND</text>
-<path d="M746.25 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="746.25" cy="223" r="8" fill="#182834"/>
-<circle cx="746.25" cy="251" r="9" fill="#ffffff"/>
-<circle cx="746.25" cy="251" r="7" fill="#182834"/>
-<circle cx="746.25" cy="251" r="2.94" fill="#ffffff"/>
-<text x="746.25" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic L/R</text>
-<path d="M906.0 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="906.0" cy="223" r="8" fill="#182834"/>
-<circle cx="906.0" cy="251" r="9" fill="#ffffff"/>
-<circle cx="906.0" cy="251" r="7" fill="#182834"/>
-<circle cx="906.0" cy="251" r="2.94" fill="#ffffff"/>
-<text x="906.0" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Amp GND</text>
-<path d="M1065.75 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="1065.75" cy="223" r="8" fill="#182834"/>
-<circle cx="1065.75" cy="251" r="9" fill="#ffffff"/>
-<circle cx="1065.75" cy="251" r="7" fill="#182834"/>
-<circle cx="1065.75" cy="251" r="2.94" fill="#ffffff"/>
-<text x="1065.75" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Talk COM</text>
-<path d="M1225.5 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="1225.5" cy="223" r="8" fill="#182834"/>
-<circle cx="1225.5" cy="251" r="9" fill="#ffffff"/>
-<circle cx="1225.5" cy="251" r="7" fill="#182834"/>
-<circle cx="1225.5" cy="251" r="2.94" fill="#ffffff"/>
-<text x="1225.5" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Dial C</text>
-<path d="M1385.25 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="1385.25" cy="223" r="8" fill="#182834"/>
-<circle cx="1385.25" cy="251" r="9" fill="#ffffff"/>
-<circle cx="1385.25" cy="251" r="7" fill="#182834"/>
-<circle cx="1385.25" cy="251" r="2.94" fill="#ffffff"/>
-<text x="1385.25" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Dial E</text>
+<path d="M449.57142857142856 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="449.57142857142856" cy="223" r="8" fill="#182834"/>
+<circle cx="449.57142857142856" cy="251" r="9" fill="#ffffff"/>
+<circle cx="449.57142857142856" cy="251" r="7" fill="#182834"/>
+<circle cx="449.57142857142856" cy="251" r="2.94" fill="#ffffff"/>
+<text x="449.57142857142856" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Left GND</text>
+<path d="M632.1428571428571 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="632.1428571428571" cy="223" r="8" fill="#182834"/>
+<circle cx="632.1428571428571" cy="251" r="9" fill="#ffffff"/>
+<circle cx="632.1428571428571" cy="251" r="7" fill="#182834"/>
+<circle cx="632.1428571428571" cy="251" r="2.94" fill="#ffffff"/>
+<text x="632.1428571428571" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic GND</text>
+<path d="M814.7142857142857 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="814.7142857142857" cy="223" r="8" fill="#182834"/>
+<circle cx="814.7142857142857" cy="251" r="9" fill="#ffffff"/>
+<circle cx="814.7142857142857" cy="251" r="7" fill="#182834"/>
+<circle cx="814.7142857142857" cy="251" r="2.94" fill="#ffffff"/>
+<text x="814.7142857142857" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic L/R</text>
+<path d="M997.2857142857143 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="997.2857142857143" cy="223" r="8" fill="#182834"/>
+<circle cx="997.2857142857143" cy="251" r="9" fill="#ffffff"/>
+<circle cx="997.2857142857143" cy="251" r="7" fill="#182834"/>
+<circle cx="997.2857142857143" cy="251" r="2.94" fill="#ffffff"/>
+<text x="997.2857142857143" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Amp GND</text>
+<path d="M1179.857142857143 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="1179.857142857143" cy="223" r="8" fill="#182834"/>
+<circle cx="1179.857142857143" cy="251" r="9" fill="#ffffff"/>
+<circle cx="1179.857142857143" cy="251" r="7" fill="#182834"/>
+<circle cx="1179.857142857143" cy="251" r="2.94" fill="#ffffff"/>
+<text x="1179.857142857143" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Talk COM</text>
+<path d="M1362.4285714285713 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="1362.4285714285713" cy="223" r="8" fill="#182834"/>
+<circle cx="1362.4285714285713" cy="251" r="9" fill="#ffffff"/>
+<circle cx="1362.4285714285713" cy="251" r="7" fill="#182834"/>
+<circle cx="1362.4285714285713" cy="251" r="2.94" fill="#ffffff"/>
+<text x="1362.4285714285713" y="283" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Dial GND*</text>
 <path d="M1545.0 223 v28" stroke="#182834" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 <circle cx="1545.0" cy="223" r="8" fill="#182834"/>
 <circle cx="1545.0" cy="251" r="9" fill="#ffffff"/>
@@ -114,18 +108,24 @@
 <circle cx="267.0" cy="417" r="7" fill="#bd2d35"/>
 <circle cx="267.0" cy="417" r="2.94" fill="#ffffff"/>
 <text x="267.0" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Right VCC</text>
-<path d="M509.0 389 v28" stroke="#bd2d35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-<circle cx="509.0" cy="389" r="8" fill="#bd2d35"/>
-<circle cx="509.0" cy="417" r="9" fill="#ffffff"/>
-<circle cx="509.0" cy="417" r="7" fill="#bd2d35"/>
-<circle cx="509.0" cy="417" r="2.94" fill="#ffffff"/>
-<text x="509.0" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Left VCC</text>
+<path d="M428.33333333333337 389 v28" stroke="#bd2d35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="428.33333333333337" cy="389" r="8" fill="#bd2d35"/>
+<circle cx="428.33333333333337" cy="417" r="9" fill="#ffffff"/>
+<circle cx="428.33333333333337" cy="417" r="7" fill="#bd2d35"/>
+<circle cx="428.33333333333337" cy="417" r="2.94" fill="#ffffff"/>
+<text x="428.33333333333337" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Left VCC</text>
+<path d="M589.6666666666667 389 v28" stroke="#bd2d35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="589.6666666666667" cy="389" r="8" fill="#bd2d35"/>
+<circle cx="589.6666666666667" cy="417" r="9" fill="#ffffff"/>
+<circle cx="589.6666666666667" cy="417" r="7" fill="#bd2d35"/>
+<circle cx="589.6666666666667" cy="417" r="2.94" fill="#ffffff"/>
+<text x="589.6666666666667" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic VDD</text>
 <path d="M751.0 389 v28" stroke="#bd2d35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 <circle cx="751.0" cy="389" r="8" fill="#bd2d35"/>
 <circle cx="751.0" cy="417" r="9" fill="#ffffff"/>
 <circle cx="751.0" cy="417" r="7" fill="#bd2d35"/>
 <circle cx="751.0" cy="417" r="2.94" fill="#ffffff"/>
-<text x="751.0" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Mic VDD</text>
+<text x="751.0" y="449" font-size="19"  text-anchor="middle" font-weight="700" fill="#182834">Dial if safe*</text>
 </g>
 <rect x="867" y="325" width="769" height="145" rx="14" fill="#e1e4df" stroke="none" stroke-width="2"/>
 <rect x="867" y="322" width="769" height="145" rx="14" fill="#ffffff" stroke="#cbd5d5" stroke-width="2"/>
@@ -199,7 +199,7 @@
 <circle cx="217" cy="618" r="11" fill="#ffffff"/>
 <circle cx="217" cy="878" r="11" fill="#ffffff"/>
 <text x="217" y="917" font-size="23"  text-anchor="middle" font-weight="700" fill="#182834">INMP441</text>
-<text x="217" y="949" font-size="19"  text-anchor="middle" font-weight="400" fill="#475e69">Sound hole facing you</text>
+<text x="217" y="949" font-size="19"  text-anchor="middle" font-weight="400" fill="#475e69">Hole and pins facing you</text>
 <rect x="401" y="619" width="410" height="253" rx="15" fill="#5d3183" stroke="none" stroke-width="2"/>
 <circle cx="435" cy="653" r="19" fill="#b1c1c9"/>
 <circle cx="435" cy="653" r="14" fill="#ffffff"/>
@@ -319,10 +319,10 @@
 <text x="895" y="928" font-size="22"  text-anchor="start" font-weight="700" fill="#182834">B = base    /    C = collector    /    E = emitter</text>
 <text x="895" y="965" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Check the actual lead order and LED current before connecting.</text>
 <rect x="46" y="1045" width="7" height="25" rx="2" fill="#e65d21" stroke="none" stroke-width="2"/>
-<text x="64" y="1066" font-size="23"  text-anchor="start" font-weight="700" fill="#182834">Mic and OLEDs</text>
-<text x="46" y="1100" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Ground L/R for the left channel. Mic SD is</text>
-<text x="46" y="1128" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">data, not shutdown. Check OLED VCC and GND</text>
-<text x="46" y="1156" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">against the label on each display.</text>
+<text x="64" y="1066" font-size="23"  text-anchor="start" font-weight="700" fill="#182834">* Dial: hold disconnected</text>
+<text x="46" y="1100" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Verify 3.3 V operation and outputs first.</text>
+<text x="46" y="1128" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Only then use 3V3 and GND. Never wire</text>
+<text x="46" y="1156" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">a 5 V signal into the ESP32.</text>
 <rect x="581" y="1045" width="7" height="25" rx="2" fill="#e65d21" stroke="none" stroke-width="2"/>
 <text x="599" y="1066" font-size="23"  text-anchor="start" font-weight="700" fill="#182834">Amp defaults</text>
 <text x="581" y="1100" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Leave SD and GAIN open only on a breakout</text>

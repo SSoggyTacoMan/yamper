@@ -87,9 +87,9 @@ def test_v2_harness_matches_firmware():
     for name, endpoints in {
         "talkPin": [("Talk", "NO")],
         "ringPin": [("LED driver", "R2")],
-        "dialA": [("EC11", "A")],
-        "dialB": [("EC11", "B")],
-        "mutePin": [("EC11", "D")],
+        "dialA": [("EC11", "S1")],
+        "dialB": [("EC11", "S2")],
+        "mutePin": [("EC11", "KEY")],
         "bck_io_num": [("Mic", "SCK"), ("Amp", "BCLK")],
         "ws_io_num": [("Mic", "WS"), ("Amp", "LRC")],
         "data_in_num": [("Mic", "SD")],

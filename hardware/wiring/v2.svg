@@ -170,20 +170,18 @@
 <text x="66" y="974" font-size="18"  text-anchor="start" font-weight="400" fill="#475e69">SD / GAIN: see sheet 2</text>
 <rect x="1206" y="320" width="430" height="241" rx="14" fill="#e1e4df" stroke="none" stroke-width="2"/>
 <rect x="1206" y="317" width="430" height="241" rx="14" fill="#ffffff" stroke="#cbd5d5" stroke-width="2"/>
-<text x="1227" y="354" font-size="26"  text-anchor="start" font-weight="700" fill="#182834">EC11</text>
-<text x="1320" y="354" font-size="21"  text-anchor="start" font-weight="400" fill="#475e69">Volume + mute</text>
-<rect x="1478" y="410" width="24" height="10" rx="2" fill="#fac36b" stroke="none" stroke-width="2"/>
-<rect x="1478" y="442" width="24" height="10" rx="2" fill="#fac36b" stroke="none" stroke-width="2"/>
-<rect x="1478" y="474" width="24" height="10" rx="2" fill="#fac36b" stroke="none" stroke-width="2"/>
-<rect x="1598" y="426" width="20" height="10" rx="2" fill="#fac36b" stroke="none" stroke-width="2"/>
-<rect x="1598" y="458" width="20" height="10" rx="2" fill="#fac36b" stroke="none" stroke-width="2"/>
-<rect x="1498" y="395" width="102" height="104" rx="9" fill="url(#metal1)" stroke="none" stroke-width="2"/>
-<circle cx="1549" cy="447" r="45" fill="#182834"/>
-<circle cx="1549" cy="447" r="37" fill="url(#metal1)"/>
-<circle cx="1549" cy="447" r="26" fill="#748894"/>
-<rect x="1532" y="420" width="34" height="10" rx="1" fill="#b1c1c9" stroke="none" stroke-width="2"/>
-<text x="1228" y="544" font-size="19"  text-anchor="start" font-weight="700" fill="#182834">C + E to GND</text>
-<text x="1470" y="544" font-size="18"  text-anchor="start" font-weight="400" fill="#475e69">D / E = press</text>
+<text x="1227" y="354" font-size="26"  text-anchor="start" font-weight="700" fill="#182834">EC11 *</text>
+<text x="1320" y="354" font-size="21"  text-anchor="start" font-weight="700" fill="#ae2061">p1911998 / marked 5V</text>
+<circle cx="1549" cy="442" r="66" fill="#1556be"/>
+<circle cx="1549" cy="442" r="49" fill="#182834"/>
+<circle cx="1549" cy="442" r="33" fill="#364653"/>
+<rect x="1542" y="402" width="14" height="43" rx="5" fill="#51b6ef" stroke="none" stroke-width="2"/>
+<circle cx="1519" cy="490" r="5" fill="#fac36b"/>
+<circle cx="1534" cy="490" r="5" fill="#fac36b"/>
+<circle cx="1549" cy="490" r="5" fill="#fac36b"/>
+<circle cx="1564" cy="490" r="5" fill="#fac36b"/>
+<circle cx="1579" cy="490" r="5" fill="#fac36b"/>
+<text x="1228" y="544" font-size="20"  text-anchor="start" font-weight="700" fill="#ae2061">* Verify 3V3 first. See sheet 2.</text>
 <rect x="1206" y="581" width="430" height="150" rx="14" fill="#e1e4df" stroke="none" stroke-width="2"/>
 <rect x="1206" y="578" width="430" height="150" rx="14" fill="#ffffff" stroke="#cbd5d5" stroke-width="2"/>
 <text x="1226" y="613" font-size="24"  text-anchor="start" font-weight="700" fill="#182834">Speaker</text>
@@ -244,7 +242,7 @@
 <circle cx="1206" cy="288" r="4.2" fill="#ffffff"/>
 <rect x="1228" y="273" width="70" height="30" rx="6" fill="#bd2d35" stroke="none" stroke-width="2"/>
 <text x="1263.0" y="294" font-size="18"  font-family="Menlo, monospace" text-anchor="middle" font-weight="700" fill="#ffffff">3V3</text>
-<text x="1316" y="295" font-size="20"  text-anchor="start" font-weight="700" fill="#182834">Both eyes + mic</text>
+<text x="1316" y="295" font-size="20"  text-anchor="start" font-weight="700" fill="#182834">Eyes + mic + verified dial*</text>
 </g>
 <g data-net="+5V">
 <path d="M988 782 H1206" stroke="#f9f8f1" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -384,8 +382,8 @@
 <circle cx="1206" cy="403" r="4.2" fill="#ffffff"/>
 <rect x="1228" y="388" width="55" height="30" rx="6" fill="#7241b1" stroke="none" stroke-width="2"/>
 <text x="1255.5" y="409" font-size="18"  font-family="Menlo, monospace" text-anchor="middle" font-weight="700" fill="#ffffff">41</text>
-<text x="1301" y="410" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#7241b1">D</text>
-<text x="1343" y="410" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Push</text>
+<text x="1301" y="410" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#7241b1">KEY</text>
+<text x="1362" y="410" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Push</text>
 </g>
 <g data-net="40">
 <path d="M988 440 C1080 440 1080 455 1206 455" stroke="#f9f8f1" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -395,8 +393,8 @@
 <circle cx="1206" cy="455" r="4.2" fill="#ffffff"/>
 <rect x="1228" y="440" width="55" height="30" rx="6" fill="#007a94" stroke="none" stroke-width="2"/>
 <text x="1255.5" y="461" font-size="18"  font-family="Menlo, monospace" text-anchor="middle" font-weight="700" fill="#ffffff">40</text>
-<text x="1301" y="462" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#007a94">B</text>
-<text x="1343" y="462" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Turn</text>
+<text x="1301" y="462" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#007a94">S2</text>
+<text x="1362" y="462" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Turn</text>
 </g>
 <g data-net="39">
 <path d="M988 478 C1060 478 1060 507 1206 507" stroke="#f9f8f1" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -406,8 +404,8 @@
 <circle cx="1206" cy="507" r="4.2" fill="#ffffff"/>
 <rect x="1228" y="492" width="55" height="30" rx="6" fill="#1556be" stroke="none" stroke-width="2"/>
 <text x="1255.5" y="513" font-size="18"  font-family="Menlo, monospace" text-anchor="middle" font-weight="700" fill="#ffffff">39</text>
-<text x="1301" y="514" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#1556be">A</text>
-<text x="1343" y="514" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Turn</text>
+<text x="1301" y="514" font-size="22"  font-family="Menlo, monospace" text-anchor="start" font-weight="700" fill="#1556be">S1</text>
+<text x="1362" y="514" font-size="20"  text-anchor="start" font-weight="400" fill="#475e69">Turn</text>
 </g>
 <rect x="670" y="162" width="340" height="816" rx="20" fill="#60727c" stroke="none" stroke-width="2"/>
 <rect x="670" y="155" width="340" height="818" rx="20" fill="#19212c" stroke="none" stroke-width="2"/>

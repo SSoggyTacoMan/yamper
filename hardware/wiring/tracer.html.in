@@ -162,7 +162,7 @@ for (const name of ['Eyes','Controls','Audio','Power']) {
     if (/^\d+$/.test(key)) {
       const note = document.createElement('small');
       note.textContent = destination.split(' + ')[0].replace('Right OLED ','R ').replace('Left OLED ','L ')
-        .replace('Talk NO','Talk').replace('LED driver R2','LED').replace('EC11 D','Push')
+        .replace('Talk NO','Talk').replace('LED driver R2','LED').replace('EC11 KEY','Push')
         .replace('EC11 ','Dial ').replace('Mic SCK','BCLK').replace('Mic WS','WS');
       b.append(note);
     }
