@@ -1,5 +1,7 @@
 # V2 fit print: choose one drawer
 
+**These prints fit the legacy T8-S3/p1911998 build, not the [no-solder replacement route](../../docs/V2_BOM.md#no-solder-replacement-route--checked-30-december-2026).** The recommended LABL14 board, KY-040 dial, fallback OLEDs and any new button need new measurements and revised gauges before anything here is printed for them.
+
 For the complete parts list, wiring, first boot and assembly sequence, follow the [direct USB-C build guide](V2_BUILD.md).
 
 **Start with the [breakout shell](#breakout-parts)** for the [current V2 parts list](../../docs/V2_BOM.md).

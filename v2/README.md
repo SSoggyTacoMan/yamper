@@ -2,6 +2,8 @@
 
 **Building the direct USB-C version?** Start with the [illustrated build guide](../hardware/docs/V2_BUILD.md) or [print the guide and wiring sheets](../hardware/docs/V2_BUILD.pdf).
 
+**No soldering is the goal?** The [no-solder replacement route](../docs/V2_BOM.md#no-solder-replacement-route--checked-30-december-2026) recommends a factory-headered board and a verified 3.3 V dial. Everything on this page — GPIO positions, board gauge, drawer and wiring sheets — describes the legacy T8-S3 build and has not been remapped for the replacement parts.
+
 The [V2 plan](../docs/V2_PLAN.md) splits Yamper between an ESP32-S3 and a Python bridge. The board owns the face, controls, recording indicator, schedules and audio levels. The bridge handles one device and reuses V1’s speech providers, skills, conversation history limits, memory and mood logic.
 
 ## Try it without hardware

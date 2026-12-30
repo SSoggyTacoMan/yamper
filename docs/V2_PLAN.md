@@ -38,7 +38,7 @@ The earlier read-only `a1` snapshot showed ARM64, 2 CPU cores, 11 GiB RAM with 5
 
 ## Prototype parts
 
-Use the [V2 BOM](V2_BOM.md) for prices, links and unresolved connections. The selected p1933434 pre-soldered mic and p1911998 encoder with knob reduce soldering. The T8-S3 H669 remains the baseline. No purchase or fully solderless assembly is assumed. Confirm the dial's logic levels, headers and harnesses before wiring.
+Use the [V2 BOM](V2_BOM.md) for prices, links and unresolved connections. **No soldering is a user requirement, not an optional repair-shop step.** The 30 December sourcing correction recommends Ben's LABL14 ESP32-S3 with factory-fitted headers and a Joy-IT KY-040 documented for 3.3 V, with a pre-soldered white SH1106 fallback from The Pi Hut. Keep the p1933434 pre-soldered mic and p1924314 amp. The existing firmware/CAD/build-guide baseline is still T8-S3 H669 with p1911998; it is not the replacement build. No purchase, completed replacement CAD or fully solderless assembly is assumed. The illuminated button/driver, final speaker and distribution harnesses, replacement-board pin map and mechanical fit remain release gates. Do not substitute a non-illuminated button without approval or quote the legacy subtotal for the replacement build.
 
 Other boards to research include the €10 [Waveshare ESP32-S3 Pico](https://www.tinytronics.nl/en/development-boards/microcontroller-boards/with-wi-fi/waveshare-esp32-s3-pico-development-board) with 2 MB PSRAM and the compact [XIAO ESP32-S3 Sense](https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/seeed-studio-xiao-esp32-s3-sense) with 8 MB PSRAM and fewer exposed pins. Compare complete power and audio costs, stock, usable GPIO and wake-word headroom.
 

@@ -2,15 +2,15 @@
 
 **Direct USB-C edition** · LilyGO T8-S3 H669 V1.2 · 94 × 90 × 53 mm
 
+**Legacy hardware guide, not the requested no-solder build.** The [replacement BOM](../../docs/V2_BOM.md#no-solder-replacement-route--checked-30-december-2026) recommends a factory-headered board, a 3.3 V-verified dial and a factory-headered OLED fallback. This guide's wiring, USB opening and mounts do not fit those parts.
+
 [Parts and connector checks](../../docs/V2_BOM.md) · [Print with wiring sheets](V2_BUILD.pdf) · [Offline tracer](../wiring/v2.html) · [Breakout fit](V2_FIT.md#breakout-parts)
 
 ![Exploded view: front shell, controls, face modules, clamps, amplifier, board and drawer](../images/v2-exploded.png)
 
 ### Start with the face, not the case
 
-Get both eyes moving on the table. After the dial passes its voltage check, use a ten-second timer to test the speaker without Wi-Fi.
-
-The orange case views are CAD renders of the older dial and mic mount. Use the **product photos and placement diagrams** in stages 03 and 08 for the selected parts.
+Get both eyes moving on the table. After the dial passes its voltage check, use a ten-second timer to test the speaker without Wi-Fi. The orange case views are CAD renders of the older dial and mic mount; use the **product photos** in stages 03 and 08 for the selected parts.
 
 | Stage | What to prove before moving on |
 |---|---|
@@ -20,7 +20,7 @@ The orange case views are CAD renders of the older dial and mic mount. Use the *
 | 08–09 · Assembly | The drawer closes by hand and the side plug clears the wall. |
 | 10 · Final checks | The same tests still pass with the back fitted. |
 
-> **USB only. Leave the battery disconnected.** This prototype is not a solderless kit. Arrange header fitting and a button harness first. Leave the dial unplugged until its 3.3 V compatibility is verified.
+> **USB only. Leave the battery disconnected.** Leave the dial unplugged until its 3.3 V compatibility is verified.
 
 ## 02 / Lay out the parts
 
