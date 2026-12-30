@@ -77,7 +77,7 @@ function now() {
   if (real('asleep')) return { eyes: e, tone: 'night', title: 'Fast asleep', text: 'Alarms still go off', act: ['wake', 'Wake up'] };
   if (low) return { eyes: e, tone: 'low', title: 'Getting hungry', text: `${real('battery')}% left. Plug it in soon.` };
   const love = e[0] === 'speaking' && e[1] === 'love' ? 'love' : '';
-  if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: 'Connect ChatGPT or OpenRouter, and you can chat', act: ['brain', 'Connect'] };
+  if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: v2() ? 'It echoes for now. Start the bridge with --live to give it one.' : 'Connect ChatGPT or OpenRouter, and you can chat', act: v2() ? ['brain', 'How?'] : ['brain', 'Connect'] };
   if (real('plan_full') && thinks()) return { eyes: e, tone: love, title: 'That was a lot of talking', text: 'You reached a limit of your ChatGPT plan', act: ['usage', 'Manage usage'] };
   if (e[1] === 'cool' && e[0] === 'speaking') return { eyes: e, tone: '', title: 'Out and about', text: 'It runs on its battery now' };
   if (e[1] === 'dizzy' && e[0] === 'speaking') return { eyes: e, tone: 'think', title: 'Whoa, whoa', text: 'Everything is spinning' };
