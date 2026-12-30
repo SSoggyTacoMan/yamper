@@ -36,6 +36,7 @@ struct Face {
     int seconds = 0, count = 0;
     Schedule::Entry alert{};
     bool syncing = false;
+    uint32_t petAt = 0;
     Controls::Item item = Controls::Timer;
     int value = 0;
     bool heard = false;
@@ -133,7 +134,8 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
         eye.setTextColor(white);
         eye.setTextWrap(false);
         if (left) {
-            const char *name = f.alert.kind == 'r' ? "REMIND" : "TIMER";
+            const char *name = f.alert.kind == 'r' ? "REMIND" :
+                               f.alert.kind == 'f' ? "HERE!" : "TIMER";
             eye.setTextSize(3);
             eye.setCursor(64 - int(strlen(name)) * 9, 20);
             eye.print(name);
@@ -178,9 +180,11 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
         eye.setCursor(50, 14);
         eye.print("?");
     } else {
+        // A petted board shows love eyes for four seconds instead of idling.
         int index = f.state == State::Speaking ? f.emotion :
                     f.state == State::Listening ? listenEye :
-                    f.state == State::Thinking ? f.activity : idleEye;
+                    f.state == State::Thinking ? f.activity :
+                    millis() - f.petAt < 4000 ? 3 : idleEye;
         const uint8_t *bitmap = index < emotions
             ? eyes + (index * 4 + 2 * f.loud + !left) * 1024
             : stateFrame(index, frame, left);
@@ -471,8 +475,9 @@ void onPacket(transport::Packet &packet) {
             if (sscanf(message.c_str(), "adjust %10d %19s %5d%c", &number, key, &value,
                        &extra) == 3 && number > 0) {
                 bool accepted = panel.adjust(key, value);
-                if (!accepted && panel.remote(key, value)) {
-                    if (value) interruptTurn();  // Wake never opens or interrupts the mic.
+                if (!accepted && panel.remote(key, value, millis())) {
+                    // Wake never opens or interrupts the mic. A pet just shows eyes.
+                    if (value && strcmp(key, "pet")) interruptTurn();
                     accepted = true;
                 }
                 if (accepted) panel.rest(millis(), true);
@@ -751,11 +756,12 @@ void controls() {
                 panel.item == Controls::Talk ? int(panel.talkMode) :
                 panel.item == Controls::Follow ? int(panel.followUps) : panel.brightness;
     if (face.count != panel.count || face.syncing != syncing || face.wipe != panel.wipeRequested ||
-        face.item != panel.item || face.value != value ||
+        face.item != panel.item || face.value != value || face.petAt != panel.petAt ||
         face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
         face.volume != panel.volume || face.brightness != panel.contrast() ||
         face.asleep != panel.asleep) {
         face.wipe = panel.wipeRequested;
+        face.petAt = panel.petAt;
         face.count = panel.count;
         face.alert = panel.ringing;
         face.syncing = syncing;

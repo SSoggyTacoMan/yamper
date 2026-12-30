@@ -386,7 +386,7 @@ class Dashboard:
         if not change:
             return
         name, value = change
-        if accepted and name not in ("hush", "agenda"):
+        if accepted and name not in ("hush", "agenda", "find", "pet"):
             self.state[name] = value
             self.dirty = True
         with suppress(OSError, WebSocketException):
@@ -639,9 +639,11 @@ class Dashboard:
                 if self.interrupt:
                     await self.interrupt()
                 await self.answer(number)
-            elif self.extended and action in ("sleep", "wake", "hush"):
+            elif self.extended and action in ("sleep", "wake", "hush", "find", "pet"):
                 if action == "hush":
                     await self.adjust("hush", number, 1)
+                elif action in ("find", "pet"):
+                    await self.adjust(action, number, 1)
                 else:
                     await self.adjust("asleep", number, action == "sleep")
             elif action == "unreport":

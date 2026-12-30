@@ -24,7 +24,7 @@ struct Controls : Schedule {
     uint32_t dimSeconds = 60, sleepSeconds = 300;
     bool dimmed = false;
     int choice = 60;
-    uint32_t rangAt = 0;
+    uint32_t rangAt = 0, petAt = 0;
 
     bool set(uint32_t now, int seconds) {
         if (seconds && (running() || !add(now, seconds))) return false;
@@ -60,7 +60,7 @@ struct Controls : Schedule {
 
     int contrast() const { return dimmed && brightness > 10 ? 10 : brightness; }
 
-    bool remote(const char *key, int level) {
+    bool remote(const char *key, int level, uint32_t now) {
         if (editing() || wipeRequested) return false;
         if (!strcmp(key, "hush") && level == 1) {
             if (mode == Ring) dismiss();
@@ -68,6 +68,24 @@ struct Controls : Schedule {
         }
         if (!strcmp(key, "asleep") && mode == Normal && (level == 0 || level == 1)) {
             asleep = level;
+            return true;
+        }
+        if (!strcmp(key, "find") && level == 1) {
+            if (mode != Normal && mode != Ring) return false;
+            if (mode == Normal) {
+                mode = Ring;
+                rangAt = now;
+                asleep = false;
+                Entry here{};
+                here.kind = 'f';
+                strcpy(here.label, "OVER HERE!");
+                ringing = here;
+            }
+            return true;
+        }
+        // Love eyes for a few seconds; the face task times the window.
+        if (!strcmp(key, "pet") && level == 1 && mode == Normal) {
+            petAt = now;
             return true;
         }
         return false;

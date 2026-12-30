@@ -78,6 +78,8 @@ try {
   assert(!frames.some(f => /Clementine|Sapphire|What is my name/.test(f)));
   await page.click('#tabs [data-tab=character]');
   await page.waitForSelector('[data-do=exportMemory]');
+  await page.evaluate(() => yamper.home.act(yamper.S.id, 'find'));
+  await page.evaluate(() => yamper.home.act(yamper.S.id, 'pet'));
   device.kill();
   await page.waitForSelector('[data-do=exportMemory]', { state: 'detached' });
   assert(!(await page.innerText('main')).includes('Sapphire'));

@@ -475,6 +475,14 @@ def test_extended_panel_actions_wait_for_board_and_never_publish_labels(tmp_path
             await device.send("applied 5")
             assert json.loads(await home.recv())["a"] == [{"n": 5}]
             assert json.loads(await home.recv())["s"]["idle_sleep_seconds"] == 1800
+            await home.send('{"t":"do","n":6,"do":"find"}')
+            assert await device.recv() == "adjust 6 find 1"
+            await device.send("applied 6")
+            assert json.loads(await home.recv())["a"] == [{"n": 6}]
+            await home.send('{"t":"do","n":7,"do":"pet"}')
+            assert await device.recv() == "adjust 7 pet 1"
+            await device.send("refused 7")
+            assert json.loads(await home.recv())["a"][0]["no"]
 
     asyncio.run(run())
 

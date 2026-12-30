@@ -44,6 +44,8 @@ async def run(site: Site) -> None:
                 elif line.startswith("prompt "):
                     turn += 1
                     await board.send(f"typed {turn} {line.split()[1]} 0 55 0 70 -")
+                elif line.startswith("adjust "):
+                    await board.send(f"applied {line.split()[1]}")
                 elif line.startswith("error "):
                     raise AssertionError("Failed local question")
 

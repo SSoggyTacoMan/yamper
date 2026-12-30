@@ -147,7 +147,7 @@ const PAGES = {
     !alerts() ? sec('Timers and alarms', '<p class="empty">Ask by voice or hold the dial to set a timer. Alerts stay on the board, even offline.</p>') :
       `<section><div class="top"><h2>Timers and alarms</h2>${away() || (v2() && alerts().length >= 8) ? '' : `<button class="btn s go" data-dlg="timer">Add</button>`}</div><div class="card">${alerts().map(timer).join('') || '<p class="empty">Nothing set. Try “wake me at seven”.</p>'}</div></section>`,
     `<section><h2>Research</h2><div class="card">${away() ? '<p class="empty">It keeps its research itself. You see it when it’s back.</p>' : (Y().secret.reports || []).slice(0, 4).map(reportRow).join('') || '<p class="empty">Say “research” and a subject. The report comes here.</p>'}</div></section>`,
-    away() || (v2() && !boardControls()) ? '' : `<div class="bigs wide">${chatAvailable() ? `<button class="big" data-dlg="say">${I('chat')}Say something</button>` : ''}${v2() ? '' : `<button class="big" data-do="find">${I('bell')}Where are you?</button>`}<button class="big" data-do="nap">${I(real('asleep') ? 'sun' : 'moon')}${real('asleep') ? 'Wake up' : 'Go to sleep'}</button></div>`,
+    away() || (v2() && !boardControls()) ? '' : `<div class="bigs wide">${chatAvailable() ? `<button class="big" data-dlg="say">${I('chat')}Say something</button>` : ''}<button class="big" data-do="find">${I('bell')}Where are you?</button><button class="big" data-do="nap">${I(real('asleep') ? 'sun' : 'moon')}${real('asleep') ? 'Wake up' : 'Go to sleep'}</button></div>`,
     Y().secret.together && !away() ? `<p class="foot wide">${since()}</p>` : ''],
   chat() {
     if (!chatAvailable()) return [sec('Voice conversation', `<p class="empty">Talk to ${name()} using the button on the board. Household chat is not connected. Starting over clears the current conversation, not saved memories.</p>${away() ? '' : '<button class="row" data-do="fresh"><div>Start over</div></button>'}`)];
@@ -532,5 +532,5 @@ function graphics() {
 }
 Promise.resolve().then(graphics).then(() => import('./model.js')).then(({ Model }) => {
   model = new Model($('#view'), face, { body: real('case_color'), dial: real('dial_color') }); globalThis.yamper.model = model; shade = '';
-  let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); if (!v2()) act('pet'); };
+  let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); act('pet'); };
 }).catch(() => { const v = $('#view'); v.replaceChildren(...face.canvases); v.classList.add('flat'); const t0 = performance.now(); setInterval(() => face.frame((performance.now() - t0) / 1000), 50); }).finally(() => { $('#boot').classList.add('gone'); stage(); });

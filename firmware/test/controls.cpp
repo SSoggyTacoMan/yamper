@@ -86,19 +86,38 @@ int main() {
     assert(!rest.adjust("idle_dim_seconds", -1) && !rest.adjust("idle_sleep_seconds", 86401));
     rest.rest(last + 800000, false);
     assert(!rest.asleep && !rest.dimmed);
-    assert(rest.remote("asleep", 1) && rest.asleep);
+    assert(rest.remote("asleep", 1, last) && rest.asleep);
     assert(!rest.canPrompt());
-    assert(rest.remote("asleep", 0) && !rest.asleep);
+    assert(rest.remote("asleep", 0, last) && !rest.asleep);
     assert(rest.canPrompt());
-    assert(!rest.remote("mic", 1) && !rest.remote("follow", 1));
+    assert(!rest.remote("mic", 1, last) && !rest.remote("follow", 1, last));
     rest.mode = Controls::Erase;
     assert(!rest.canPrompt());
-    assert(!rest.remote("hush", 1) && !rest.remote("asleep", 1));
+    assert(!rest.remote("hush", 1, last) && !rest.remote("asleep", 1, last));
     assert(rest.mode == Controls::Erase);
     rest.mode = Controls::Ring;
     assert(!rest.canPrompt());
-    assert(!rest.remote("asleep", 1) && rest.mode == Controls::Ring);
-    assert(rest.remote("hush", 1) && rest.mode == Controls::Normal);
+    assert(!rest.remote("asleep", 1, last) && rest.mode == Controls::Ring);
+    assert(rest.remote("hush", 1, last) && rest.mode == Controls::Normal);
+
+    // Find rings the same chime and label path until a press or the cap.
+    assert(rest.remote("find", 1, 4000) && rest.mode == Controls::Ring);
+    assert(rest.ringing.kind == 'f' && !strcmp(rest.ringing.label, "OVER HERE!"));
+    assert(rest.rangAt == 4000 && !rest.asleep);
+    assert(rest.remote("find", 1, 4100));  // A second call while ringing is fine.
+    rest.dial(4200, false, 1, true);
+    assert(rest.mode == Controls::Ring);  // The dial cannot snooze a find.
+    assert(rest.remote("hush", 1, 4300) && rest.mode == Controls::Normal);
+    rest.asleep = true;
+    assert(rest.remote("find", 1, 4400) && rest.mode == Controls::Ring && !rest.asleep);
+    rest.tick(39000);  // The same 30-second cap as an alert.
+    assert(rest.mode == Controls::Normal);
+    assert(!rest.remote("pet", 0, 4500));
+    assert(rest.remote("pet", 1, 4600) && rest.petAt == 4600);
+    rest.mode = Controls::Menu;
+    assert(!rest.remote("find", 1, 4700) && !rest.remote("pet", 1, 4700));
+    assert(rest.mode == Controls::Menu);
+    rest.mode = Controls::Normal;
 
     NetworkProfile network{"Desk", "testtest", "bridge.test", "8765",
                            "01234567890123456789012345678901",
