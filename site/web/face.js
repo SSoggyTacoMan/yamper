@@ -56,7 +56,7 @@ export class Face {
   }
   look() {
     if (this.state === 'speaking') return MOODS[this.mood];
-    if (this.state === 'idle') return { ...MOODS[this.mood], glance: Math.max(MOODS[this.mood].glance, .6), bounce: 0, shape: 'round' };
+    if (this.state === 'idle') return { ...MOODS[this.mood], glance: Math.max(MOODS[this.mood].glance, .6) };
     return STATES[this.state] || MOODS.neutral;
   }
   frame(now) {
