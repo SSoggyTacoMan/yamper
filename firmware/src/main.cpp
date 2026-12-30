@@ -435,9 +435,9 @@ void onPacket(transport::Packet &packet) {
         else if (message == "dashboard" && transport::removable()) {
             dashboard = true;
             report("wipe-v2");
-            if (WiFi.status() == WL_CONNECTED) {
+            if (String name = transport::ssid(); name.length()) {
                 char network[40];
-                snprintf(network, sizeof(network), "wifi %s", WiFi.SSID().c_str());
+                snprintf(network, sizeof(network), "wifi %s", name.c_str());
                 report(network);
             }
             // A pairing screen opened before the first connection still needs a code.

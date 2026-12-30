@@ -99,6 +99,10 @@ void begin(const NetworkProfile *saved) {
     if (incoming && outgoing) xTaskCreate(network, "bridge", 8192, nullptr, 1, nullptr);
 }
 
+String ssid() {
+    return WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "";
+}
+
 bool removable() {
     // A household reset must never fall back to credentials baked into flash.
     return profile && !*WIFI_SSID && !*DEVICE_TOKEN && !*WIFI_PASSWORD;

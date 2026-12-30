@@ -11,6 +11,7 @@ struct Packet {
 };
 void begin(const NetworkProfile *profile);
 bool removable();
+String ssid();
 bool audioSpace();
 bool send(const Packet &packet);
 bool receive(Packet &packet);
