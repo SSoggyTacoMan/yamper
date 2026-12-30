@@ -672,9 +672,10 @@ void panelStatus(uint32_t now) {
     if (panel.mode == Controls::Ring) state = 6;
     else if (face.state == State::Thinking && face.activity > sleepEye)
         state = 6 + face.activity - sleepEye;
+    int emotion = face.state == State::Idle && now - face.petAt < 4000 ? 3 : face.emotion;
     snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d %d %lu %lu v2", panel.volume,
              int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
-             state, face.emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
+             state, emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
              (unsigned long)panel.sleepSeconds);
     if (strcmp(previous, current)) {
         report(current);
