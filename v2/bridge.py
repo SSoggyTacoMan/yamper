@@ -343,11 +343,27 @@ async def session(
             if dashboard and (ack := re.fullmatch(r"(applied|refused) ([1-9][0-9]{0,9})", message)):
                 await dashboard.applied(int(ack[2]), ack[1] == "applied")
                 continue
-            if message == "wiped" and dashboard:
+            if message == "wipe-v2" and dashboard:
+                dashboard.ticketed = True
+                continue
+            confirmation = re.fullmatch(r"wipe-confirm ([0-9a-f]{32})", message)
+            if dashboard and (message == "wiped" or confirmation):
                 if playback:
                     playback.cancel()
                     await asyncio.gather(playback, return_exceptions=True)
-                await dashboard.wiped()
+                try:
+                    await dashboard.wiped(confirmation[1] if confirmation else None)
+                except OSError:
+                    await socket.close(1011, "Could not save removal")
+                    return
+                if confirmation:
+                    # A socket close flushes the board's packet queue. Let it read the
+                    # receipt and reboot first, but never wait forever for a lost peer.
+                    try:
+                        await asyncio.wait_for(socket.wait_closed(), 5)
+                    except TimeoutError:
+                        pass
+                    return
                 continue
             typed = re.fullmatch(r"typed ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9}) (.+)", message)
             prompt = None
@@ -445,6 +461,8 @@ def server(
         raise ValueError("Set YAMPER_DEVICE_TOKEN to a random URL-safe token (32–128 characters).")
     if tls is None and host not in ("127.0.0.1", "::1"):
         raise ValueError("Supply --cert and --key for a network listener.")
+    if site:
+        site.check_cleanup(site.identity(), memory_dir)
     busy = False
 
     async def connect(socket: ServerConnection) -> None:
@@ -459,11 +477,26 @@ def server(
         ):
             await socket.close(1008, "Unauthorized")
             return
-        if busy or (site and site.removal.is_set()):
-            await socket.close(1013, "Device already connected" if busy else "Removal pending")
+        if busy:
+            await socket.close(1013, "Device already connected")
             return
         busy = True
         try:
+            if site and site.removal.is_set():
+                saved = site.identity()
+                if saved.get("ticket") and saved.get("wiped") and "cleanup" not in saved:
+                    # Receipt only, even when the household is unreachable. No new session.
+                    try:
+                        async with asyncio.timeout(5):
+                            await socket.send("ready 1")
+                            await socket.send("dashboard")
+                            if await socket.recv() == "wipe-confirm " + saved["ticket"]:
+                                await socket.send("wipe-saved " + saved["ticket"])
+                                await socket.wait_closed()
+                    except (TimeoutError, ConnectionClosed):
+                        pass
+                await socket.close(1013, "Removal pending")
+                return
             await session(socket, reply, memory_dir, timings, site)
         finally:
             busy = False
@@ -574,7 +607,7 @@ async def main() -> None:
     async with listener:
         print(f"Yamper {'voice' if args.live else 'echo'} bridge on {args.host}:{args.port}/v2")
         if site:
-            await site.finish_removals()
+            await site.finish_removals(args.memory_dir)
         await asyncio.Future()
 
 

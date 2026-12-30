@@ -17,7 +17,44 @@ void hold(Controls &c, uint32_t now) {
     c.dial(now + 750, false, 0, true);
 }
 
+struct TestStore {
+    char data[33]{};
+    bool writable = false;
+    bool isKey(const char *) { return data[0] != 0; }
+    size_t putBytes(const char *, const void *value, size_t n) {
+        if (!writable || n != sizeof(data)) return 0;
+        memcpy(data, value, n);
+        return n;
+    }
+    size_t getBytes(const char *, void *value, size_t n) {
+        if (n != sizeof(data)) return 0;
+        memcpy(value, data, n);
+        return n;
+    }
+};
+
+void testWipe() {
+    TestStore store;
+    Wipe wipe;
+    const char *ticket = "0123456789abcdef0123456789abcdef";
+    assert(!wipe.confirm(store) && !wipe.request("short"));
+    assert(wipe.request(ticket) && !wipe.acknowledged(ticket));
+    assert(!wipe.confirm(store) && !wipe.acknowledged(ticket));
+    store.writable = true;
+    assert(wipe.confirm(store));
+    Wipe reboot;
+    reboot.restore(store);
+    assert(reboot.pending && reboot.acknowledged(ticket));
+    assert(!reboot.request("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    assert(!reboot.acknowledged("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    store.data[32] = '0';
+    Wipe invalid;
+    invalid.restore(store);
+    assert(!invalid.pending && !invalid.acknowledged(ticket));
+}
+
 int main() {
+    testWipe();
     Release release{"YAMPER2", 2, 1024, {}, 70, {}};
     assert(release.valid(1, 1024));
     assert(!release.valid(2, 1024) && !release.valid(0, 1023));

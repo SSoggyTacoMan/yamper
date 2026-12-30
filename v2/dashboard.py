@@ -97,17 +97,32 @@ class Site:
         saved = self.store().load()
         if saved and saved.get("origin") != self.origin:
             raise ValueError("Use a separate identity directory for each dashboard.")
+        if "receipt" in saved:
+            if saved.keys() != {"origin", "receipt"} or not re.fullmatch(
+                "[a-f0-9]{32}", str(saved["receipt"])
+            ):
+                raise ValueError("Invalid V2 removal receipt.")
+            return {}
         if saved and not (
             re.fullmatch("[a-f0-9]{24}", str(saved.get("id", "")))
             and re.fullmatch("[A-Za-z0-9_-]{43}", str(saved.get("secret", "")))
             and type(saved.get("paired")) is bool
             and type(saved.get("wiped", False)) is bool
+            and ("ticket" not in saved or re.fullmatch("[a-f0-9]{32}", str(saved["ticket"])))
         ):
             raise ValueError("Invalid V2 household identity.")
         return saved
 
     def store(self) -> JsonFile:
         return JsonFile(self.directory / "v2-household.json")
+
+    def release(self, saved: dict[str, Any]) -> None:
+        # A lost final reply must not strand a confirmed board. Keep no household credentials.
+        if "ticket" in saved:
+            if not self.store().save({"origin": self.origin, "receipt": saved["ticket"]}):
+                raise OSError
+        else:
+            self.store().delete()
 
     def connection(self, identity: dict[str, Any]) -> connect:
         key = f"Yamper {identity['id']}.{identity['secret']}"
@@ -120,18 +135,44 @@ class Site:
             close_timeout=1,
         )
 
-    async def finish_removals(self) -> None:
+    @staticmethod
+    def check_cleanup(saved: dict[str, Any], memory_dir: Path | None) -> str | None:
+        # A ticket must not follow a change of --memory-dir across a restart.
+        path = str(memory_dir.resolve()) if memory_dir else None
+        if "cleanup" in saved and saved["cleanup"] != path:
+            raise ValueError("Restart with the original memory directory.")
+        return path
+
+    def finish_cleanup(self, saved: dict[str, Any], memory_dir: Path | None) -> None:
+        if not saved.get("wiped") or "cleanup" not in saved:
+            raise ValueError("No confirmed removal to finish.")
+        self.check_cleanup(saved, memory_dir)
+        # Never use a file path from the saved identity as a deletion target.
+        if memory_dir:
+            JsonFile(memory_dir / "v2-profile.json").delete()
+        JsonFile(self.directory / "v2-preferences.json").delete()
+        del saved["cleanup"]
+        if not self.store().save(saved):
+            raise OSError
+
+    async def finish_removals(self, memory_dir: Path | None = None) -> None:
         """A wiped board no longer has Wi-Fi. Finish only previously confirmed removals."""
         while True:
             await self.removal.wait()
             try:
                 saved = self.identity()
+                if saved.get("wiped") and "cleanup" in saved:
+                    self.finish_cleanup(saved, memory_dir)
+            except OSError:
+                await asyncio.sleep(5)
+                continue
+            try:
                 if saved.get("wiped"):
                     async with asyncio.timeout(30), self.connection(saved) as socket:
                         while True:
                             message = json.loads(await socket.recv())
                             if message.get("t") in ("gone", "code"):
-                                self.store().delete()
+                                self.release(saved)
                                 break
                             if message.get("t") == "do" and message.get("do") == "wipe":
                                 await socket.send(
@@ -150,6 +191,8 @@ class Dashboard:
         self.loop = asyncio.get_running_loop()
         self.store = site.store()
         self.identity = site.identity()
+        self.memory_dir = pup.profile.path.parent if pup.profile else None
+        site.check_cleanup(self.identity, self.memory_dir)
         self.requested = asyncio.Event()
 
         self.socket: ClientConnection | None = None
@@ -183,6 +226,7 @@ class Dashboard:
         self.watch = False
         self.seal = Seal()
         self.wipe: int | None = None
+        self.ticketed = False
         self.dirty = True
 
     def panel(self, line: str) -> None:
@@ -484,11 +528,15 @@ class Dashboard:
 
     async def receive(self, message: dict[str, Any]) -> bool:
         kind = message.get("t")
+        if self.identity.get("wiped") and "cleanup" in self.identity:
+            return False
         if kind == "gone" or (kind == "code" and self.identity.get("wiped")):
             if self.identity.get("wiped"):
-                self.store.delete()
+                self.site.release(self.identity)
+                legacy = "ticket" not in self.identity
                 self.identity = {}
-                await self.device.send("wiped")
+                if legacy:
+                    await self.device.send("wiped")
             self.requested.clear()
             return False
         if self.identity.get("wiped"):
@@ -548,7 +596,19 @@ class Dashboard:
                 self.apps = frozenset()
                 self.prompt = None
                 self.wipe = number
-                await self.device.send("wipe")
+                if self.ticketed:
+                    if "ticket" not in self.identity:
+                        saved = dict(
+                            self.identity,
+                            ticket=secrets.token_hex(16),
+                            cleanup=self.site.check_cleanup(self.identity, self.memory_dir),
+                        )
+                        if not self.store.save(saved):
+                            raise OSError
+                        self.identity = saved
+                    await self.device.send("wipe " + self.identity["ticket"])
+                else:
+                    await self.device.send("wipe")
             elif self.wipe is not None or not self.watch:
                 await self.answer(number, "Reopen the dashboard to use this action.")
             elif action in ("learn", "personal", "forget", "undo"):
@@ -582,18 +642,37 @@ class Dashboard:
                 await self.answer(number, "This action is unavailable on V2.")
         return True
 
-    async def wiped(self) -> None:
-        if self.wipe is None:
+    async def wiped(self, ticket: str | None = None) -> None:
+        if ticket is not None and not self.identity and self.store.load().get("receipt") == ticket:
+            await self.device.send("wipe-saved " + ticket)
+            return
+        if ticket is None:
+            if self.wipe is None or self.ticketed:
+                raise ValueError
+        elif self.identity.get("ticket") != ticket:
             raise ValueError
-        # The device has already physically confirmed and cleared its NVS.
+        # Journal the physical confirmation before touching either private file.
+        saved = dict(
+            self.identity,
+            wiped=True,
+            cleanup=self.site.check_cleanup(self.identity, self.memory_dir),
+        )
+        if not self.store.save(saved):
+            raise OSError
+        self.identity = saved
         self.pup.forget_profile()
         self.preferences.delete()
         self.undo = None
-        self.identity["wiped"] = True
-        if not self.store.save(self.identity):
+        done = self.identity.copy()
+        del done["cleanup"]
+        if not self.store.save(done):
             raise OSError
-        with suppress(OSError, WebSocketException):
-            await self.answer(self.wipe)
+        self.identity = done
+        if ticket is not None:
+            await self.device.send("wipe-saved " + ticket)
+        if self.wipe is not None:
+            with suppress(OSError, WebSocketException):
+                await self.answer(self.wipe)
 
     async def visit(self) -> None:
         if not self.identity:

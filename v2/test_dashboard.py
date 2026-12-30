@@ -480,6 +480,110 @@ def test_household_live_updates_reconnect_and_physical_wipe(tmp_path):
     asyncio.run(run())
 
 
+def test_wipe_retries_before_and_after_bridge_confirmation(tmp_path):
+    async def run():
+        Companion(tmp_path).local("My name is Unpublished", 0, PANEL)
+        async with lab(tmp_path) as (url, connections):
+            async with connect(url, additional_headers=AUTH) as device:
+                home = await pair(device, connections)
+                site = Site(f"http://127.0.0.1:{home.local_address[1]}", tmp_path)
+                await device.send("wipe-v2")
+                await device.send("panel 60 0 70 0 0 1 0")
+                assert json.loads(await home.recv())["s"]["volume"] == 60
+                await home.send('{"t":"do","do":"wipe","n":2}')
+                request = await device.recv()
+                assert isinstance(request, str)
+                assert re.fullmatch(r"wipe [0-9a-f]{32}", request)
+                ticket = request.split()[1]
+                assert site.identity()["ticket"] == ticket
+                # Drop the connection before the dial confirmation reaches the bridge.
+            await home.wait_closed()
+            assert not site.identity().get("wiped")
+            assert (tmp_path / "v2-profile.json").exists()
+
+            async with connect(url, additional_headers=AUTH) as device:
+                assert await device.recv() == "ready 1"
+                assert await device.recv() == "dashboard"
+                await device.send("wipe-confirm " + ticket)
+                assert await device.recv() == "wipe-saved " + ticket
+                assert not (tmp_path / "v2-profile.json").exists()
+                assert site.identity()["wiped"]
+
+            # Simulate a lost receipt and a reboot while the website is still down.
+            async with connect(url, additional_headers=AUTH) as device:
+                assert await device.recv() == "ready 1"
+                assert await device.recv() == "dashboard"
+                await device.send("wipe-confirm " + ticket)
+                assert await device.recv() == "wipe-saved " + ticket
+                assert connections.empty()
+
+            restarted = Site(site.origin, tmp_path)
+            task = asyncio.create_task(restarted.finish_removals(tmp_path))
+            try:
+                retry = await connections.get()
+                await retry.send('{"t":"do","do":"wipe","n":2}')
+                assert json.loads(await retry.recv())["a"] == [{"n": 2}]
+                await retry.send('{"t":"gone"}')
+                await retry.wait_closed()
+                assert restarted.store().load() == {"origin": site.origin, "receipt": ticket}
+                board = Mock(send=AsyncMock())
+                dashboard = Dashboard(restarted, board, Companion(tmp_path))
+                await dashboard.wiped(ticket)
+                board.send.assert_awaited_once_with("wipe-saved " + ticket)
+                assert not restarted.identity()
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+def test_wipe_requires_matching_ticket_and_durable_cleanup(tmp_path, monkeypatch):
+    async def run():
+        site = Site("https://example.org", tmp_path)
+        pup = Companion(tmp_path)
+        pup.local("My name is Unpublished", 0, PANEL)
+        board = Mock(send=AsyncMock())
+        dashboard = Dashboard(site, board, pup)
+        dashboard.identity = {
+            "id": "a" * 24,
+            "secret": "b" * 43,
+            "paired": True,
+            "origin": site.origin,
+        }
+        dashboard.ticketed = True
+        await dashboard.receive({"t": "do", "n": 3, "do": "wipe"})
+        ticket = site.identity()["ticket"]
+        with pytest.raises(ValueError, match="original memory directory"):
+            bridge.server("127.0.0.1", 0, TOKEN, bridge.echo, site=site)
+        with pytest.raises(ValueError, match="No confirmed removal"):
+            site.finish_cleanup(site.identity(), tmp_path)
+        board.send.reset_mock()
+        for wrong in (None, ("0" if ticket[0] != "0" else "1") + ticket[1:]):
+            with pytest.raises(ValueError):
+                await dashboard.wiped(wrong)
+        with monkeypatch.context() as patch:
+            patch.setattr(dashboard.store, "save", lambda data: False)
+            with pytest.raises(OSError):
+                await dashboard.wiped(ticket)
+        assert not site.identity().get("wiped")
+        assert (tmp_path / "v2-profile.json").exists()
+        monkeypatch.setattr(pup.profile, "delete", Mock(side_effect=OSError))
+        with pytest.raises(OSError):
+            await dashboard.wiped(ticket)
+        board.send.assert_not_awaited()
+        restarted = Site(site.origin, tmp_path)
+        assert restarted.removal.is_set()
+        with pytest.raises(ValueError, match="original memory directory"):
+            restarted.finish_cleanup(restarted.identity(), tmp_path / "different")
+        assert (tmp_path / "v2-profile.json").exists()
+        restarted.finish_cleanup(restarted.identity(), tmp_path)
+        assert not (tmp_path / "v2-profile.json").exists()
+        assert "cleanup" not in restarted.identity()
+
+    asyncio.run(run())
+
+
 def test_confirmed_wipe_recovers_without_reconnecting_the_erased_board(tmp_path):
     async def run():
         async with lab(tmp_path) as (url, connections):

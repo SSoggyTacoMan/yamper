@@ -38,3 +38,33 @@ private:
 };
 
 static_assert(sizeof(NetworkProfile) == 3559, "USB setup packet size");
+
+// Only the dial hold may persist a ticket. A request alone never authorizes clear().
+struct Wipe {
+    char ticket[33]{};
+    bool pending = false;
+
+    bool request(const char *value) {
+        if (pending || strlen(value) != 32 || strspn(value, "0123456789abcdef") != 32)
+            return false;
+        strcpy(ticket, value);
+        return true;
+    }
+
+    template <class Store> bool confirm(Store &store) {
+        if (pending || !ticket[0]) return false;
+        pending = store.putBytes("wipe", ticket, sizeof(ticket)) == sizeof(ticket);
+        return pending;
+    }
+
+    template <class Store> void restore(Store &store) {
+        char saved[sizeof(ticket)]{};
+        pending = store.isKey("wipe") &&
+                  store.getBytes("wipe", saved, sizeof(saved)) == sizeof(saved) &&
+                  !saved[32] && request(saved);
+    }
+
+    bool acknowledged(const char *value) const {
+        return pending && !strcmp(ticket, value);
+    }
+};

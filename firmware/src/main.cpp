@@ -48,7 +48,8 @@ Preferences preferences;
 NetworkProfile profile{};
 Schedule::Snapshot savedTimers{};
 bool syncing = false;
-bool dashboard = false, resetting = false;
+bool dashboard = false;
+Wipe removal;
 bool agendaSent = false;
 uint32_t resetAt = 0;
 QueueHandle_t faces;
@@ -90,7 +91,7 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
     bool countdown = f.seconds && (f.state == State::Idle || f.state == State::Offline ||
                                   f.state == State::Error);
     if (f.usb != Setup::Off) {
-        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL", "DONE", "FW?", "WRITE"};
+        const char *labels[] = {"", "WAIT", "SAVE?", "WIPE?", "DONE", "FAIL", "WAIT", "FW?", "WRITE"};
         const char *label = left ? (f.usb == Setup::Reset ? "WIPE" : "USB") : labels[int(f.usb)];
         eye.setTextSize(4);
         eye.setTextColor(white);
@@ -261,6 +262,7 @@ bool setupAudio() {
 
 void offline() {
     dashboard = false;
+    if (!removal.pending) removal.ticket[0] = 0;
 #if defined(YAMPER_BATTERY)
     batterySent = false;
 #endif
@@ -386,6 +388,8 @@ void interruptTurn() {
     }
 }
 
+void setupScreen(Setup screen);
+
 void onPacket(transport::Packet &packet) {
     auto data = packet.data;
     size_t size = packet.size;
@@ -396,8 +400,22 @@ void onPacket(transport::Packet &packet) {
         message.concat(reinterpret_cast<char *>(data), size);
         const String id = " " + String(turn);
         const String timerPrefix = "timer" + id + " ";
+        if (removal.pending) {
+            if (message == "dashboard" && transport::removable()) {
+                dashboard = true;
+                resetAt = millis() - 5000;
+            } else if (dashboard && message.startsWith("wipe-saved ") &&
+                       removal.acknowledged(message.c_str() + 11)) {
+                if (preferences.clear()) ESP.restart();
+                else setupScreen(Setup::Failed);
+            }
+            return;
+        }
         if (message == "ready 1") setState(State::Idle);
-        else if (message == "dashboard" && transport::removable()) dashboard = true;
+        else if (message == "dashboard" && transport::removable()) {
+            dashboard = true;
+            report("wipe-v2");
+        }
         else if (dashboard && message.startsWith("agenda ")) {
             int number;
             unsigned long revision;
@@ -447,10 +465,10 @@ void onPacket(transport::Packet &packet) {
                 if (dashboard) report(confirmation);
             }
         }
-        else if (dashboard && message == "wipe") {
+        else if (dashboard && message.startsWith("wipe ") && removal.request(message.c_str() + 5)) {
             panel.wipeRequested = true;
             if (panel.mode == Controls::Pairing) panel.dismiss();
-        } else if (resetting && message == "wiped") ESP.restart();
+        }
         else if (dashboard && panel.mode == Controls::Pairing &&
                  message.startsWith("link ") && message.length() == 9) {
             message.substring(5).toCharArray(face.code, sizeof(face.code));
@@ -603,8 +621,6 @@ int dialStep() {
     return 0;
 }
 
-void setupScreen(Setup screen);
-
 void panelStatus(uint32_t now) {
     static char previous[64]{};
     static uint32_t reported = 0, revision = 0;
@@ -679,6 +695,16 @@ void controls() {
 #endif
     int step = dialStep();
     panel.dial(now, mute.down, step, canEdit);
+    if (panel.eraseConfirmed) {
+        panel.eraseConfirmed = false;
+        if (dashboard && panel.wipeRequested && preferencesReady && removal.confirm(preferences)) {
+            resetAt = now - 5000;
+            followUps.stop();
+            setupScreen(Setup::Reset);
+            return;
+        }
+        setState(State::Error);
+    }
     bool press = talk.pressed();
     panel.rest(now, !canEdit || press || mute.down || step || followUps.waiting);
     if (face.state == State::Listening) {
@@ -695,17 +721,6 @@ void controls() {
         alert(now);
     } else if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
         i2s_zero_dma_buffer(audio);
-    }
-    if (panel.eraseConfirmed) {
-        panel.eraseConfirmed = false;
-        if (dashboard && panel.wipeRequested && preferencesReady && preferences.clear()) {
-            resetting = true;
-            resetAt = now;
-            setupScreen(Setup::Reset);
-            report("wiped");
-            return;
-        }
-        panel.wipeRequested = false;
     }
     if (panel.mode == Controls::Pairing && face.mode != Controls::Pairing) {
         strcpy(face.code, dashboard ? "WAIT" : "OFF");
@@ -879,12 +894,15 @@ void setup() {
     setState(State::Offline);
     xTaskCreate(animate, "eyes", 4096, nullptr, 1, nullptr);
     bool configured = loadNetwork();
+    if (preferencesReady) removal.restore(preferences);
+    if (removal.pending) setupScreen(Setup::Reset);
     // A held setup or cancel button must not start a recording on boot.
     talk.raw = talk.down = !digitalRead(talkPin);
     mute.raw = mute.down = !digitalRead(mutePin);
-    audioReady = setupAudio();
-    if (!audioReady) setState(State::Error);
-    else transport::begin(configured ? &profile : nullptr);
+    // Receipt recovery needs only the network, even if the audio hardware failed.
+    if (!removal.pending || trial) audioReady = setupAudio();
+    if (audioReady || removal.pending) transport::begin(configured ? &profile : nullptr);
+    else setState(State::Error);
 }
 
 void loop() {
@@ -892,8 +910,13 @@ void loop() {
         upgrade::check(preferencesReady && audioReady && eyesReady.load());
         trial = false;
     }
-    if (!resetting) controls();
-    else if (millis() - resetAt >= 10000) ESP.restart();
+    if (!removal.pending) controls();
+    else if (dashboard && millis() - resetAt >= 5000) {
+        resetAt = millis();
+        char line[48];
+        snprintf(line, sizeof(line), "wipe-confirm %s", removal.ticket);
+        report(line);
+    }
     transport::Packet packet;
     if (transport::receive(packet)) onPacket(packet);
     delay(1);
