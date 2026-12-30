@@ -134,7 +134,8 @@ const LOGO = id => `<span class="tile logo"><img src="/apps/${id}.svg" alt="" wi
 const appRow = id => { const a = APPS[id], c = home.apps.includes(id); return `<div class="row" data-k="${id}">${LOGO(id)}<div>${a[0]}<p>${a[1]}</p></div>${S.first && c ? I('yes') : `<button class="btn s ${c ? 'q' : 'go'}" data-dlg="app:${id}">${c ? 'Manage' : 'Connect'}</button>`}</div>`; };
 const say = () => Object.entries(Y().secret).filter(([k]) => /^c\d+$/.test(k) && (Y().secret.lines || []).includes(+k.slice(1))).map(([k, v]) => [+k.slice(1), ...v]).sort((a, b) => a[0] - b[0]);
 const choose1 = (ic, k, t, s) => nav(ic, t, CHOICES[k][2].find(c => c[0] === V(k))?.[1] || esc(V(k)), k, s, k);
-const aloud = () => v2() ? (Y().aloud ?? localStorage.getItem(`aloud:${S.id}`) === '1') : S.aloud;
+const savedAloud = () => { try { return localStorage.getItem(`aloud:${S.id}`) === '1'; } catch { return false; } };
+const aloud = () => v2() ? (Y().aloud ?? savedAloud()) : S.aloud;
 const askbar = () => `<form class="askbar" id="ask"><button type="button" class="mute" data-do="aloud" aria-pressed="${!aloud()}" aria-label="${aloud() ? 'It answers out loud' : 'It answers in silence'}" ${away() ? 'disabled' : ''}>${I(aloud() ? 'snd' : 'mute')}</button><input class="field" placeholder="Ask ${name()} anything" aria-label="Your question" maxlength="600" enterkeyhint="send" autocomplete="off" ${away() ? 'disabled' : ''}><button class="btn send" aria-label="Send" ${away() ? 'disabled' : ''}>${I('send')}</button></form>`;
 const IDEAS = () => [home.apps.includes('googlecalendar') ? 'What’s on today?' : 'What can you do for me?', V('web') ? 'What’s in the news?' : 'Tell me something I don’t know', 'Research the best way to learn a language', 'Set a timer for ten minutes'];
 const WAYS = () => nav('smile', 'Use your ChatGPT plan', '', 'gpt', 'If you have Plus or Pro. Nothing extra to pay.') + nav('card', 'Connect OpenRouter', '', 'login', 'Pay for what you use, about $1 a month') + nav('spark', 'Start for free', '', 'gratis', 'Slower, and with a daily limit');
@@ -414,7 +415,7 @@ const DO = {
   close: () => dlg.close(), undo() { hush(); undo?.(); },
   leave: b => moves(b, { do: 'leave' }), build() { dlg.close(); open('https://github.com/SSoggyTacoMan/yamper#readme', '_blank', 'noopener'); },
   add() { dlg.close(); S.step = 'hello'; setup(); }, type() { S.typing = true; S.found = 'none'; setup(); }, back() { S.step = 'wifi'; S.typing = false; S.found = 'none'; setup(); }, stay() { finish(); }, again() { S.step = 'email'; setup(); },
-  aloud() { const next = !aloud(); if (v2()) { Y().aloud = next; localStorage.setItem(`aloud:${S.id}`, next ? '1' : '0'); } else S.aloud = next; refresh(); toast(aloud() ? 'It answers out loud' : 'It answers in silence'); },
+  aloud() { const next = !aloud(); if (v2()) { Y().aloud = next; try { localStorage.setItem(`aloud:${S.id}`, next ? '1' : '0'); } catch { /* a private window */ } } else S.aloud = next; refresh(); toast(aloud() ? 'It answers out loud' : 'It answers in silence'); },
   fresh: () => home.act(S.id, 'fresh').then(() => toast('Conversation cleared')).catch(oops),
   zone() { const v = $('#zone').value; dlg.close(); save('timezone', v); refresh(); }, owner() { const v = $('#own').value.trim(); dlg.close(); home.secretly(S.id, 'personal', { owner_name: v }).catch(oops); }, restart() { dlg.close(); act('restart').then(() => toast('See you in a minute')); }, update() { dlg.close(); act('update'); }, async look(b) { busy(b, 'Looking'); try { if (!(await home.act(S.id, 'look')).new) toast('This is the newest version'); } catch (e) { oops(e); } if (dlg.open && dlg.dataset.live === 'update') show('update'); }, login(b) { busy(b, 'Opening OpenRouter'); login('free' in b.dataset); },
   mute() { save('muted', !V('muted')); feel({ view: DIALVIEW }, 1400); }, louder() { dlg.close(); home.set(S.id, { muted: false, volume: Math.max(V('volume'), 60) }); },
@@ -487,7 +488,14 @@ document.addEventListener('submit', async e => {
 /** Ask something from the page. The answer comes in the conversation, and out loud if you like. */
 async function question(text) {
   S.asked = text; if (S.page !== 'chat') location.hash = 'chat'; else refresh(); main.scrollTop = 1e6;
-  try { await home.secretly(S.id, 'ask', { text, aloud: aloud() }); } catch (x) { oops(x); } setTimeout(() => { S.asked = ''; refresh(); }, 250);
+  try { await home.secretly(S.id, 'ask', { text, aloud: aloud() }); } catch (x) { S.asked = ''; refresh(); return oops(x); }
+  // Keep the pending bubble until the echoed line arrives, not a fixed 250 ms.
+  const end = Date.now() + 8e3;
+  (function waiting() {
+    if (S.asked !== text) return;
+    if (Date.now() > end || say().some(([, who, t]) => who === 'you' && t === text)) { S.asked = ''; return refresh(); }
+    setTimeout(waiting, 300);
+  })();
 }
 // Only headings, lists and bold. Everything else in a report is text.
 const rich = t => esc(t).split(/\n{2,}|\n(?=#|[-*] |\d+\. )/).map(p => p.trim()).filter(Boolean).map(p => { const h = /^#+ (.*)/.exec(p), l = /^(?:[-*]|\d+\.) (.*)/s.exec(p), b = (h || l)?.[1] || p, x = b.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'); return h ? `<h3>${x}</h3>` : l ? `<p class="li">${x}</p>` : `<p>${x}</p>`; }).join('');
