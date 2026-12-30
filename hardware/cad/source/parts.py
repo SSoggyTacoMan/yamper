@@ -186,7 +186,7 @@ def button(top: float) -> Part:
     )
 
 
-def encoder(panel: float, wall: float) -> Part:
+def encoder(panel: float, wall: float, shaft=SHAFT, thread=THREAD, body=ENCODER) -> Part:
     """The dial, turned so that its pins point left and right, away from the eyes.
 
     ``panel`` is the height of the surface it is pressed against, under a wall of ``wall``.
@@ -195,13 +195,13 @@ def encoder(panel: float, wall: float) -> Part:
     def bar(d, low, high):
         return Pos(DIAL_X, DIAL_Y, panel + low) * Cylinder(d / 2, high - low, align=(MID, MID, MIN))
 
-    deep, wide, thick = ENCODER
+    deep, wide, thick = body
     flat = box(
         (DIAL_X + 1.5, DIAL_X + 9),
         (DIAL_Y - 9, DIAL_Y + 9),
-        (panel + SHAFT - SHAFT_FLAT, panel + SHAFT + 9),
+        (panel + shaft - SHAFT_FLAT, panel + shaft + 9),
     )
-    part = bar(SHAFT_D, 0, SHAFT) - flat + bar(7, 0, THREAD)
+    part = bar(SHAFT_D, 0, shaft) - flat + bar(7, 0, thread)
     part += bar(NUT_D, wall, wall + 2.5)  # washer and nut
     part += box(
         (DIAL_X - deep / 2, DIAL_X + deep / 2),

@@ -1,4 +1,4 @@
-"""T8-S3 fit drawer and USB coupon. Reuse the V1 face, clamps, knob and dock."""
+"""T8-S3 drawers: direct side USB for the bench or an extension for the V1 dock."""
 
 import argparse
 import itertools
@@ -7,25 +7,37 @@ from pathlib import Path
 
 import case
 import check
+import direct
 import parts
 import trimesh
-from build import on_bed
+from build import on_bed, plate
 from build123d import (
     Axis,
+    CenterArc,
+    Color,
     Compound,
     Cone,
+    FontStyle,
+    Plane,
+    Polygon,
     Pos,
     RectangleRounded,
     Rot,
+    SlotArc,
+    SlotOverall,
+    Text,
     chamfer,
     export_step,
     export_stl,
+    extrude,
+    fillet,
 )
 from case import FIT, RIM, USB_X, USB_Z, D, slab
 from parts import box, rod
 
 CAD = Path(__file__).resolve().parents[1]
-BOARD = (62, 26, 1.6)
+BOARD = (direct.LENGTH, direct.WIDTH, direct.THICK)
+BOARD_X, BOARD_Y, BOARD_Z = -36.5, 21, 10
 CELL = (65, 35.5, 5.2)  # PKCELL LP503562 maximum pack dimensions, excluding leads.
 CELL_X, CELL_Y, CELL_Z = -25, 13.75, 31
 USB_PITCH = 20
@@ -52,15 +64,27 @@ def coupon():
 
 
 def board_shelf():
-    x, y, z = -34, 21, 8.5
+    x, y, z = BOARD_X, BOARD_Y, BOARD_Z - 2
     width, depth = BOARD[:2]
-    tray = box((x - 2, x + width + 2), (y - 4, RIM + 0.1), (z - 2, z))
-    for edge in (x - 1.8, x + width + FIT):
-        tray += box((edge, edge + 1.5), (y - 0.5, RIM + 0.1), (z - 0.1, z + 3))
-    for at in (-14, 18):
+    end = x + width
+    tray = box((x + 0.5, end + 2), (y - 4, RIM + 0.1), (z - 2, z))
+    # Step over the left screw column to gain space for the plug on the right.
+    lip = Polygon(
+        (x + 2, z - 0.1),
+        (x + 2, z + 0.5),
+        (x - FIT, z + 1.6),
+        (x - FIT, z + 3.5),
+        (x - FIT - 1.5, z + 3.5),
+        (x - FIT - 1.5, z + 2.8),
+        (x + 0.5, z - 0.1),
+        align=None,
+    )
+    tray += slab(lip, (y - 0.5, RIM + 0.1))
+    tray += box((end + FIT, end + FIT + 1.5), (y - 0.5, RIM + 0.1), (z - 0.1, z + 3))
+    for at in (-33, -4, 16):
         for start in (y - 2.5, y + depth + 0.4):
-            tray -= box((at - 2, at + 2), (start, start + 1.6), (z - 3, z + 1))
-    return tray - box((28, 31), (26, 42), (8.5, 12))
+            tray -= Pos(at, start + 0.8, z - 3) * extrude(RectangleRounded(4, 1.6, 0.6), 4)
+    return tray - box((end, end + 3), (26, 44), (z, z + 4))
 
 
 def cell_dummy(margin=0, above=0):
@@ -77,9 +101,12 @@ def cell_shelf():
     left, right = CELL_X, CELL_X + CELL[0]
     z = CELL_Z - 1
     tray = box((left - 3.8, right + 3.8), (CELL_Y, RIM + 0.1), (z - 2, z))
+    tray = fillet(tray.edges().filter_by(Axis.Z).sort_by(Axis.Y)[:2], 2)
     for x in (left - 2.4, right + 0.8):
         for y in (20, 36):
-            tray -= box((x, x + 1.6), (y, y + 7), (z - 3, z + 1))
+            tray -= Pos(x + 0.8, y + 3.5, z - 3) * extrude(RectangleRounded(1.6, 7, 0.6), 4)
+    for x in (-5, 24):
+        tray += box((x - 1, x + 1), (CELL_Y + 1, RIM + 0.1), (z - 6, z - 1))
     # Keep the cable tie off the underside of the dummy and behind the microphone.
     tray += box((-39, left - 3.5), (35, RIM + 0.1), (z - 2, z))
     for x in (-37.5, -32):
@@ -87,10 +114,11 @@ def cell_shelf():
     return tray
 
 
-def back():
+def rear_panel(docked):
     panel = slab(case.outline(), (RIM, D))
     panel = chamfer(panel.faces().sort_by(Axis.Y)[-1].edges(), 1.6)
-    panel = port(panel)
+    if docked:
+        panel = port(panel)
     for side in (-1, 1):
         x = side * case.COLUMN_X
         for z in (case.COLUMN_LOW, case.COLUMN_HIGH):
@@ -98,22 +126,39 @@ def back():
         edge = case.W / 2 - case.WALL - FIT
         panel += box(sorted((side * edge, side * (edge - 1.6))), (RIM - 3, RIM + 0.1), (32, 68))
     panel = case._amplifier(panel)
-    for x in range(0, 36, 5):
-        panel -= slab(case.pill(x, 61, 2.2, 21), (RIM - 1, D + 1))
-    for x in range(-4, 27, 5):
-        panel -= slab(case.pill(x, 16, 2.2, 9), (RIM - 1, D + 1))
+    # A rising sun above the horizon. Keep a continuous web between adjacent cuts.
+    through = (RIM - 1, D + 1)
+    for radius in (4.5, 9, 13.5, 18):
+        panel -= slab(SlotArc(CenterArc((17, 60), radius, 0, 180), 2.2), through)
+    for row, width in enumerate((37, 34, 28, 18), 1):
+        panel -= slab(Pos(17, 60 - row * 4.5) * SlotOverall(width, 2.2), through)
+    if docked:
+        for x in range(1, 34, 4):
+            panel -= slab(case.pill(x, 16, 2.2, 10 - abs(x - 17) / 4), through)
+    else:
+        for x in range(-30, 31, 5):
+            panel -= slab(case.pill(x, 6.8, 2.4, 6.4), through)
+    mark = Text("yamper", font_size=8, font_style=FontStyle.BOLD)
+    # OpenCascade may substitute a wider font on Linux. Limit the bridged area.
+    if mark.area > 67:
+        mark = mark.scale((67 / mark.area) ** 0.5)
+    mark = Plane((-22, D - 0.4, 60), x_dir=(-1, 0, 0), z_dir=(0, 1, 0)) * mark
+    return panel - extrude(mark, 1)
 
-    # Board lies across the case. Leave room at the right for the angled USB lead.
-    return panel + board_shelf() + cell_shelf()
+
+def back():
+    return rear_panel(True) + board_shelf() + cell_shelf()
 
 
 def components():
     length, width, thick = BOARD
-    pcb = box((-34, -34 + length), (21, 21 + width), (10.5, 10.5 + thick))
-    pcb += box((-34, 26), (23, 45), (10.5 + thick, 15.5))
+    x, y, z = BOARD_X, BOARD_Y, BOARD_Z
+    end = x + length
+    pcb = box((x, end), (y, y + width), (z, z + thick))
+    pcb += box((x, end - 2), (y + 2, y + width - 2), (z + thick, z + 5))
     return {
         "T8-S3 envelope": pcb,
-        "right angle plug": box((28, 40), (28, 40), (10.6, 16.6)),
+        "right angle plug": box((end, end + 12), (30.5, 42.5), (z + 0.1, z + 6.1)),
         "USB socket": box((USB_X - 7, USB_X + 7), (34, RIM), (USB_Z - 4, USB_Z + 4))
         + box((USB_X - 13, USB_X + 13), (RIM - 2, RIM), (USB_Z - 4, USB_Z + 4)),
         "cell dummy": cell_dummy(),
@@ -124,10 +169,11 @@ def components():
 def validate(fixed, moving):
     problems = []
     # Check extra clearance in motion without inflating the drawing or the print gauge.
-    moving = {**moving, "cell dummy": cell_dummy(margin=0.5, above=2)}
+    if "cell dummy" in moving:
+        moving = {**moving, "cell dummy": cell_dummy(margin=0.5, above=2)}
     for name, part in moving.items():
         for other, obstacle in fixed.items():
-            for distance in range(0, 37, 3):
+            for distance in range(0, 43, 2):
                 if check.overlap(Pos(0, distance, 0) * part, obstacle) > check.TOUCHING:
                     problems.append(f"{name} hits {other} at {distance} mm travel")
                     break
@@ -135,8 +181,24 @@ def validate(fixed, moving):
         limit = 12 if (a, b) in check.PRESSED else check.TOUCHING
         if check.overlap(one, two) > limit:
             problems.append(f"{a} hits {b}")
-    if check.overlap(moving["back"], parts.usb_plug()) > check.TOUCHING:
-        problems.append("USB plug hits panel")
+    if "USB socket" in moving:
+        if check.overlap(moving["back"], parts.usb_plug()) > check.TOUCHING:
+            problems.append("USB plug hits panel")
+        if moving["right angle plug"].distance_to(fixed["body"]) < 1:
+            problems.append("Less than 1 mm between plug and corner column")
+        if moving["USB socket"].distance_to(moving["T8-S3 envelope"]) < 1:
+            problems.append("Less than 1 mm between socket and PCB components")
+    else:
+        # The drawer travels unplugged. Check insertion separately, including the hood.
+        hood = direct.plug()
+        for name, part in {**fixed, **moving}.items():
+            if name != "T8-S3 envelope" and hood.distance_to(part) < 0.75:
+                problems.append(f"Side cable has less than 0.75 mm clearance to {name}")
+        knob = fixed["knob"]
+        if check.overlap(knob, fixed["encoder"]) > 0.01:
+            problems.append("D-shaft does not fit the knob")
+        if check.overlap(Pos(0, 0, -0.8) * knob, fixed["body"]) > 0.01:
+            problems.append("Knob hits well during press")
     return problems
 
 
@@ -147,46 +209,110 @@ def write_step(shape, filename):
     path.write_bytes(b"\n".join(line.rstrip() for line in path.read_bytes().splitlines()) + b"\n")
 
 
+def assembly(components):
+    colors = {
+        "T8-S3 envelope": "#184E50",
+        "amplifier": "#705090",
+        "cell dummy": "#8498AD",
+        "USB socket": "#474F56",
+        "right angle plug": "#474F56",
+        "side plug": "#474F56",
+        "button": "#B8BBB8",
+        "encoder": "#B8BBB8",
+        "microphone": "#203941",
+        "speaker": "#353337",
+        "OLED left": "#193448",
+        "OLED right": "#193448",
+        "front headers": "#30353A",
+        "rear headers": "#30353A",
+    }
+    for label, shape in components.items():
+        shape.label = label
+        shape.color = Color(
+            colors.get(label, "#EA7844" if label in ("body", "back") else "#F4DEB7")
+        )
+    return Compound(children=list(components.values()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--render-to", type=Path, help="write unturned direct USB parts for Blender"
+    )
     args = parser.parse_args()
     fixed = {
         name: make()
         for name, (make, _) in case.PARTS.items()
         if name not in ("back", "keeper", "amp_clamp")
     }
+    fixed.update(check.bought()["body"])
     moving = {"back": back(), "amp_clamp": case.amp_clamp(), **components()}
+    bench = {
+        **fixed,
+        "body": direct.body(fixed["body"]),
+        "knob": case.knob(direct.SHAFT, direct.THREAD),
+        "encoder": parts.encoder(
+            case.DIAL_PANEL, case.WELL_FLOOR, direct.SHAFT, direct.THREAD, (13, 13, 7)
+        ),
+    }
+    drawer = {
+        "back": rear_panel(False) + direct.tray(),
+        "amp_clamp": moving["amp_clamp"],
+        **direct.components(),
+    }
     heads = check.screws()
-    problems = validate(
-        {**fixed, **check.bought()["body"], **heads["body"]},
-        {**moving, "amp screw": heads["back"]["amp screw 0"]},
-    )
+    problems = []
+    for name, front, rear in (("dock", fixed, moving), ("direct", bench, drawer)):
+        issues = validate(
+            {**front, **heads["body"]}, {**rear, "amp screw": heads["back"]["amp screw 0"]}
+        )
+        problems.extend(f"{name}: {issue}" for issue in issues)
     problems += check.dock({"body": fixed["body"], "back": moving["back"]}, case.dock())
+    plugged = {**bench, **drawer, "side plug": direct.plug()}
     with tempfile.TemporaryDirectory() as temp:
         files = {}
+        meshes = {}
         for name, part, turn in (
             ("back", moving["back"], case.BACK_DOWN),
             ("usb_coupon", coupon(), case.BACK_DOWN),
             ("lp503562_dummy", moving["cell dummy"], Rot(0, 0, 0)),
+            ("direct_body", bench["body"], case.FACE_DOWN),
+            ("direct_back", drawer["back"], case.BACK_DOWN),
+            ("direct_coupon", direct.coupon(), Rot(0, 90, 0)),
+            ("ec11_knob", bench["knob"], case.PARTS["knob"][1]),
         ):
             flat = on_bed(part, turn)
             path = Path(temp) / f"yamper_v2_{name}.stl"
             export_stl(flat, path, tolerance=0.03, angular_tolerance=0.2)
             mesh = trimesh.load(path)
+            meshes[name] = mesh
             problems += check.printable(name, mesh)
+            if not flat.is_valid or len(flat.solids()) != 1:
+                problems.append(f"{name} is not a valid single solid")
             files[path.name] = flat
             print(name, mesh.extents.round(2), "mm")
+        small = [meshes["ec11_knob"]]
+        for name in ("eye_clamp", "speaker_clamp", "mic_clamp", "amp_clamp"):
+            small.append(trimesh.load(CAD / "stl" / f"yamper_v1_{name}.stl"))
+        layout = plate([meshes["direct_back"], *small])
+        if max(layout.extents[:2]) > check.BED - 10 or layout.body_count != 6:
+            problems.append("Direct back and clamps must fit separately on the A1 mini")
         if problems:
             raise SystemExit("\n".join(problems))
+        if args.render_to:
+            args.render_to.mkdir(parents=True, exist_ok=True)
+            for label, shape in {**plugged, **direct.illustration()}.items():
+                export_stl(
+                    shape, args.render_to / (label.replace(" ", "_") + ".stl"), tolerance=0.03
+                )
         if not args.check:
             for filename, shape in files.items():
                 (CAD / "stl" / filename).write_bytes((Path(temp) / filename).read_bytes())
                 write_step(shape, filename.replace(".stl", ".step"))
-            assembly = {**fixed, **moving, **check.bought()["body"]}
-            for label, shape in assembly.items():
-                shape.label = label
-            write_step(Compound(children=list(assembly.values())), "yamper_v2_fit.step")
+            layout.export(CAD / "print-plates" / "yamper_v2_direct_back_and_clamps.stl")
+            write_step(assembly({**fixed, **moving}), "yamper_v2_fit.step")
+            write_step(assembly(plugged), "yamper_v2_direct_fit.step")
     print("V2 envelope, drawer travel, dock, USB plug and mesh checks passed.")
 
 

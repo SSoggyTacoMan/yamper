@@ -48,6 +48,40 @@ SHOTS = {
     ),
 }  # fmt: skip
 
+V2_SHOTS = {
+    "v2-back": ((0.63, 1, 0.35), 420, dict.fromkeys(OUTSIDE, 0)),
+    "v2-drawer": (
+        (0.56, -1, 0.72),
+        405,
+        dict.fromkeys(
+            (
+                "back",
+                "amp_clamp",
+                "amplifier",
+                "pcb",
+                "pins",
+                "headers",
+                "chips",
+                "socket",
+                "pad_0",
+                "pad_1",
+            ),
+            0,
+        ),
+    ),
+}
+COLORS.update(
+    {
+        "pcb": (0.015, 0.14, 0.13),
+        "pins": (0.88, 0.58, 0.22),
+        "socket": METAL,
+        "headers": BLACK,
+        "chips": BLACK,
+        "pad_0": CLAMP,
+        "pad_1": CLAMP,
+    }
+)
+
 
 def material(name, color, metallic=0.0, roughness=0.55, picture=None):
     item = bpy.data.materials.new(name)
@@ -96,7 +130,7 @@ def shot(name, direction, distance, moved):
             place = item.matrix_world @ Vector(corner)
             low = Vector(map(min, low, place))
             high = Vector(map(max, high, place))
-        metallic = 0.9 if part in ("button", "encoder") else 0.0
+        metallic = 0.9 if part in ("button", "encoder", "pins", "socket") else 0.0
         color = COLORS[part]
         if part.startswith("OLED_") and name in ("front", "dial", "docked"):
             color = (0, 0, 0)  # Only the glass is visible through the sockets.
@@ -105,7 +139,7 @@ def shot(name, direction, distance, moved):
         screens()
 
     middle = (low + high) / 2
-    if name in ("front", "back", "dial", "docked"):
+    if name in ("front", "back", "dial", "docked", "v2-back", "v2-drawer"):
         bpy.ops.mesh.primitive_plane_add(size=4000, location=(0, 0, low.z - 0.5))
         bpy.context.object.data.materials.append(
             material("table", (0.86, 0.83, 0.77), roughness=0.9)
@@ -147,4 +181,4 @@ def shot(name, direction, distance, moved):
 
 wanted = sys.argv[sys.argv.index("--") + 3 :] or SHOTS
 for shot_name in wanted:
-    shot(shot_name, *SHOTS[shot_name])
+    shot(shot_name, *(V2_SHOTS if shot_name in V2_SHOTS else SHOTS)[shot_name])

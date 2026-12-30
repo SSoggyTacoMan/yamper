@@ -44,7 +44,7 @@ Try “Research this topic”, “What sources did you use?” and “Read my la
 
 ## USB bench wiring
 
-For the enclosure, start with the [connector coupon and fit guide](../hardware/docs/V2_FIT.md). The V2 drawer uses a short internal data extension and a different board tray from V1.
+For the enclosure, start with the [direct USB fit guide](../hardware/docs/V2_FIT.md#direct-usb). The side opening takes a cable straight to the T8-S3. Only the [rear dock version](../hardware/docs/V2_FIT.md#rear-usb-for-the-v1-dock) needs an internal extension.
 
 Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series/t8-s3/). Verify the board revision and module labels before wiring. Start with USB power and a common ground. Keep GPIO signals at 3.3 V. Leave the battery disconnected during bring-up.
 
