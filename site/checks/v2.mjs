@@ -87,6 +87,9 @@ try {
   await page.evaluate(() => yamper.home.act(yamper.S.id, 'cheer'));
   await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[1] === 'excited'), 'excited eyes', 5e3);
   await page.waitForSelector('text=Getting hungry');
+  await page.evaluate(() => yamper.home.slide(yamper.S.id, 'volume', 80));
+  await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[0] === 'level' && yamper.home.yampers.get(yamper.S.id).live.eyes?.[2]?.percent === 80), 'level eyes', 5e3);
+  await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[0] === 'idle'), 'eyes back to idle', 5e3);
   device.kill();
   await page.waitForSelector('[data-do=exportMemory]', { state: 'detached' });
   assert(!(await page.innerText('main')).includes('Sapphire'));

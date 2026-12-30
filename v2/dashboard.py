@@ -232,6 +232,7 @@ class Dashboard:
         self.menu_view: dict[str, Any] | None = None
         self.face = ("offline", "neutral")
         self.level_until = 0.0
+        self.panel_sound: tuple[int, bool] | None = None
         self.ringing: str | None = None
         self.doing = ""
         self.watch = False
@@ -256,7 +257,9 @@ class Dashboard:
             self.requested.set()
         if self.identity.get("wiped"):
             return
-        sound_changed = (volume, bool(muted)) != (self.state.get("volume"), self.state.get("muted"))
+        sound = (volume, bool(muted))
+        sound_changed = sound != self.panel_sound
+        self.panel_sound = sound
         self.extended = match[8] is not None
         if self.extended:
             follow, dim, sleep = map(int, match.groups()[7:10])

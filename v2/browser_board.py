@@ -27,6 +27,7 @@ async def run(site: Site) -> None:
             await board.send("battery 3860")
             await board.send("pair")
             turn = 0
+            volume, muted = 55, 0
             async for line in board:
                 assert isinstance(line, str), "A silent turn must not produce audio"
                 if line.startswith("link ") and line != "link HOME":
@@ -45,18 +46,24 @@ async def run(site: Site) -> None:
                     turn += 1
                     await board.send(f"typed {turn} {line.split()[1]} 0 55 0 70 -")
                 elif line.startswith("adjust "):
-                    number, field = line.split()[1:3]
+                    number, field, value = line.split()[1:4]
                     await board.send(f"applied {number}")
-                    if field == "find":
-                        await board.send("panel 55 0 70 0 0 6 0 0 60 300 v2")
+                    if field in ("volume", "muted"):
+                        if field == "volume":
+                            volume = int(value)
+                        else:
+                            muted = int(value)
+                        await board.send(f"panel {volume} {muted} 70 0 0 1 0 0 60 300 v2")
+                    elif field == "find":
+                        await board.send(f"panel {volume} {muted} 70 0 0 6 0 0 60 300 v2")
                         await board.send("ring OVER HERE!")
                     elif field == "cheer":
-                        await board.send("panel 55 0 70 0 0 1 2 0 60 300 v2")
+                        await board.send(f"panel {volume} {muted} 70 0 0 1 2 0 60 300 v2")
                     elif field == "pet":
-                        await board.send("panel 55 0 70 0 0 1 3 0 60 300 v2")
+                        await board.send(f"panel {volume} {muted} 70 0 0 1 3 0 60 300 v2")
                         await board.send("battery 3390")
                     elif field == "hush":
-                        await board.send("panel 55 0 70 0 0 1 0 0 60 300 v2")
+                        await board.send(f"panel {volume} {muted} 70 0 0 1 0 0 60 300 v2")
                 elif line.startswith("error "):
                     raise AssertionError("Failed local question")
 
