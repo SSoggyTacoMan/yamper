@@ -615,6 +615,21 @@ class Dashboard:
                 await self.edit(number, action, message)
             elif action in ("ask", "say"):
                 await self.ask(number, action, message)
+            elif action == "hello":
+                # The "say something" check has no text: speak a greeting through
+                # the same prompt path as say. It still needs chat and sound.
+                if not self.site.household_chat or not self.interactive:
+                    await self.answer(
+                        number, "Household chat is unavailable on this bridge or board."
+                    )
+                elif self.state.get("muted") or not self.state.get("volume"):
+                    await self.answer(number, "Turn up the speaker first.")
+                elif self.prompt and self.loop.time() < self.prompt_until:
+                    await self.answer(number, "Please wait for the previous question.")
+                else:
+                    self.prompt = Prompt(number, "Hello!", True, True)
+                    self.prompt_until = self.loop.time() + 8
+                    await self.device.send(f"prompt {number}")
             elif action in ("timer", "untimer"):
                 await self.change_alert(number, message)
             elif action == "fresh":

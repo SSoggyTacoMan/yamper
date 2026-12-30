@@ -63,7 +63,13 @@ try {
   assert.equal(await page.getAttribute('[data-do=aloud]', 'aria-pressed'), 'true');
   await page.click('[data-do=aloud]');
   assert.equal(await page.getAttribute('[data-do=aloud]', 'aria-pressed'), 'false');
+  await page.reload();
+  await page.waitForSelector('[data-do=aloud]:not([disabled])');
+  assert.equal(await page.getAttribute('[data-do=aloud]', 'aria-pressed'), 'false');
   await page.click('[data-do=aloud]');
+  await page.reload();
+  await page.waitForSelector('[data-do=aloud]:not([disabled])');
+  assert.equal(await page.getAttribute('[data-do=aloud]', 'aria-pressed'), 'true');
   await page.fill('#ask input', 'What is my name?');
   await page.keyboard.press('Enter');
   await page.locator('.talk .it').filter({ hasText: "I don't know yet" }).waitFor();

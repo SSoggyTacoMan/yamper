@@ -313,6 +313,52 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
     asyncio.run(run())
 
 
+def test_hello_speaks_a_greeting_and_needs_sound_and_chat(tmp_path):
+    ai = provider()
+
+    async def run():
+        async with (
+            lab(
+                tmp_path, partial(bridge.voice_reply, ai), share_memory=True, household_chat=True
+            ) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            browser = await watch(home)
+            browser.open(json.loads(await home.recv())["p"])
+
+            await home.send('{"t":"do","do":"hello","n":1}')
+            assert await device.recv() == "prompt 1"
+            await device.send("typed 1 1 0 55 0 70 -")
+            assert json.loads(await home.recv())["a"] == [{"n": 1}]
+            assert await device.recv() == "thinking 1"
+            assert await receive(device, 1) == ["speaking 1"]
+            assert ai.speak.call_args.args[0] == "Hello!"
+
+            await device.send("panel 55 1 70 0 0 1 0 1 60 300 v2")
+            await home.send('{"t":"do","do":"hello","n":2}')
+            assert "speaker" in json.loads(await home.recv())["a"][0]["no"]
+
+    asyncio.run(run())
+
+
+def test_hello_is_unavailable_without_household_chat(tmp_path):
+    async def run():
+        async with (
+            lab(tmp_path) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            await watch(home)
+            await home.recv()
+            await home.send('{"t":"do","do":"hello","n":1}')
+            assert "unavailable" in json.loads(await home.recv())["a"][0]["no"].lower()
+
+    asyncio.run(run())
+
+
 def test_chat_needs_permission_and_a_current_board_request(tmp_path):
     with pytest.raises(ValueError, match="share-memory"):
         Site("https://example.org", tmp_path, household_chat=True)
