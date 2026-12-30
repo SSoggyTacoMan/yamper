@@ -297,6 +297,8 @@ async def session(
 ) -> None:
     companion = Companion(memory_dir)
     dashboard = Dashboard(site, socket, companion) if site else None
+    if dashboard:
+        dashboard.state["ai"] = getattr(reply, "func", None) is voice_reply
     await socket.send("ready 1")
     if dashboard:
         await socket.send("dashboard")
