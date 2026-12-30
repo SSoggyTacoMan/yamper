@@ -225,6 +225,7 @@ class Dashboard:
         self.undo: tuple[float, int, dict[str, Any]] | None = None
         self.live: dict[str, Any] = {}
         self.ringing: str | None = None
+        self.doing = ""
         self.watch = False
         self.seal = Seal()
         self.wipe: int | None = None
@@ -272,13 +273,27 @@ class Dashboard:
             "eyes": [name, persona.EMOTIONS[emotion], {}],
             "light": int(name == "listening"),
             # The site merges live fields; "" clears a finished find.
-            "doing": "find" if name == "alarm" and self.ringing == "OVER HERE" else "",
+            "doing": "find" if name == "alarm" and self.ringing == "OVER HERE" else self.doing,
         }
         self.dirty = True
 
     def wifi(self, name: str) -> None:
         if self.state.get("wifi") != name:
             self.state["wifi"] = name
+            self.dirty = True
+
+    def work(self, label: str) -> None:
+        self.doing = "" if label == "thinking" else label[:40]
+        if self.live.get("doing") not in ("find", self.doing):
+            self.live["doing"] = self.doing
+            self.dirty = True
+
+    def done(self) -> None:
+        if not self.doing:
+            return
+        self.doing = ""
+        if self.live.get("doing") not in (None, "", "find"):
+            self.live["doing"] = ""
             self.dirty = True
 
     def ring(self, label: str) -> None:

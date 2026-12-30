@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from contextlib import asynccontextmanager
 from functools import partial
 from threading import Event
@@ -15,7 +16,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from yamper.apps import ToolCall
 
 from . import bridge
-from .companion import Companion
+from .companion import Command, Companion
 from .dashboard import Dashboard, Site
 from .test_bridge import AUTH, TOKEN
 from .test_companion import PANEL, provider
@@ -148,6 +149,37 @@ def test_ringing_alert_label_is_private(tmp_path):
                 if not doing and "ring" not in cleared:
                     break
             assert not doing and "ring" not in cleared
+
+    asyncio.run(run())
+
+
+def test_activity_label_reaches_watchers_and_clears(tmp_path):
+    def searching(recording, context):
+        yield Command("work", "Searching the web")
+        time.sleep(0.5)
+        yield bytes(960)
+
+    async def run():
+        async with (
+            lab(tmp_path, searching) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await watch(home)
+            await record(device, 1)
+            seen = ""
+            while (message := await device.recv()) != "idle 1":
+                if isinstance(message, str) and message.startswith("work"):
+                    seen = message
+            assert seen == "work 1 Searching the web"
+            doings = []
+            for _ in range(8):
+                packet = json.loads(await home.recv())
+                if "l" in packet:
+                    doings.append(packet["l"].get("doing", ""))
+                if "Searching the web" in doings and doings[-1] == "":
+                    break
+            assert "Searching the web" in doings and doings[-1] == ""
 
     asyncio.run(run())
 

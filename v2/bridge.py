@@ -237,6 +237,8 @@ async def play(
                 pending = asyncio.create_task(asyncio.to_thread(next, clips, None))
                 if isinstance(chunk, Command):
                     await socket.send(f"{chunk.name} {turn} {chunk.value}".rstrip())
+                    if chunk.name == "work" and context.dashboard:
+                        context.dashboard.work(chunk.value)
                     continue
                 if not chunk:
                     continue
@@ -275,6 +277,8 @@ async def play(
         except ConnectionClosed:
             pass
     finally:
+        if context.dashboard:
+            context.dashboard.done()
         # A provider call already running in a worker may outlive its asyncio task.
         context.cancelled.set()
         if pending:
