@@ -196,6 +196,7 @@ class Companion(Skills):
             self.reports.clear()
             self.settings.update({"owner_name": "", "wishes": ""})
             self.mood.reset()
+            self.talks = 0
             self.revision += 1
 
     def profile_data(self) -> dict[str, Any]:
