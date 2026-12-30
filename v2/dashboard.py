@@ -224,6 +224,7 @@ class Dashboard:
         }
         self.undo: tuple[float, int, dict[str, Any]] | None = None
         self.live: dict[str, Any] = {}
+        self.ringing: str | None = None
         self.watch = False
         self.seal = Seal()
         self.wipe: int | None = None
@@ -265,10 +266,16 @@ class Dashboard:
             asleep=bool(asleep),
         )
         name = "asleep" if asleep else STATES[state]
+        if name != "alarm":
+            self.ringing = None
         self.live = {
             "eyes": [name, persona.EMOTIONS[emotion], {}],
             "light": int(name == "listening"),
         }
+        self.dirty = True
+
+    def ring(self, label: str) -> None:
+        self.ringing = label.removesuffix("!")
         self.dirty = True
 
     async def pair(self, active: bool) -> None:
@@ -493,6 +500,8 @@ class Dashboard:
             result["battery_mv"] = self.pup.battery_mv
         if self.identity.get("met"):
             result["together"] = [self.identity["met"], self.pup.talks]
+        if self.ringing:
+            result["ring"] = self.ringing
         if self.site.household_chat and self.interactive:
             if self.chat_revision != self.pup.chat_revision or self.pup.expired():
                 self.lines.clear()

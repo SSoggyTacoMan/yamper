@@ -107,6 +107,33 @@ def test_optional_battery_reading_and_disconnect(tmp_path):
     asyncio.run(run())
 
 
+def test_ringing_alert_label_is_private(tmp_path):
+    async def run():
+        async with (
+            lab(tmp_path) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            browser = await watch(home)
+            await device.send("ring Drink water!")
+            await device.send("panel 55 0 70 0 0 6 0")
+            for _ in range(4):
+                packet = json.loads(await home.recv())
+                sealed = packet.pop("p")
+                assert "Drink" not in str(packet)
+                if "ring" in browser.open(sealed):
+                    break
+            assert browser.open(sealed)["ring"] == "Drink water"
+            await device.send("panel 55 0 70 0 0 1 0")
+            for _ in range(4):
+                cleared = browser.open(json.loads(await home.recv())["p"])
+                if "ring" not in cleared:
+                    break
+            assert "ring" not in cleared
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("sharing", [False, True])
 def test_household_memory_round_trip_and_public_state(tmp_path, sharing):
     pup = Companion(tmp_path)

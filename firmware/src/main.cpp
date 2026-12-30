@@ -52,6 +52,7 @@ bool syncing = false;
 bool dashboard = false;
 Wipe removal;
 bool agendaSent = false;
+bool ringSent = false;
 uint32_t resetAt = 0;
 QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
@@ -751,8 +752,17 @@ void controls() {
     }
     if (panel.mode == Controls::Ring) {
         alert(now);
-    } else if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
-        i2s_zero_dma_buffer(audio);
+        if (dashboard && !ringSent) {
+            ringSent = true;
+            char message[40];
+            snprintf(message, sizeof(message), "ring %s", panel.ringing.label);
+            report(message);
+        }
+    } else {
+        ringSent = false;
+        if (audioReady && (face.mode == Controls::Ring || (!face.muted && panel.muted))) {
+            i2s_zero_dma_buffer(audio);
+        }
     }
     if (panel.mode == Controls::Pairing && face.mode != Controls::Pairing) {
         strcpy(face.code, dashboard ? "WAIT" : "OFF");

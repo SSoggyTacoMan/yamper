@@ -342,6 +342,10 @@ async def session(
             if message.startswith("agenda ") and dashboard:
                 dashboard.agenda(message)
                 continue
+            if ringing := re.fullmatch(r"ring ([ -~]{1,30})", message):
+                if dashboard:
+                    dashboard.ring(ringing[1])
+                continue
             if message in ("pair", "pair-close"):
                 if dashboard:
                     await dashboard.pair(message == "pair")
