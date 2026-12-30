@@ -63,8 +63,9 @@ V2_SHOTS = {
                 "headers",
                 "chips",
                 "socket",
-                "pad_0",
-                "pad_1",
+                "mount_0",
+                "mount_1",
+                "mount_2",
             ),
             0,
         ),
@@ -77,8 +78,9 @@ COLORS.update(
         "socket": METAL,
         "headers": BLACK,
         "chips": BLACK,
-        "pad_0": CLAMP,
-        "pad_1": CLAMP,
+        "mount_0": CLAMP,
+        "mount_1": CLAMP,
+        "mount_2": CLAMP,
     }
 )
 

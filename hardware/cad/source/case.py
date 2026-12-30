@@ -214,7 +214,7 @@ def _dial(part: Part) -> Part:
     return part - at * Pos(0, 0, H - 0.4) * Cone(WELL_D / 2, WELL_D / 2 + 0.8, 0.81)
 
 
-def knob(shaft=SHAFT, thread=THREAD) -> Part:
+def knob(shaft=SHAFT, thread=THREAD, play=0.05) -> Part:
     at = Pos(DIAL_X, DIAL_Y, 0)
     low = DIAL_PANEL + thread + 1
     top = DIAL_PANEL + shaft + 1.2
@@ -226,8 +226,9 @@ def knob(shaft=SHAFT, thread=THREAD) -> Part:
     part += at * Pos(0, 0, low) * extrude(Circle(RIM_D / 2), RIM_TOP - low)
     # Round where the shaft is round, and D-shaped where it has its flat side.
     flat_from = DIAL_PANEL + shaft - SHAFT_FLAT
-    part -= at * Pos(0, 0, low - 1) * extrude(Circle(SHAFT_D / 2 + 0.1), flat_from - low + 1.2)
-    grip = Circle(SHAFT_D / 2 + 0.05) - Pos(1.55 + 5, 0) * Rectangle(10, 10)
+    bore = Circle(SHAFT_D / 2 + play + 0.05)
+    part -= at * Pos(0, 0, low - 1) * extrude(bore, flat_from - low + 1.2)
+    grip = Circle(SHAFT_D / 2 + play) - Pos(1.5 + play + 5, 0) * Rectangle(10, 10)
     return part - at * Pos(0, 0, flat_from) * extrude(grip, SHAFT_FLAT + 0.2)
 
 

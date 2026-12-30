@@ -125,7 +125,7 @@ def rear_panel(docked):
             panel -= countersink(x, z, case.CLEAR, case.HEAD)
         edge = case.W / 2 - case.WALL - FIT
         panel += box(sorted((side * edge, side * (edge - 1.6))), (RIM - 3, RIM + 0.1), (32, 68))
-    panel = case._amplifier(panel)
+    panel = case._amplifier(panel) if docked else panel + direct.amp_mount()
     # A rising sun above the horizon. Keep a continuous web between adjacent cuts.
     through = (RIM - 1, D + 1)
     for radius in (4.5, 9, 13.5, 18):
@@ -166,6 +166,34 @@ def components():
     }
 
 
+def installation(drawer, gauge):
+    """Drop the bare board in first, then seat the pre-wired amplifier from the front."""
+    problems = []
+    for length in (62, 63):
+        module = direct.components(extra=length - direct.LENGTH)
+        amp = module.pop("amplifier")
+        for name, item in module.items():
+            for support, part in (("tray", drawer), ("gauge", gauge)):
+                if check.overlap(item, part) > 0.01:
+                    problems.append(f"{length} mm board: {name} hits {support}")
+        for (a, one), (b, two) in itertools.combinations(module.items(), 2):
+            if check.overlap(one, two) > 0.01:
+                problems.append(f"{length} mm board: {a} hits {b}")
+        for dz in range(1, 22):
+            pcb = Pos(0, 0, dz) * module["T8-S3 envelope"]
+            if check.overlap(pcb, drawer) > 0.01:
+                problems.append(f"{length} mm board blocked {dz} mm above tray")
+                break
+        for dy in range(0, 37):
+            insert = Pos(0, -dy, 0) * amp
+            if any(check.overlap(insert, part) > 0.01 for part in (drawer, *module.values())):
+                problems.append(f"Amp blocked {dy} mm before seat with {length} mm board")
+                break
+    if direct.plug().distance_to(gauge) < 0.75:
+        problems.append("Hood blocked on the board gauge")
+    return problems
+
+
 def validate(fixed, moving):
     problems = []
     # Check extra clearance in motion without inflating the drawing or the print gauge.
@@ -189,6 +217,11 @@ def validate(fixed, moving):
         if moving["USB socket"].distance_to(moving["T8-S3 envelope"]) < 1:
             problems.append("Less than 1 mm between socket and PCB components")
     else:
+        problems += check.eyes(fixed)
+        for (a, one), (b, two) in itertools.combinations(fixed.items(), 2):
+            limit = 12 if (a, b) in check.PRESSED else check.TOUCHING
+            if check.overlap(one, two) > limit:
+                problems.append(f"{a} hits {b} in the assembled front")
         # The drawer travels unplugged. Check insertion separately, including the hood.
         hood = direct.plug()
         for name, part in {**fixed, **moving}.items():
@@ -199,6 +232,11 @@ def validate(fixed, moving):
             problems.append("D-shaft does not fit the knob")
         if check.overlap(Pos(0, 0, -0.8) * knob, fixed["body"]) > 0.01:
             problems.append("Knob hits well during press")
+        for dy, dz in itertools.product((-0.7, 0.7), repeat=2):
+            cable = Pos(0, dy, dz) * hood
+            for part in (fixed["body"], moving["back"]):
+                if check.overlap(cable, part) > 0.01:
+                    problems.append(f"Side plug blocked at offsets Y{dy} Z{dz}")
     return problems
 
 
@@ -237,6 +275,7 @@ def assembly(components):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--direct-only", action="store_true", help="only export side USB files")
     parser.add_argument(
         "--render-to", type=Path, help="write unturned direct USB parts for Blender"
     )
@@ -251,22 +290,27 @@ def main():
     bench = {
         **fixed,
         "body": direct.body(fixed["body"]),
-        "knob": case.knob(direct.SHAFT, direct.THREAD),
+        "knob": case.knob(direct.SHAFT, direct.THREAD, play=0.15),
+        "button": direct.button(),
+        "speaker": box((-17.5, 17.5), (parts.FACE, parts.FACE + 6.5), (13.5, 38.5)),
+        "speaker leads": box((17.5, 24), (4, 7), (29, 32)),
         "encoder": parts.encoder(
             case.DIAL_PANEL, case.WELL_FLOOR, direct.SHAFT, direct.THREAD, (13, 13, 7)
         ),
     }
     drawer = {
         "back": rear_panel(False) + direct.tray(),
-        "amp_clamp": moving["amp_clamp"],
+        "amp_clamp": Pos(0, direct.AMP_SHIFT, 0) * moving["amp_clamp"],
         **direct.components(),
     }
     heads = check.screws()
-    problems = []
+    gauge = direct.board_gauge()
+    problems = installation(drawer["back"], gauge)
     for name, front, rear in (("dock", fixed, moving), ("direct", bench, drawer)):
-        issues = validate(
-            {**front, **heads["body"]}, {**rear, "amp screw": heads["back"]["amp screw 0"]}
-        )
+        screw = heads["back"]["amp screw 0"]
+        if name == "direct":
+            screw = Pos(0, direct.AMP_SHIFT, 0) * screw
+        issues = validate({**front, **heads["body"]}, {**rear, "amp screw": screw})
         problems.extend(f"{name}: {issue}" for issue in issues)
     problems += check.dock({"body": fixed["body"], "back": moving["back"]}, case.dock())
     plugged = {**bench, **drawer, "side plug": direct.plug()}
@@ -280,6 +324,9 @@ def main():
             ("direct_body", bench["body"], case.FACE_DOWN),
             ("direct_back", drawer["back"], case.BACK_DOWN),
             ("direct_coupon", direct.coupon(), Rot(0, 90, 0)),
+            ("direct_board_gauge", gauge, Rot(0, 0, 0)),
+            ("direct_face_gauge", case.fit_test(bench["body"]), case.FACE_DOWN),
+            ("direct_controls", direct.controls_gauge(), Rot(0, 0, 0)),
             ("ec11_knob", bench["knob"], case.PARTS["knob"][1]),
         ):
             flat = on_bed(part, turn)
@@ -308,10 +355,15 @@ def main():
                 )
         if not args.check:
             for filename, shape in files.items():
+                if args.direct_only and not filename.startswith(
+                    ("yamper_v2_direct", "yamper_v2_ec11")
+                ):
+                    continue
                 (CAD / "stl" / filename).write_bytes((Path(temp) / filename).read_bytes())
                 write_step(shape, filename.replace(".stl", ".step"))
             layout.export(CAD / "print-plates" / "yamper_v2_direct_back_and_clamps.stl")
-            write_step(assembly({**fixed, **moving}), "yamper_v2_fit.step")
+            if not args.direct_only:
+                write_step(assembly({**fixed, **moving}), "yamper_v2_fit.step")
             write_step(assembly(plugged), "yamper_v2_direct_fit.step")
     print("V2 envelope, drawer travel, dock, USB plug and mesh checks passed.")
 
