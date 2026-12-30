@@ -165,24 +165,25 @@ def test_dial_menu_mirrors_to_the_eyes_and_restores(tmp_path):
             for _ in range(4):
                 if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
                     break
-            await device.send("menu 3 0 80%")
+            await device.send("menu 3 0 Eyes 80%")
             for _ in range(4):
                 eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
                 if eyes and eyes[0] == "menu":
                     break
-            assert eyes[2] == {
-                "left": "Eyes",
-                "right": "80%",
-                "at": 3,
-                "count": 7,
-                "edit": False,
-            }
-            await device.send("menu 3 1 90%")
+            assert eyes[2] == {"left": "Eyes", "right": "80%", "at": 3, "count": 7}
+            await device.send("menu 3 1 Eyes 90%")
             for _ in range(4):
                 eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
                 if eyes and eyes[2].get("edit"):
                     break
             assert eyes[2]["right"] == "90%" and eyes[2]["edit"]
+            # The timer screens carry their own labels and no dots or edit bar.
+            await device.send("menu 0 2 STOP? 03:45")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[2].get("left") == "STOP?":
+                    break
+            assert eyes[2] == {"left": "STOP?", "right": "03:45"}
             await device.send("menu")
             for _ in range(4):
                 eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
@@ -475,9 +476,12 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             browser = await watch(home)
 
             async def chat():
-                raw = await home.recv()
-                assert not re.search("Mars|planet|Earth|big", raw)
-                return browser.open(json.loads(raw)["p"])
+                frame = json.loads(await home.recv())
+                sealed = frame.pop("p")
+                # Only the plaintext fields are checked; the ciphertext is random
+                # base64 and can coincidentally contain these words.
+                assert not re.search("Mars|planet|Earth|big", json.dumps(frame))
+                return browser.open(sealed)
 
             async def typed(n, text, action="ask", aloud=False):
                 x = browser.close({"text": text, "aloud": aloud})

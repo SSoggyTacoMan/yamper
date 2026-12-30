@@ -704,20 +704,37 @@ void panelStatus(uint32_t now) {
              state, emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
              (unsigned long)panel.sleepSeconds);
     // The dial menu is mirrored to the site so watchers see the same labels.
-    static char previousMenu[24] = "menu";
-    char menuLine[24];
-    if (panel.mode == Controls::Menu || panel.mode == Controls::Adjust) {
-        char label[12];
-        int setting = panel.mode == Controls::Adjust
-                          ? panel.value
-                          : panel.item == Controls::Talk
-                                ? int(panel.talkMode)
-                                : panel.item == Controls::Follow ? int(panel.followUps)
-                                                                 : panel.brightness;
-        menuValue(panel.item, setting, panel.remaining(now), panel.wipeRequested, label,
-                  sizeof(label));
-        snprintf(menuLine, sizeof(menuLine), "menu %d %d %s", int(panel.item),
-                 panel.mode == Controls::Adjust, label);
+    static char previousMenu[32] = "menu";
+    char menuLine[32];
+    if (panel.mode == Controls::Menu || panel.mode == Controls::Adjust ||
+        panel.mode == Controls::SetTime || panel.mode == Controls::Cancel) {
+        char label[12], name[8];
+        int view = panel.mode == Controls::Menu ? 0 :
+                   panel.mode == Controls::Adjust ? 1 : 2;
+        if (panel.mode == Controls::SetTime) strcpy(name, "SET");
+        else if (panel.mode == Controls::Cancel) strcpy(name, "STOP?");
+        else strcpy(name, MENU_NAMES[panel.item]);
+        if (panel.mode == Controls::SetTime || panel.mode == Controls::Cancel) {
+            int seconds = panel.mode == Controls::SetTime ? panel.choice : panel.remaining(now);
+            if (seconds >= 3600) {
+                snprintf(label, sizeof(label), "%d:%02d:%02d", seconds / 3600,
+                         seconds / 60 % 60, seconds % 60);
+            } else {
+                snprintf(label, sizeof(label), "%02d:%02d", seconds / 60, seconds % 60);
+            }
+        } else {
+            int setting = panel.mode == Controls::Adjust
+                              ? panel.value
+                              : panel.item == Controls::Talk
+                                    ? int(panel.talkMode)
+                                    : panel.item == Controls::Follow
+                                          ? int(panel.followUps)
+                                          : panel.brightness;
+            menuValue(panel.item, setting, panel.remaining(now), panel.wipeRequested, label,
+                      sizeof(label));
+        }
+        snprintf(menuLine, sizeof(menuLine), "menu %d %d %s %s", int(panel.item), view, name,
+                 label);
     } else {
         strcpy(menuLine, "menu");
     }

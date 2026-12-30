@@ -320,18 +320,15 @@ class Dashboard:
         elif self.live["eyes"][0] == "timer":
             self.live["eyes"] = [name, mood, {}]
 
-    def menu(self, shown: tuple[int, int, str] | None) -> None:
-        self.menu_view = (
-            None
-            if shown is None
-            else {
-                "left": MENU_ITEMS[shown[0]],
-                "right": shown[2],
-                "at": shown[0],
-                "count": len(MENU_ITEMS),
-                "edit": bool(shown[1]),
-            }
-        )
+    def menu(self, shown: tuple[int, int, str, str] | None) -> None:
+        if shown is None:
+            self.menu_view = None
+        else:
+            self.menu_view = {"left": shown[2], "right": shown[3]}
+            if shown[1] == 0:
+                self.menu_view.update(at=shown[0], count=len(MENU_ITEMS))
+            elif shown[1] == 1:
+                self.menu_view["edit"] = True
         if self.live:
             self.live["eyes"] = [
                 "menu" if shown else self.face[0],

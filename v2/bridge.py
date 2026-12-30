@@ -348,11 +348,13 @@ async def session(
             if message.startswith("agenda ") and dashboard:
                 dashboard.agenda(message)
                 continue
-            opened = re.fullmatch(r"menu ([0-6]) ([01]) ([ -~]{1,11})", message)
+            opened = re.fullmatch(r"menu ([0-6]) ([0-2]) ([ -~]{1,7}) ([ -~]{1,11})", message)
             if message == "menu" or opened:
                 if dashboard:
                     dashboard.menu(
-                        None if opened is None else (int(opened[1]), int(opened[2]), opened[3])
+                        None
+                        if opened is None
+                        else (int(opened[1]), int(opened[2]), opened[3], opened[4])
                     )
                 continue
             if network := re.fullmatch(r"wifi ([ -~]{1,32})", message):
