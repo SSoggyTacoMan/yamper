@@ -474,6 +474,15 @@ void onPacket(transport::Packet &packet) {
             char key[20], extra;
             if (sscanf(message.c_str(), "adjust %10d %19s %5d%c", &number, key, &value,
                        &extra) == 3 && number > 0) {
+                if (!strcmp(key, "restart") && value == 1 && !panel.editing() &&
+                    !panel.wipeRequested) {
+                    char confirmation[24];
+                    snprintf(confirmation, sizeof(confirmation), "applied %d", number);
+                    report(confirmation);
+                    // Let the network task actually send it before resetting.
+                    delay(150);
+                    ESP.restart();
+                }
                 bool accepted = panel.adjust(key, value);
                 if (!accepted && panel.remote(key, value, millis())) {
                     // Wake never opens or interrupts the mic. A pet just shows eyes.
