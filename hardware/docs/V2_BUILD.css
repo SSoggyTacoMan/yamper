@@ -1,0 +1,50 @@
+@page { size: A4; margin: 0 }
+@page diagram { size: A4 landscape; margin: 0 }
+* { box-sizing: border-box }
+body { margin: 0; color: #182834; font: 11pt/1.38 "Avenir Next", Helvetica, sans-serif }
+section { position: relative; break-after: page; width: 210mm; height: 296mm; padding: 13mm 15mm 0 }
+.map { page: diagram; width: 296mm; height: 209mm; padding: 2mm }
+.map img { width: 100%; height: 100%; object-fit: contain }
+header,footer { display: flex; align-items: center; gap: 5mm; font: bold 9pt Menlo, monospace; letter-spacing: .6pt }
+header { border-bottom: 1.5pt solid; padding-bottom: 3mm; margin-bottom: 6mm }
+header b { color: #fff; background: #182834; border-left: 6pt solid #f47838; padding: 4pt 7pt }
+header span,footer span { margin-left: auto }
+footer { position: absolute; bottom: 10mm; left: 15mm; right: 15mm; border-top: 1px solid #b6c4c8; padding-top: 3mm; font-size: 8pt }
+footer b { background: #f47838; color: #182834; padding: 3pt 6pt; font-size: 11pt }
+h1,h2,h3 { line-height: 1.12; margin: 0 0 4mm; font-weight: 750; letter-spacing: -.7pt }
+h1 { font-size: 37pt }
+h2 { font-size: 26pt }
+h3 { margin: 5mm 0 2mm; font-size: 15pt; letter-spacing: -.3pt }
+h2 span { color: #bb4914 }
+p,ul,ol,table,pre { margin: 0 0 3mm }
+ul,ol { padding-left: 6mm }
+li { margin-bottom: 2.5mm; padding-left: 1mm }
+li::marker { color: #b04012; font-weight: bold }
+li:has(.check) { list-style: none; padding-left: 0; margin-bottom: 1.5mm }
+.check { display: inline-block; margin: 0 2mm 0 -6mm; width: 3mm; height: 3mm; border: 1pt solid #476374 }
+a { color: #025f73; text-decoration-thickness: .6pt; text-underline-offset: 1.5pt }
+table { border-collapse: collapse; width: 100%; font-size: 10.5pt; line-height: 1.3 }
+th,td { padding: 1.65mm 2.5mm; text-align: left; vertical-align: top; border-bottom: 1px solid #cdd9db }
+th { color: #fff; background: #213544 }
+tr:nth-child(even) { background: #f2f5f4 }
+td:first-child { font-weight: 600; width: 28% }
+section:nth-child(2) td:first-child { width: 7% }
+section:nth-child(2) td:nth-child(2) { width: 32% }
+blockquote { margin: 4mm 0 0; padding: 3mm 4mm; background: #fff1dd; border-left: 4pt solid #ef7130 }
+blockquote p { margin: 0 }
+code { font: 9.5pt Menlo, monospace }
+pre { background: #edf3f5; padding: 2.5mm 3.5mm; border-left: 3pt solid #246b78; line-height: 1.3 }
+pre code { font-size: 9pt }
+article img { display: block; width: 100%; border-radius: 3mm }
+article img[src$="v2-exploded.png"] { height: 87mm; object-fit: cover }
+article img[src$="v2-face-map.svg"] { height: 63mm }
+article img[src$="v2-fit-map.svg"] { height: 54mm }
+article img[src$="v2-photo-board.jpg"] { height: 43mm; object-fit: contain }
+article img[src$="v2-photo-amp.jpg"] { height: 35mm; object-fit: contain }
+article p:has(img[src$="v2-drawer.png"]) {
+  display: grid; grid-template-columns: 1.2fr 1fr; gap: 4mm; align-items: center
+}
+article img[src$="v2-front.png"] { float: right; width: 48mm; margin: 0 0 3mm 5mm }
+section:nth-child(10) h3:last-of-type { clear: both }
+section:nth-child(10) { font-size: 10.5pt }
+section:nth-child(10) table { font-size: 10pt }

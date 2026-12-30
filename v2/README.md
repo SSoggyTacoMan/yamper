@@ -1,5 +1,7 @@
 # Yamper V2 bench prototype
 
+**Building the direct USB-C version?** Start with the [illustrated build guide](../hardware/docs/V2_BUILD.md) or [print the guide and wiring sheets](../hardware/docs/V2_BUILD.pdf).
+
 The [V2 plan](../docs/V2_PLAN.md) splits Yamper between an ESP32-S3 and a Python bridge. The board owns the face, controls, recording indicator, schedules and audio levels. The bridge handles one device and reuses V1’s speech providers, skills, conversation history limits, memory and mood logic.
 
 ## Try it without hardware
@@ -52,7 +54,7 @@ Open the HTML file locally in a browser. Select a numbered wire or a rail to iso
 
 [![Yamper V2 power branches, audio pinouts and LED driver](../hardware/wiring/v2-power.svg)](../hardware/wiring/v2-power.svg)
 
-For the enclosure, start with the [direct USB fit guide](../hardware/docs/V2_FIT.md#direct-usb). The side opening takes a cable straight to the T8-S3. Only the [rear dock version](../hardware/docs/V2_FIT.md#rear-usb-for-the-v1-dock) needs an internal extension.
+Use the [V2 parts list](../docs/V2_BOM.md) and [breakout fit guide](../hardware/docs/V2_FIT.md#breakout-parts). The new shell accommodates the mic's front-facing headers and the dial's supplied knob. The T8-S3 drawer is unchanged. Only the [rear dock version](../hardware/docs/V2_FIT.md#rear-usb-for-the-v1-dock) needs an internal extension.
 
 Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series/t8-s3/). Verify the board revision and module labels before wiring. Start with USB power and a common ground. Keep GPIO signals at 3.3 V. Leave the battery disconnected during bring-up.
 
@@ -62,7 +64,7 @@ Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series
 | Right SH1106 | 1, 2 | SDA, SCL at 3.3 V, address 0x3C on the second bus |
 | Talk button | 5 | Normally open switch to ground |
 | Recording ring | 6 | Active-high control for a separate transistor driver with suitable LED current limiting |
-| EC11 | 39, 40, 41 | A, B and press, common and switch return to ground |
+| EC11 breakout p1911998 | 39, 40, 41 | S1, S2 and KEY respectively, GND common. **Conditional on safe 3.3 V levels.** |
 | INMP441 and MAX98357A | 14, 15 | Shared BCLK and WS/LRCLK |
 | INMP441 | 16 | SD output, L/R tied low for left channel, 3.3 V supply |
 | MAX98357A | 17 | DIN, rated supply with enough current, speaker across the two amplifier outputs |
@@ -71,7 +73,7 @@ Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series
 **Read the board from the component side**, antenna up, USB-C down, microSD slot on the right. The [V1.2 schematic](https://github.com/Xinyuan-LilyGO/T8-S3/blob/main/project/T8-S3_v1.2.pdf) calls the left header PY and the right one PX. Only the T8-S3 header positions are physical. Match breakout pins by label, not order. Left and right eyes are as you face Yamper. Unlike V1, do not change either display address.
 
 - **Power off:** Unplug USB before wiring. The board switch does not disconnect the USB-fed `+5V` header. Join matching `GND` tags to a common return and split `3V3` to both OLEDs and the mic. Check for shorts between the rails. Never feed external power into `+5V` while using USB.
-- **Controls:** Use the talk switch's NO and COM contacts, not the LED leads. The EC11's three-contact side is A, common (C), B; D and E form the push switch. Check with a continuity meter. If clockwise lowers the volume, unplug USB and swap A and B.
+- **Controls:** Use the talk switch's NO and COM contacts, not the LED leads. Leave the entire dial disconnected until the [3.3 V checks](../docs/V2_BOM.md#before-paying) pass. The breakout is marked 5V and may pull the signal pins high. Never apply 5 V to the ESP inputs. If verified safe at 3.3 V, use that supply and common ground. If clockwise lowers volume, unplug USB and swap S1 and S2. The legacy bare dial instead uses A/B/D with C and E grounded.
 - **Recording ring:** GPIO6 is a control signal, **not LED power**. Sheet 2 shows an example for a 3–6 V LED ring: Q1 is a 2N3904 NPN, R2 is 2.2 kΩ from GPIO6 to base, R3 is 100 kΩ from base to emitter, emitter to ground. Wire `+5V` through R1 (330 Ω) to LED+, and LED− to collector. Verify the transistor pinout and LED rating/current first. If unsure, leave the ring and GPIO6 disconnected for bench checks; the recording light will not work.
 - **Audio:** Split each clock once; `LRC`, `LRCLK` and `WS` name the same signal. Ground the mic's `L/R`. On an amp breakout with an onboard enable pull-up and default gain, leave `SD` and `GAIN` open; check your module first. Mic `SD` goes only to GPIO16. Keep the speaker between `OUT+` and `OUT−`, never ground.
 - **First power:** Start with displays and controls. Unplug before adding the mic, driver or amp. The diagram proposes the USB-fed `+5V` header for the amp and ring only. Verify available current and voltage under load before increasing volume. The header is not a regulated 5 V boost output. Stop if the supply sags, parts heat up or the board resets.

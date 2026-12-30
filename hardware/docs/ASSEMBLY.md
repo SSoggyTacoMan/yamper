@@ -1,5 +1,7 @@
 # Assembly
 
+**This page is for the Raspberry Pi version.** For the ESP32-S3, use the [V2 direct USB-C build guide](V2_BUILD.md). Its display addresses, amplifier orientation and fasteners differ.
+
 ![All parts](../images/exploded.jpg)
 
 You need: a small cross-head screwdriver, scissors, a soldering iron, and the parts from [BOM.md](../../docs/BOM.md). All 14 case screws are the same. Turn them until they stop, then no further; they bite into plastic.
