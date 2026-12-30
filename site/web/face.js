@@ -163,7 +163,17 @@ export const SCREENS = {
   wifi_setup(l, r) { lines(l, 'Join WiFi'); lines(r, 'Yamper Setup'); },
   setup_needed(l, r) { l.lineWidth = 5; l.beginPath(); l.arc(36, 32, 11.5, 0, TAU); l.stroke(); line(l, 50, 32, 100, 32, 5); for (const x of [82, 96]) line(l, x, 32, x, 45, 5); lines(r, 'No AI yet'); },
   words(l, r, d) { text(l, d.left ?? '', 32, 46); text(r, d.right ?? '', 32, 46); },
-  menu(l, r, d) { lines(l, d.left ?? ''); if (d.right) return lines(r, d.right); for (let n = 0; n < d.count; n++) dot(r, CX + (n - (d.count - 1) / 2) * 17, 32, n === d.at ? 6 : 2); },
+  menu(l, r, d) {
+    lines(l, d.left ?? '');
+    if (d.right) {
+      lines(r, d.right);
+      // V2 boards show the item list and its value at once: dots under the name, a bar under an edited value.
+      if (d.count) for (let n = 0; n < d.count; n++) dot(l, CX + (n - (d.count - 1) / 2) * 17, 52, n === d.at ? 6 : 2);
+      if (d.edit) { r.fillRect(34, 54, 60, 4); }
+      return;
+    }
+    for (let n = 0; n < d.count; n++) dot(r, CX + (n - (d.count - 1) / 2) * 17, 32, n === d.at ? 6 : 2);
+  },
   level(l, r, d) { for (let n = 0; n < 8; n++) { const h = 6 + n * 6; l.lineWidth = 1; l[d.percent > n * 12.5 ? 'fillRect' : 'strokeRect'](12.5 + n * 13, 58.5 - h, 9, h); } text(r, `${d.percent}%`, 32, 40); },
   muted(l, r) { for (const g of [l, r]) { poly(g, [[36, 24], [50, 24], [68, 10], [68, 54], [50, 40], [36, 40]]); line(g, 78, 22, 96, 42, 4); line(g, 78, 42, 96, 22, 4); } },
   battery(l, r, d, age) { battery(l, d.percent * Math.min(age / .6, 1), d.charging); text(r, `${Math.round(d.percent)}%`, 32, 40); },

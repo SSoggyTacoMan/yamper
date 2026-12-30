@@ -153,6 +153,46 @@ def test_ringing_alert_label_is_private(tmp_path):
     asyncio.run(run())
 
 
+def test_dial_menu_mirrors_to_the_eyes_and_restores(tmp_path):
+    async def run():
+        async with (
+            lab(tmp_path) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await watch(home)
+            await device.send("panel 55 0 70 0 0 1 0")
+            for _ in range(4):
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                    break
+            await device.send("menu 3 0 80%")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "menu":
+                    break
+            assert eyes[2] == {
+                "left": "Eyes",
+                "right": "80%",
+                "at": 3,
+                "count": 7,
+                "edit": False,
+            }
+            await device.send("menu 3 1 90%")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[2].get("edit"):
+                    break
+            assert eyes[2]["right"] == "90%" and eyes[2]["edit"]
+            await device.send("menu")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "idle":
+                    break
+            assert eyes[0] == "idle" and eyes[2] == {}
+
+    asyncio.run(run())
+
+
 def test_activity_label_reaches_watchers_and_clears(tmp_path):
     def searching(recording, context):
         yield Command("work", "Searching the web")

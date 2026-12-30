@@ -58,6 +58,17 @@ QueueHandle_t faces;
 bool audioReady = false, preferencesReady = false;
 std::atomic<bool> eyesReady{false};
 bool trial = false;
+
+const char *MENU_NAMES[] = {"Timer", "Talk", "Follow", "Eyes", "Sleep", "Pair", "Exit"};
+
+void menuValue(int item, int setting, int seconds, bool wipe, char *label, size_t size) {
+    static const char *modes[] = {"Auto", "Hold", "Toggle"};
+    if (item == Controls::Eyes) snprintf(label, size, "%d%%", setting);
+    else if (item == Controls::Talk) strcpy(label, modes[setting]);
+    else if (item == Controls::Follow) strcpy(label, setting ? "On" : "Off");
+    else if (item == Controls::Pair && wipe) strcpy(label, "Wipe");
+    else strcpy(label, item == Controls::Timer ? (seconds ? "Stop?" : "Set") : "OK");
+}
 bool typedTurn = false;
 #if defined(YAMPER_BATTERY)
 constexpr int batteryPin = 4;  // V1.2: equal 100 kOhm divider on ADC1.
@@ -109,16 +120,10 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
     } else if (f.asleep) {
         eye.drawBitmap(0, 0, stateFrame(sleepEye, frame, left), 128, 64, white);
     } else if (f.mode == Controls::Menu || f.mode == Controls::Adjust) {
-        const char *names[] = {"Timer", "Talk", "Follow", "Eyes", "Sleep", "Pair", "Exit"};
-        const char *modes[] = {"Auto", "Hold", "Toggle"};
         bool edit = f.mode == Controls::Adjust;
         char value[12];
-        if (f.item == Controls::Eyes) snprintf(value, sizeof(value), "%d%%", f.value);
-        else if (f.item == Controls::Talk) strcpy(value, modes[f.value]);
-        else if (f.item == Controls::Follow) strcpy(value, f.value ? "On" : "Off");
-        else if (f.item == Controls::Pair && f.wipe) strcpy(value, "Wipe");
-        else strcpy(value, f.item == Controls::Timer ? (f.seconds ? "Stop?" : "Set") : "OK");
-        const char *label = left ? names[f.item] : value;
+        menuValue(f.item, f.value, f.seconds, f.wipe, value, sizeof(value));
+        const char *label = left ? MENU_NAMES[f.item] : value;
         int scale = strlen(label) > 5 ? 3 : 4;
         eye.setTextSize(scale);
         eye.setTextColor(white);
@@ -698,6 +703,29 @@ void panelStatus(uint32_t now) {
              int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
              state, emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
              (unsigned long)panel.sleepSeconds);
+    // The dial menu is mirrored to the site so watchers see the same labels.
+    static char previousMenu[24] = "menu";
+    char menuLine[24];
+    if (panel.mode == Controls::Menu || panel.mode == Controls::Adjust) {
+        char label[12];
+        int setting = panel.mode == Controls::Adjust
+                          ? panel.value
+                          : panel.item == Controls::Talk
+                                ? int(panel.talkMode)
+                                : panel.item == Controls::Follow ? int(panel.followUps)
+                                                                 : panel.brightness;
+        menuValue(panel.item, setting, panel.remaining(now), panel.wipeRequested, label,
+                  sizeof(label));
+        snprintf(menuLine, sizeof(menuLine), "menu %d %d %s", int(panel.item),
+                 panel.mode == Controls::Adjust, label);
+    } else {
+        strcpy(menuLine, "menu");
+    }
+    if (strcmp(previousMenu, menuLine)) {
+        report(menuLine);
+        strcpy(previousMenu, menuLine);
+        reported = now;
+    }
     if (strcmp(previous, current)) {
         report(current);
         strcpy(previous, current);

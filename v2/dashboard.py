@@ -50,6 +50,7 @@ STATES = (
     "writing",
 )
 MODES = ("auto", "hold", "toggle")
+MENU_ITEMS = ("Timer", "Talk", "Follow", "Eyes", "Sleep", "Pair", "Exit")
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,8 @@ class Dashboard:
         }
         self.undo: tuple[float, int, dict[str, Any]] | None = None
         self.live: dict[str, Any] = {}
+        self.menu_view: dict[str, Any] | None = None
+        self.face = ("offline", "neutral")
         self.ringing: str | None = None
         self.doing = ""
         self.watch = False
@@ -273,12 +276,37 @@ class Dashboard:
         name = "asleep" if asleep else STATES[state]
         if name != "alarm":
             self.ringing = None
+        self.face = (name, persona.EMOTIONS[emotion])
         self.live = {
-            "eyes": [name, persona.EMOTIONS[emotion], {}],
+            "eyes": [
+                "menu" if self.menu_view else name,
+                persona.EMOTIONS[emotion],
+                self.menu_view or {},
+            ],
             "light": int(name == "listening"),
             # The site merges live fields; "" clears a finished find.
             "doing": "find" if name == "alarm" and self.ringing == "OVER HERE" else self.doing,
         }
+        self.dirty = True
+
+    def menu(self, shown: tuple[int, int, str] | None) -> None:
+        self.menu_view = (
+            None
+            if shown is None
+            else {
+                "left": MENU_ITEMS[shown[0]],
+                "right": shown[2],
+                "at": shown[0],
+                "count": len(MENU_ITEMS),
+                "edit": bool(shown[1]),
+            }
+        )
+        if self.live:
+            self.live["eyes"] = [
+                "menu" if shown else self.face[0],
+                self.face[1],
+                self.menu_view or {},
+            ]
         self.dirty = True
 
     def wifi(self, name: str) -> None:
