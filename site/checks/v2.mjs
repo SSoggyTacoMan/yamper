@@ -87,6 +87,11 @@ try {
   await page.evaluate(() => yamper.home.act(yamper.S.id, 'cheer'));
   await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[1] === 'excited'), 'excited eyes', 5e3);
   await page.waitForSelector('text=Getting hungry');
+  await page.evaluate(() => yamper.home.slide(yamper.S.id, 'brightness', 40));
+  await until(() => page.evaluate(() => {
+    const eyes = yamper.home.yampers.get(yamper.S.id).live.eyes;
+    return eyes?.[0] === 'menu' && eyes?.[2]?.left === 'Eyes' && eyes?.[2]?.right === '40%' && eyes?.[2]?.edit;
+  }), 'menu eyes', 5e3);
   await page.evaluate(() => yamper.home.slide(yamper.S.id, 'volume', 80));
   await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[0] === 'level' && yamper.home.yampers.get(yamper.S.id).live.eyes?.[2]?.percent === 80), 'level eyes', 5e3);
   await until(() => page.evaluate(() => yamper.home.yampers.get(yamper.S.id).live.eyes?.[0] === 'idle'), 'eyes back to idle', 5e3);

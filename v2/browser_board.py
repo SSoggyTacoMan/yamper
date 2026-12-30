@@ -48,7 +48,12 @@ async def run(site: Site) -> None:
                 elif line.startswith("adjust "):
                     number, field, value = line.split()[1:4]
                     await board.send(f"applied {number}")
-                    if field in ("volume", "muted"):
+                    if field == "brightness":
+                        # An owner adjusting the dial in the open menu reports
+                        # the view; the next adjust below closes it again.
+                        await board.send("menu 3 1 Eyes 40%")
+                    elif field in ("volume", "muted"):
+                        await board.send("menu")
                         if field == "volume":
                             volume = int(value)
                         else:
