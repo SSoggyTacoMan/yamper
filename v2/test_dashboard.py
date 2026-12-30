@@ -193,6 +193,40 @@ def test_dial_menu_mirrors_to_the_eyes_and_restores(tmp_path):
     asyncio.run(run())
 
 
+def test_dial_volume_turn_shows_the_level_briefly(tmp_path):
+    async def run():
+        async with (
+            lab(tmp_path) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await watch(home)
+            await device.send("panel 55 0 70 0 0 1 0")
+            for _ in range(4):
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                    break
+            await device.send("panel 70 0 70 0 0 1 0")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "level":
+                    break
+            assert eyes[2] == {"percent": 70}
+            await device.send("panel 70 1 70 0 0 1 0")
+            for _ in range(4):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "muted":
+                    break
+            assert eyes[2] == {"percent": 70}
+            for _ in range(12):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "idle":
+                    break
+            else:
+                raise AssertionError("the level never faded back to idle")
+
+    asyncio.run(run())
+
+
 def test_activity_label_reaches_watchers_and_clears(tmp_path):
     def searching(recording, context):
         yield Command("work", "Searching the web")

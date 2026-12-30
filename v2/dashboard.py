@@ -231,6 +231,7 @@ class Dashboard:
         self.live: dict[str, Any] = {}
         self.menu_view: dict[str, Any] | None = None
         self.face = ("offline", "neutral")
+        self.level_until = 0.0
         self.ringing: str | None = None
         self.doing = ""
         self.watch = False
@@ -255,6 +256,7 @@ class Dashboard:
             self.requested.set()
         if self.identity.get("wiped"):
             return
+        sound_changed = (volume, bool(muted)) != (self.state.get("volume"), self.state.get("muted"))
         self.extended = match[8] is not None
         if self.extended:
             follow, dim, sleep = map(int, match.groups()[7:10])
@@ -277,6 +279,7 @@ class Dashboard:
         if name != "alarm":
             self.ringing = None
         self.face = (name, persona.EMOTIONS[emotion])
+        seen = bool(self.live)
         self.live = {
             "eyes": [
                 "menu" if self.menu_view else name,
@@ -287,6 +290,10 @@ class Dashboard:
             # The site merges live fields; "" clears a finished find.
             "doing": "find" if name == "alarm" and self.ringing == "OVER HERE" else self.doing,
         }
+        # A dial turn shows the level on the board's eyes for a moment; mirror it.
+        if sound_changed and seen and name not in ("listening", "alarm") and not self.menu_view:
+            self.level_until = self.loop.time() + 1
+            self.live["eyes"] = ["muted" if muted else "level", self.face[1], {"percent": volume}]
         self.dirty = True
 
     def menu(self, shown: tuple[int, int, str] | None) -> None:
@@ -813,6 +820,15 @@ class Dashboard:
                         self.loop.time() >= self.undo[0] or self.pup.revision != self.undo[1]
                     ):
                         self.undo = None
+                    if self.level_until and self.loop.time() >= self.level_until:
+                        self.level_until = 0
+                        if self.live.get("eyes", [""])[0] in ("level", "muted"):
+                            self.live["eyes"] = [
+                                "menu" if self.menu_view else self.face[0],
+                                self.face[1],
+                                self.menu_view or {},
+                            ]
+                            self.dirty = True
                     current = self.private() if self.watch else None
                     if self.dirty or (self.watch and private != current):
                         update: dict[str, Any] = {"t": "now"}
