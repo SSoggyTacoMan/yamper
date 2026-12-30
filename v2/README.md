@@ -44,6 +44,14 @@ Try “Research this topic”, “What sources did you use?” and “Read my la
 
 ## USB bench wiring
 
+[Interactive wire tracer](../hardware/wiring/v2.html) · [Print both sheets (PDF)](../hardware/wiring/v2.pdf) · [Signals (PNG)](../hardware/wiring/v2.png) · [Power and pinouts (PNG)](../hardware/wiring/v2-power.png)
+
+Open the HTML file locally in a browser. Select a numbered wire or a rail to isolate it. **Pinouts** shows the mic from the sound-hole side and the amplifier from the screw side. The amp header is on the reverse: follow the printed pin names when you turn it over. Checks are temporary and do not test hardware.
+
+[![Yamper V2 signals, component side up with USB-C down](../hardware/wiring/v2.svg)](../hardware/wiring/v2.svg)
+
+[![Yamper V2 power branches, audio pinouts and LED driver](../hardware/wiring/v2-power.svg)](../hardware/wiring/v2-power.svg)
+
 For the enclosure, start with the [direct USB fit guide](../hardware/docs/V2_FIT.md#direct-usb). The side opening takes a cable straight to the T8-S3. Only the [rear dock version](../hardware/docs/V2_FIT.md#rear-usb-for-the-v1-dock) needs an internal extension.
 
 Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series/t8-s3/). Verify the board revision and module labels before wiring. Start with USB power and a common ground. Keep GPIO signals at 3.3 V. Leave the battery disconnected during bring-up.
@@ -59,6 +67,14 @@ Proposed GPIOs for [LilyGO T8-S3 V1.2](https://wiki.lilygo.cc/products/t8-series
 | INMP441 | 16 | SD output, L/R tied low for left channel, 3.3 V supply |
 | MAX98357A | 17 | DIN, rated supply with enough current, speaker across the two amplifier outputs |
 | Optional T8-S3 V1.2 battery sense | 4 | Onboard ADC1 input only. No external wiring. |
+
+**Read the board from the component side**, antenna up, USB-C down, microSD slot on the right. The [V1.2 schematic](https://github.com/Xinyuan-LilyGO/T8-S3/blob/main/project/T8-S3_v1.2.pdf) calls the left header PY and the right one PX. Only the T8-S3 header positions are physical. Match breakout pins by label, not order. Left and right eyes are as you face Yamper. Unlike V1, do not change either display address.
+
+- **Power off:** Unplug USB before wiring. The board switch does not disconnect the USB-fed `+5V` header. Join matching `GND` tags to a common return and split `3V3` to both OLEDs and the mic. Check for shorts between the rails. Never feed external power into `+5V` while using USB.
+- **Controls:** Use the talk switch's NO and COM contacts, not the LED leads. The EC11's three-contact side is A, common (C), B; D and E form the push switch. Check with a continuity meter. If clockwise lowers the volume, unplug USB and swap A and B.
+- **Recording ring:** GPIO6 is a control signal, **not LED power**. Sheet 2 shows an example for a 3–6 V LED ring: Q1 is a 2N3904 NPN, R2 is 2.2 kΩ from GPIO6 to base, R3 is 100 kΩ from base to emitter, emitter to ground. Wire `+5V` through R1 (330 Ω) to LED+, and LED− to collector. Verify the transistor pinout and LED rating/current first. If unsure, leave the ring and GPIO6 disconnected for bench checks; the recording light will not work.
+- **Audio:** Split each clock once; `LRC`, `LRCLK` and `WS` name the same signal. Ground the mic's `L/R`. On an amp breakout with an onboard enable pull-up and default gain, leave `SD` and `GAIN` open; check your module first. Mic `SD` goes only to GPIO16. Keep the speaker between `OUT+` and `OUT−`, never ground.
+- **First power:** Start with displays and controls. Unplug before adding the mic, driver or amp. The diagram proposes the USB-fed `+5V` header for the amp and ring only. Verify available current and voltage under load before increasing volume. The header is not a regulated 5 V boost output. Stop if the supply sags, parts heat up or the board resets.
 
 The firmware uses a generic ESP32-S3 PlatformIO target with 16 MB flash, external QSPI PSRAM and USB CDC settings. Build from the repository root with `uvx --from platformio pio run -d firmware`. Blank settings boot into the offline face.
 

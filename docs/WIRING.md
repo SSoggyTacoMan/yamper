@@ -1,5 +1,7 @@
 # Wiring
 
+**Building the ESP32-S3 version?** Use the [V2 wiring sheet](../hardware/wiring/v2.pdf) and [USB bench guide](../v2/README.md#usb-bench-wiring). The diagram below is for the Raspberry Pi version only.
+
 ![Wiring diagram](../hardware/wiring/diagram.svg)
 
 The diagram, this page and the software use the same list: [`wires.py`](../hardware/wiring/wires.py). A test fails when they differ.
