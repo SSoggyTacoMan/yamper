@@ -108,6 +108,7 @@ class Site:
             and re.fullmatch("[A-Za-z0-9_-]{43}", str(saved.get("secret", "")))
             and type(saved.get("paired")) is bool
             and type(saved.get("wiped", False)) is bool
+            and ("met" not in saved or type(saved["met"]) is int)
             and ("ticket" not in saved or re.fullmatch("[a-f0-9]{32}", str(saved["ticket"])))
         ):
             raise ValueError("Invalid V2 household identity.")
@@ -490,6 +491,8 @@ class Dashboard:
             result.update(self.pup.private_fields())
         if self.pup.battery_mv:
             result["battery_mv"] = self.pup.battery_mv
+        if self.identity.get("met"):
+            result["together"] = [self.identity["met"], self.pup.talks]
         if self.site.household_chat and self.interactive:
             if self.chat_revision != self.pup.chat_revision or self.pup.expired():
                 self.lines.clear()
@@ -553,6 +556,7 @@ class Dashboard:
             await self.device.send("link " + code)
         elif kind == "paired":
             self.identity["paired"] = True
+            self.identity.setdefault("met", int(self.pup.clock.time()))
             if not self.store.save(self.identity):
                 raise OSError
             await self.device.send("link HOME")
@@ -561,6 +565,7 @@ class Dashboard:
             # The household sends this first, including after a lost pairing ACK.
             if not self.identity.get("paired"):
                 self.identity["paired"] = True
+                self.identity.setdefault("met", int(self.pup.clock.time()))
                 if not self.store.save(self.identity):
                     raise OSError
                 await self.device.send("link HOME")

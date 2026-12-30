@@ -120,6 +120,7 @@ class Companion(Skills):
         self.battery_mv = 0
         self.levels: Levels | None = None
         self.scheduled = False
+        self.talks = 0
 
     def invoke(self, handler: Handler, match: re.Match[str]) -> Reply | None:
         if handler is skills._battery and self.battery_mv:
@@ -392,6 +393,7 @@ class Companion(Skills):
     def finish(self, text: str, spoken: str, *, chat: bool) -> None:
         self.last_used = self.clock.monotonic()
         self.last_reply = spoken
+        self.talks += 1
         if chat:
             self.history = trim_history(
                 [

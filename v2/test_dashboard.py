@@ -137,6 +137,7 @@ def test_household_memory_round_trip_and_public_state(tmp_path, sharing):
 
             initial = await private()
             if not sharing:
+                assert initial.pop("together")[0] > 0
                 assert initial == {"share_memory": False, "reports": []}
                 await edit("learn", {"text": "I like snow"}, ok=False)
                 await edit("forget", {"id": "name"}, ok=False)
@@ -291,12 +292,15 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             assert not await typed(1, "What is Mars?")
             first = await chat()
             assert first["c1"] == ["you", "What is Mars?"]
+            assert first["together"][0] > 0 and first["together"][1] == 1
             assert first["c2"] == ["yamper", "A planet."]
             ai.transcribe.assert_not_called()
             ai.speak.assert_not_called()
             await record(device, 2)
             await receive(device, 2)
-            assert (await chat())["c4"][1] == "Smaller than Earth."
+            after = await chat()
+            assert after["c4"][1] == "Smaller than Earth."
+            assert after["together"][1] == 2
             assert ai.stream.call_args.args[0][2]["content"] == "A planet."
             assert await typed(3, "Repeat", aloud=True) == ["face 3 1", "speaking 3"]
             assert (await chat())["c6"][1] == "Smaller than Earth."
