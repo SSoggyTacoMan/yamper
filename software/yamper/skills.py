@@ -118,6 +118,8 @@ def parse_number(text: str) -> float | None:
 
 def parse_duration(text: str) -> float | None:
     """ "an hour and a half", "2 minutes and 30 seconds" -> seconds."""
+    # Normalize like parse_number so "half-an-hour" is 0.5 h, not "an hour".
+    text = text.replace("-", " ")
     total = 0.0
     found = False
     for match in _PART.finditer(text):

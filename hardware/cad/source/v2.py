@@ -18,6 +18,7 @@ from build123d import (
     Color,
     Compound,
     Cone,
+    Cylinder,
     FontStyle,
     Plane,
     Polygon,
@@ -33,7 +34,7 @@ from build123d import (
     extrude,
     fillet,
 )
-from case import FIT, RIM, USB_X, USB_Z, D, slab
+from case import FIT, MID, MIN, RIM, USB_X, USB_Z, D, slab
 from parts import box, rod
 
 CAD = Path(__file__).resolve().parents[1]
@@ -248,6 +249,18 @@ def validate(fixed, moving, *, module=False):
                 else:
                     continue
                 break
+        else:
+            # The bare dial's shaft carries the printed knob, so only the rim
+            # can bottom out: on the stationary bushing and nut below it.
+            at = Pos(parts.DIAL_X, parts.DIAL_Y, case.DIAL_PANEL)
+            bushing = at * Cylinder(3.5, direct.THREAD, align=(MID, MID, MIN))
+            bushing += (
+                Pos(0, 0, case.WELL_FLOOR)
+                * at
+                * Cylinder(parts.NUT_D / 2, 2.5, align=(MID, MID, MIN))
+            )
+            if check.overlap(pressed, bushing) > 0.01:
+                problems.append("Knob rim bottoms out on the bushing or nut")
         for dy, dz in itertools.product((-0.7, 0.7), repeat=2):
             cable = Pos(0, dy, dz) * hood
             for part in (fixed["body"], moving["back"]):

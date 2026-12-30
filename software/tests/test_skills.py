@@ -75,6 +75,7 @@ def test_parsing_helpers():
     assert skills_module.parse_duration("an hour and a half") == 5400
     assert skills_module.parse_duration("2 minutes and 30 seconds") == 150
     assert skills_module.parse_duration("half a day") == 43200
+    assert skills_module.parse_duration("half-an-hour") == 1800
     assert skills_module.parse_duration("nothing") is None
     now = datetime(2026, 1, 1, 15, 0)
     assert skills_module.parse_clock("4:30 pm", now) == datetime(2026, 1, 1, 16, 30)

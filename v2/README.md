@@ -139,7 +139,7 @@ openssl pkey -in yamper-sign.pem -pubout -out yamper-public.pem
 From the repo root, set `PUBLIC` to the path to that **public** PEM file. Generate the ignored header before compiling. Use USB provisioning for network credentials; don't distribute builds containing Wi-Fi or bridge secrets. Give the first wired build number 1. For every subsequent release choose a strictly higher number, up to 4294967295.
 
 ```sh
-python -m v2.upgrade prepare "$PUBLIC" 2 > firmware/include/update_key.h.new &&
+software/.venv/bin/python -m v2.upgrade prepare "$PUBLIC" 2 > firmware/include/update_key.h.new &&
   mv firmware/include/update_key.h.new firmware/include/update_key.h
 uvx --from platformio pio run -d firmware
 ```
@@ -147,10 +147,10 @@ uvx --from platformio pio run -d firmware
 Sign just the application image on the signing machine and transfer the resulting package to the USB host. `PRIVATE` is the path to the encrypted private key, `PORT` the trusted USB serial device. Staging uses `pyserial`. Never share the signing key or passphrase.
 
 ```sh
-python -m v2.upgrade sign "$PRIVATE" firmware/.pio/build/t8-s3/firmware.bin yamper-2.yup
-python -m v2.upgrade verify "$PUBLIC" yamper-2.yup
+software/.venv/bin/python -m v2.upgrade sign "$PRIVATE" firmware/.pio/build/t8-s3/firmware.bin yamper-2.yup
+software/.venv/bin/python -m v2.upgrade verify "$PUBLIC" yamper-2.yup
 # Only when ready to update the board:
-python -m v2.upgrade stage "$PUBLIC" yamper-2.yup "$PORT"
+software/.venv/bin/python -m v2.upgrade stage "$PUBLIC" yamper-2.yup "$PORT"
 ```
 
 1. Use stable USB power. Don't update with an imminent alert. Hold the dial through reset until **USB WAIT**, then release. Start staging. At **FW?** tap the dial within 30 seconds; press talk to cancel. No remote command starts an update.

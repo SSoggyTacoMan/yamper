@@ -15,6 +15,9 @@ struct Controls : Schedule {
     bool wipeRequested = false, eraseConfirmed = false;
     int value = 0;
     int volume = 50;
+    // Increases with every actual volume or mute change, so a delayed "sound"
+    // response can be ignored even when the value returned to the earlier one.
+    uint8_t soundVersion = 0;
     int brightness = 80;
     bool muted = false;
     bool asleep = false;
@@ -146,9 +149,11 @@ struct Controls : Schedule {
                 if (choice > limit) choice = limit;
                 interacted = now;
             } else if (mode == Normal) {
-                volume += step * 5;
-                if (volume < 0) volume = 0;
-                if (volume > 100) volume = 100;
+                int adjusted = volume + step * 5;
+                if (adjusted < 0) adjusted = 0;
+                if (adjusted > 100) adjusted = 100;
+                if (adjusted != volume) ++soundVersion;
+                volume = adjusted;
             }
         }
         if (down && !handled && mode == Erase && wipeRequested) {
@@ -167,7 +172,7 @@ struct Controls : Schedule {
         }
         if (!down && wasDown && !handled) {
             if (editing()) select(now);
-            else if (!dismiss()) muted = !muted;
+            else if (!dismiss()) { muted = !muted; ++soundVersion; }
         }
         wasDown = down;
     }
@@ -175,6 +180,7 @@ struct Controls : Schedule {
     uint8_t settings() const { return volume | (muted ? 128 : 0); }
     bool sound(int percent, int mute) {
         if (percent < 0 || percent > 100 || (mute != 0 && mute != 1)) return false;
+        if (percent != volume || mute != muted) ++soundVersion;
         volume = percent;
         muted = mute;
         return true;

@@ -294,7 +294,7 @@ void command(const char *verb, int request = 0) {
                                 sizeof(packet.data) - packet.size, " %d", request);
     }
     if (request || !strcmp(verb, "stop")) {
-        soundAtStop = panel.settings();
+        soundAtStop = panel.soundVersion;
         uint32_t now = millis();
         if (panel.running() && !panel.remaining(now)) {
             // The next control tick will cancel this turn and ring the alert.
@@ -356,8 +356,13 @@ bool sendSpeechChunk() {
 
 void endRecording(bool cancel) {
     // Drain buffered speech before stop so the tail of the recording is not lost.
+    // A full queue frees up as the network task drains it, so retry briefly.
     if (!cancel) {
-        while (sendSpeechChunk()) {}
+        for (int tries = 0; tries < 50 && speech.available(); ++tries) {
+            while (sendSpeechChunk()) {}
+            if (!speech.available() || face.state == State::Offline) break;
+            delay(20);
+        }
         if (face.state == State::Offline) return;
     }
     setState(cancel ? State::Idle : State::Thinking);
@@ -513,7 +518,7 @@ void onPacket(transport::Packet &packet) {
             // A dial change during transcription takes precedence over the old turn.
             int volume, muted;
             char extra;
-            if (panel.settings() == soundAtStop &&
+            if (panel.soundVersion == soundAtStop &&
                 sscanf(message.c_str() + 6 + id.length(), "%3d %1d%c", &volume, &muted, &extra) == 2)
                 panel.sound(volume, muted);
         } else if (face.state == State::Thinking && message.startsWith("light" + id + " ")) {
@@ -706,7 +711,8 @@ void controls() {
     if (canEdit && panel.mode == Controls::Normal) sampleBattery(now);
 #endif
     int step = dialStep();
-    panel.dial(now, mute.down, step, canEdit);
+    // Menu edits wait for schedule recovery so a new timer cannot evict a saved alert.
+    panel.dial(now, mute.down, step, canEdit && !syncing);
     if (panel.eraseConfirmed) {
         panel.eraseConfirmed = false;
         if (dashboard && panel.wipeRequested && preferencesReady && removal.confirm(preferences)) {

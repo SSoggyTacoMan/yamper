@@ -119,6 +119,8 @@ def test_interrupted_or_muted_confirmation_does_not_arm_deletion():
         if not muted:
             turn.cancelled.set()
         list(stream)
+        # Neither a muted nor a cancelled turn may deliver and arm the question.
+        assert turn.delivered is None
         pup.local("yes", 0, PANEL)
         assert pup.memory.facts == ["I like snow"]
 
