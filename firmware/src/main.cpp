@@ -336,7 +336,30 @@ void listen(bool automatic = false) {
     command("start");
 }
 
+// Send one buffered speech chunk. Returns false when the queue is full or sending fails.
+bool sendSpeechChunk() {
+    if (!speech.available() || !transport::audioSpace()) return false;
+    transport::Packet chunk{transport::Packet::Audio};
+    const int length = min(samples, speech.available());
+    chunk.size = 4 + 2 * length;
+    for (int i = 0; i < 4; ++i) chunk.data[i] = turn >> (24 - 8 * i);
+    for (int i = 0; i < length; ++i) {
+        int16_t sample = speech.pop();
+        memcpy(chunk.data + 4 + 2 * i, &sample, 2);
+    }
+    if (!transport::send(chunk)) {
+        offline();
+        return false;
+    }
+    return true;
+}
+
 void endRecording(bool cancel) {
+    // Drain buffered speech before stop so the tail of the recording is not lost.
+    if (!cancel) {
+        while (sendSpeechChunk()) {}
+        if (face.state == State::Offline) return;
+    }
     setState(cancel ? State::Idle : State::Thinking);
     command(cancel ? "cancel" : "stop");
     if (cancel) ++turn;
@@ -363,20 +386,7 @@ void record(bool held, bool pressed) {
     }
     // Drain one frame per loop to avoid flooding the network queue
     // when the follow-up gate opens with a few hundred ms of buffered speech.
-    if (speech.available() && transport::audioSpace()) {
-        transport::Packet chunk{transport::Packet::Audio};
-        const int length = min(samples, speech.available());
-        chunk.size = 4 + 2 * length;
-        for (int i = 0; i < 4; ++i) chunk.data[i] = turn >> (24 - 8 * i);
-        for (int i = 0; i < length; ++i) {
-            int16_t sample = speech.pop();
-            memcpy(chunk.data + 4 + 2 * i, &sample, 2);
-        }
-        if (!transport::send(chunk)) {
-            offline();
-            return;
-        }
-    }
+    sendSpeechChunk();
 }
 
 void interruptTurn() {
@@ -415,6 +425,8 @@ void onPacket(transport::Packet &packet) {
         else if (message == "dashboard" && transport::removable()) {
             dashboard = true;
             report("wipe-v2");
+            // A pairing screen opened before the first connection still needs a code.
+            if (panel.mode == Controls::Pairing) report("pair");
         }
         else if (dashboard && message.startsWith("agenda ")) {
             int number;

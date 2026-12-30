@@ -42,7 +42,7 @@ export class Home {
   async #invite(id) { if (possible) this.#send({ t: 'key', id, k: await this.#seal.invitation() }); }
   #hear(m) {
     if (m.t === 'all') {
-      const old = this.yampers; this.yampers = new Map(m.yampers.map(y => [y.id, { ...y, live: {}, secret: old.get(y.id)?.secret || {} }])); this.apps = m.apps; this.offered = m.offered;
+      const old = this.yampers; this.yampers = new Map(m.yampers.map(y => [y.id, { ...y, live: {}, secret: old.get(y.id)?.secret || {}, aloud: old.get(y.id)?.aloud }])); this.apps = m.apps; this.offered = m.offered;
       this.ready = this.connected = true; this.#tries = 0; for (const y of m.yampers) if (y.online) this.#invite(y.id); return this.changed('all');
     }
     if (m.t === 'apps') { this.apps = m.on; return this.changed('apps'); }

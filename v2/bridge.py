@@ -184,7 +184,15 @@ def voice_reply(
             context.follow = bool(
                 context.mode and not reply.ends and not reply.action and not reply.listen
             )
-            context.delivered = arm or partial(pup.finish, text, reply.speech, chat=False)
+
+            # A confirmation question is still the last delivered reply: arm it
+            # and record it, so "repeat that" repeats the question itself.
+            def deliver() -> None:
+                if arm:
+                    arm()
+                pup.finish(text, reply.speech, chat=False)
+
+            context.delivered = deliver
         return
     reader = ReplyReader()
     research = Research(ai, web, think, context.dashboard)

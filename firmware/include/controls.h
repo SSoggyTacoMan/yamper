@@ -120,6 +120,7 @@ struct Controls : Schedule {
             if (handled) dismiss();
         }
         if (mode == Ring && step && !down) {
+            wasDown = false;
             if (add(now, 300, ringing.kind, ringing.label)) mode = Normal;
             return;
         }
