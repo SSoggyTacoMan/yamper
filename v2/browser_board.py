@@ -50,6 +50,8 @@ async def run(site: Site) -> None:
                     if field == "find":
                         await board.send("panel 55 0 70 0 0 6 0 0 60 300 v2")
                         await board.send("ring OVER HERE!")
+                    elif field == "cheer":
+                        await board.send("panel 55 0 70 0 0 1 2 0 60 300 v2")
                     elif field == "hush":
                         await board.send("panel 55 0 70 0 0 1 0 0 60 300 v2")
                 elif line.startswith("error "):
