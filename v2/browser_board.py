@@ -52,6 +52,9 @@ async def run(site: Site) -> None:
                         await board.send("ring OVER HERE!")
                     elif field == "cheer":
                         await board.send("panel 55 0 70 0 0 1 2 0 60 300 v2")
+                    elif field == "pet":
+                        await board.send("panel 55 0 70 0 0 1 3 0 60 300 v2")
+                        await board.send("battery 3390")
                     elif field == "hush":
                         await board.send("panel 55 0 70 0 0 1 0 0 60 300 v2")
                 elif line.startswith("error "):
