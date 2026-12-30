@@ -26,7 +26,8 @@ from parts import box, rod
 
 CAD = Path(__file__).resolve().parents[1]
 BOARD = (62, 26, 1.6)
-CELL = (46, 28, 9)  # A dummy for the fit print, not a specified battery.
+CELL = (65, 35.5, 5.2)  # PKCELL LP503562 maximum pack dimensions, excluding leads.
+CELL_X, CELL_Y, CELL_Z = -25, 13.75, 31
 USB_PITCH = 20
 
 
@@ -50,15 +51,39 @@ def coupon():
     return port(slab(Pos(USB_X, USB_Z) * RectangleRounded(32, 16, 3), (RIM, D)))
 
 
-def shelf(x, y, z, width, depth, strap, gap):
-    # Printed growing out of the rear panel. Thread soft retaining bands
-    # through the end slots before installing either board or dummy.
+def board_shelf():
+    x, y, z = -34, 21, 8.5
+    width, depth = BOARD[:2]
     tray = box((x - 2, x + width + 2), (y - 4, RIM + 0.1), (z - 2, z))
     for edge in (x - 1.8, x + width + FIT):
         tray += box((edge, edge + 1.5), (y - 0.5, RIM + 0.1), (z - 0.1, z + 3))
-    for at in strap:
+    for at in (-14, 18):
         for start in (y - 2.5, y + depth + 0.4):
-            tray -= box((at - gap / 2, at + gap / 2), (start, start + 1.6), (z - 3, z + 1))
+            tray -= box((at - 2, at + 2), (start, start + 1.6), (z - 3, z + 1))
+    return tray - box((28, 31), (26, 42), (8.5, 12))
+
+
+def cell_dummy(margin=0, above=0):
+    length, width, thick = CELL
+    return box(
+        (CELL_X - margin, CELL_X + length + margin),
+        (CELL_Y - margin, CELL_Y + width + margin),
+        (CELL_Z - margin, CELL_Z + thick + above),
+    )
+
+
+def cell_shelf():
+    # There is no space for straps behind the pack. Run them along its length.
+    left, right = CELL_X, CELL_X + CELL[0]
+    z = CELL_Z - 1
+    tray = box((left - 3.8, right + 3.8), (CELL_Y, RIM + 0.1), (z - 2, z))
+    for x in (left - 2.4, right + 0.8):
+        for y in (20, 36):
+            tray -= box((x, x + 1.6), (y, y + 7), (z - 3, z + 1))
+    # Keep the cable tie off the underside of the dummy and behind the microphone.
+    tray += box((-39, left - 3.5), (35, RIM + 0.1), (z - 2, z))
+    for x in (-37.5, -32):
+        tray -= box((x, x + 2), (39, 43), (z - 3, z + 1))
     return tray
 
 
@@ -79,33 +104,27 @@ def back():
         panel -= slab(case.pill(x, 16, 2.2, 9), (RIM - 1, D + 1))
 
     # Board lies across the case. Leave room at the right for the angled USB lead.
-    tray = shelf(-34, 21, 8.5, *BOARD[:2], (-14, 18), 4)
-    tray -= box((28, 31), (26, 42), (8.5, 12))
-    panel += tray
-    panel += shelf(-16, 19, 32, *CELL[:2], (-7, 21), 8)
-    # Two slots for cable strain relief, independent of the battery straps.
-    for x in (5, 12):
-        panel -= box((x, x + 2), (39, 43), (29, 33))
-    return panel
+    return panel + board_shelf() + cell_shelf()
 
 
 def components():
     length, width, thick = BOARD
     pcb = box((-34, -34 + length), (21, 21 + width), (10.5, 10.5 + thick))
     pcb += box((-34, 26), (23, 45), (10.5 + thick, 15.5))
-    length, width, thick = CELL
     return {
         "T8-S3 envelope": pcb,
         "right angle plug": box((28, 40), (28, 40), (10.6, 16.6)),
         "USB socket": box((USB_X - 7, USB_X + 7), (34, RIM), (USB_Z - 4, USB_Z + 4))
         + box((USB_X - 13, USB_X + 13), (RIM - 2, RIM), (USB_Z - 4, USB_Z + 4)),
-        "cell dummy": box((-16, -16 + length), (19, 19 + width), (33, 33 + thick)),
+        "cell dummy": cell_dummy(),
         "amplifier": parts.amplifier(RIM),
     }
 
 
 def validate(fixed, moving):
     problems = []
+    # Check extra clearance in motion without inflating the drawing or the print gauge.
+    moving = {**moving, "cell dummy": cell_dummy(margin=0.5, above=2)}
     for name, part in moving.items():
         for other, obstacle in fixed.items():
             for distance in range(0, 37, 3):
@@ -146,8 +165,12 @@ def main():
     problems += check.dock({"body": fixed["body"], "back": moving["back"]}, case.dock())
     with tempfile.TemporaryDirectory() as temp:
         files = {}
-        for name, part in (("back", moving["back"]), ("usb_coupon", coupon())):
-            flat = on_bed(part, case.BACK_DOWN)
+        for name, part, turn in (
+            ("back", moving["back"], case.BACK_DOWN),
+            ("usb_coupon", coupon(), case.BACK_DOWN),
+            ("lp503562_dummy", moving["cell dummy"], Rot(0, 0, 0)),
+        ):
+            flat = on_bed(part, turn)
             path = Path(temp) / f"yamper_v2_{name}.stl"
             export_stl(flat, path, tolerance=0.03, angular_tolerance=0.2)
             mesh = trimesh.load(path)
