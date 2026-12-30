@@ -132,12 +132,22 @@ def test_ringing_alert_label_is_private(tmp_path):
                 if "ring" in browser.open(sealed):
                     break
             assert browser.open(sealed)["ring"] == "Drink water"
-            await device.send("panel 55 0 70 0 0 1 0")
+            await device.send("ring OVER HERE!")
             for _ in range(4):
-                cleared = browser.open(json.loads(await home.recv())["p"])
-                if "ring" not in cleared:
+                if json.loads(await home.recv()).get("l", {}).get("doing") == "find":
                     break
-            assert "ring" not in cleared
+            else:
+                raise AssertionError("find never surfaced on the dashboard")
+            await device.send("panel 55 0 70 0 0 1 0")
+            doing, cleared = "find", {}
+            for _ in range(4):
+                packet = json.loads(await home.recv())
+                doing = packet.get("l", {}).get("doing", doing)
+                if "p" in packet:
+                    cleared = browser.open(packet["p"])
+                if not doing and "ring" not in cleared:
+                    break
+            assert not doing and "ring" not in cleared
 
     asyncio.run(run())
 

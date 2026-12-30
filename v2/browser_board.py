@@ -45,7 +45,13 @@ async def run(site: Site) -> None:
                     turn += 1
                     await board.send(f"typed {turn} {line.split()[1]} 0 55 0 70 -")
                 elif line.startswith("adjust "):
-                    await board.send(f"applied {line.split()[1]}")
+                    number, field = line.split()[1:3]
+                    await board.send(f"applied {number}")
+                    if field == "find":
+                        await board.send("panel 55 0 70 0 0 6 0 0 60 300 v2")
+                        await board.send("ring OVER HERE!")
+                    elif field == "hush":
+                        await board.send("panel 55 0 70 0 0 1 0 0 60 300 v2")
                 elif line.startswith("error "):
                     raise AssertionError("Failed local question")
 

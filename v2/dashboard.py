@@ -271,6 +271,8 @@ class Dashboard:
         self.live = {
             "eyes": [name, persona.EMOTIONS[emotion], {}],
             "light": int(name == "listening"),
+            # The site merges live fields; "" clears a finished find.
+            "doing": "find" if name == "alarm" and self.ringing == "OVER HERE" else "",
         }
         self.dirty = True
 
@@ -281,6 +283,8 @@ class Dashboard:
 
     def ring(self, label: str) -> None:
         self.ringing = label.removesuffix("!")
+        if self.ringing == "OVER HERE" and self.live.get("eyes", [""])[0] == "alarm":
+            self.live["doing"] = "find"
         self.dirty = True
 
     async def pair(self, active: bool) -> None:
