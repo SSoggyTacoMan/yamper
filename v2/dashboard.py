@@ -109,6 +109,7 @@ class Site:
             and type(saved.get("paired")) is bool
             and type(saved.get("wiped", False)) is bool
             and ("met" not in saved or type(saved["met"]) is int)
+            and ("talks" not in saved or type(saved["talks"]) is int)
             and ("ticket" not in saved or re.fullmatch("[a-f0-9]{32}", str(saved["ticket"])))
         ):
             raise ValueError("Invalid V2 household identity.")
@@ -192,6 +193,9 @@ class Dashboard:
         self.loop = asyncio.get_running_loop()
         self.store = site.store()
         self.identity = site.identity()
+        talks = self.identity.get("talks", 0)
+        if type(talks) is int and talks > 0:
+            pup.talks = talks
         self.memory_dir = pup.profile.path.parent if pup.profile else None
         site.check_cleanup(self.identity, self.memory_dir)
         self.requested = asyncio.Event()
@@ -289,6 +293,9 @@ class Dashboard:
             self.dirty = True
 
     def done(self) -> None:
+        if self.identity.get("met") and self.identity.get("talks") != self.pup.talks:
+            self.identity["talks"] = self.pup.talks
+            self.store.save(self.identity)
         if not self.doing:
             return
         self.doing = ""

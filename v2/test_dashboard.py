@@ -335,6 +335,27 @@ def test_fresh_during_transcription_does_not_relearn_forgotten_name(tmp_path):
     assert not Companion(tmp_path).settings.owner_name
 
 
+def test_together_count_survives_a_bridge_restart(tmp_path):
+    site = Site("https://example.org", tmp_path, share_memory=True)
+    site.store().save(
+        {
+            "id": "a" * 24,
+            "secret": "b" * 43,
+            "paired": True,
+            "met": 100,
+            "talks": 7,
+            "origin": "https://example.org",
+        }
+    )
+
+    async def check():
+        pup = Companion(tmp_path)
+        dashboard = Dashboard(site, Mock(), pup)
+        assert pup.talks == 7 and dashboard.private()["together"] == [100, 7]
+
+    asyncio.run(check())
+
+
 def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
     ai = provider("How big is it?")
     ai.stream.side_effect = [iter(["[happy] A planet."]), iter(["Smaller than Earth."])]
@@ -378,6 +399,8 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             after = await chat()
             assert after["c4"][1] == "Smaller than Earth."
             assert after["together"][1] == 2
+            await asyncio.sleep(0)
+            assert json.loads((tmp_path / "v2-household.json").read_text())["talks"] == 2
             assert ai.stream.call_args.args[0][2]["content"] == "A planet."
             assert await typed(3, "Repeat", aloud=True) == ["face 3 1", "speaking 3"]
             assert (await chat())["c6"][1] == "Smaller than Earth."
