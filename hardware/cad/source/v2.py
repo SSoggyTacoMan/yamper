@@ -5,6 +5,7 @@ import itertools
 import tempfile
 from pathlib import Path
 
+import breakout
 import case
 import check
 import direct
@@ -194,7 +195,7 @@ def installation(drawer, gauge):
     return problems
 
 
-def validate(fixed, moving):
+def validate(fixed, moving, *, module=False):
     problems = []
     # Check extra clearance in motion without inflating the drawing or the print gauge.
     if "cell dummy" in moving:
@@ -229,9 +230,24 @@ def validate(fixed, moving):
                 problems.append(f"Side cable has less than 0.75 mm clearance to {name}")
         knob = fixed["knob"]
         if check.overlap(knob, fixed["encoder"]) > 0.01:
-            problems.append("D-shaft does not fit the knob")
-        if check.overlap(Pos(0, 0, -0.8) * knob, fixed["body"]) > 0.01:
+            problems.append("Shaft does not fit the knob")
+        pressed = Pos(0, 0, -breakout.PRESS) * knob
+        if check.overlap(pressed, fixed["body"]) > 0.01:
             problems.append("Knob hits well during press")
+        if module:
+            if check.overlap(pressed, fixed["encoder"]) > 0.01:
+                problems.append("Breakout knob bottoms out on the bushing or nut")
+            # Insert the dial without the cap or nut, then lift into the panel hole.
+            hardware = breakout.encoder(nut=False)
+            for dy, dz in [(d, -22) for d in range(26, 0, -1)] + [(0, z) for z in range(-22, 1)]:
+                insert = Pos(0, dy, dz) * hardware
+                for name, part in fixed.items():
+                    if name not in ("encoder", "knob") and check.overlap(insert, part) > 0.01:
+                        problems.append(f"Breakout hits {name} at Y+{dy}, Z{dz} during insertion")
+                        break
+                else:
+                    continue
+                break
         for dy, dz in itertools.product((-0.7, 0.7), repeat=2):
             cable = Pos(0, dy, dz) * hood
             for part in (fixed["body"], moving["back"]):
@@ -275,7 +291,9 @@ def assembly(components):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--direct-only", action="store_true", help="only export side USB files")
+    exports = parser.add_mutually_exclusive_group()
+    exports.add_argument("--direct-only", action="store_true", help="only export side USB files")
+    exports.add_argument("--breakout-only", action="store_true", help="only export module variant")
     parser.add_argument(
         "--render-to", type=Path, help="write unturned direct USB parts for Blender"
     )
@@ -306,11 +324,21 @@ def main():
     heads = check.screws()
     gauge = direct.board_gauge()
     problems = installation(drawer["back"], gauge)
-    for name, front, rear in (("dock", fixed, moving), ("direct", bench, drawer)):
+    modules = breakout.front(bench)
+    for name, front, rear in (
+        ("dock", fixed, moving),
+        ("direct", bench, drawer),
+        ("breakout", modules, drawer),
+    ):
         screw = heads["back"]["amp screw 0"]
-        if name == "direct":
+        screws = heads["body"].copy()
+        if name != "dock":
             screw = Pos(0, direct.AMP_SHIFT, 0) * screw
-        issues = validate({**front, **heads["body"]}, {**rear, "amp screw": screw})
+        if name == "breakout":
+            screws["mic screw 0"] = Pos(0, breakout.MIC_LIFT, 0) * screws["mic screw 0"]
+        issues = validate(
+            {**front, **screws}, {**rear, "amp screw": screw}, module=name == "breakout"
+        )
         problems.extend(f"{name}: {issue}" for issue in issues)
     problems += check.dock({"body": fixed["body"], "back": moving["back"]}, case.dock())
     plugged = {**bench, **drawer, "side plug": direct.plug()}
@@ -328,6 +356,9 @@ def main():
             ("direct_face_gauge", case.fit_test(bench["body"]), case.FACE_DOWN),
             ("direct_controls", direct.controls_gauge(), Rot(0, 0, 0)),
             ("ec11_knob", bench["knob"], case.PARTS["knob"][1]),
+            ("breakout_body", modules["body"], case.FACE_DOWN),
+            ("breakout_controls", breakout.controls_gauge(modules["body"]), Rot(180, 0, 0)),
+            ("breakout_mic", breakout.mic_gauge(modules["body"]), case.FACE_DOWN),
         ):
             flat = on_bed(part, turn)
             path = Path(temp) / f"yamper_v2_{name}.stl"
@@ -355,16 +386,20 @@ def main():
                 )
         if not args.check:
             for filename, shape in files.items():
+                if args.breakout_only and not filename.startswith("yamper_v2_breakout"):
+                    continue
                 if args.direct_only and not filename.startswith(
-                    ("yamper_v2_direct", "yamper_v2_ec11")
+                    ("yamper_v2_direct", "yamper_v2_ec11", "yamper_v2_breakout")
                 ):
                     continue
                 (CAD / "stl" / filename).write_bytes((Path(temp) / filename).read_bytes())
                 write_step(shape, filename.replace(".stl", ".step"))
-            layout.export(CAD / "print-plates" / "yamper_v2_direct_back_and_clamps.stl")
-            if not args.direct_only:
-                write_step(assembly({**fixed, **moving}), "yamper_v2_fit.step")
-            write_step(assembly(plugged), "yamper_v2_direct_fit.step")
+            if not args.breakout_only:
+                layout.export(CAD / "print-plates" / "yamper_v2_direct_back_and_clamps.stl")
+                if not args.direct_only:
+                    write_step(assembly({**fixed, **moving}), "yamper_v2_fit.step")
+                write_step(assembly(plugged), "yamper_v2_direct_fit.step")
+            write_step(assembly({**plugged, **modules}), "yamper_v2_breakout_fit.step")
     print("V2 envelope, drawer travel, dock, USB plug and mesh checks passed.")
 
 

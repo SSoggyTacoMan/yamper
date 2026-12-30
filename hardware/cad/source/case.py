@@ -142,7 +142,7 @@ def mouth():
     return slots
 
 
-def body() -> Part:
+def body(*, breakout=False) -> Part:
     shell = slab(outline(), (0, RIM))
     shell = chamfer(shell.faces().sort_by(Axis.Y)[0].edges(), 3.0)
     part = shell - slab(outline(WALL), (FACE, RIM + 1))
@@ -184,11 +184,13 @@ def body() -> Part:
         part -= rod(SCREW, (FACE + 0.6, SPEAKER_CLAMP_Y + 1), x, z)
     part -= slab(mouth(), (-1, FACE + 0.01))
 
-    part = _microphone(part)
+    if not breakout:
+        part = _microphone(part)
 
     # Button in the top, and four shallow places for rubber feet.
     part -= Pos(0, BUTTON_Y, H - WALL - 1) * extrude(Circle(8.15), WALL + 2)
-    part = _dial(part)
+    if not breakout:
+        part = _dial(part)
     for x in (-29, 29):
         for y in (12, RIM - 9):
             part -= Pos(x, y, -0.01) * extrude(Circle(4.3), 0.7)
