@@ -41,7 +41,7 @@ try { S.id = localStorage.getItem('yamper'); } catch { /* a private window */ }
 
 // What Yamper says about itself, and what is still waiting for it
 const Y = () => home?.yampers.get(S.id), away = () => !Y()?.online;
-const v2 = () => Y()?.s.version === 'esp32-v2', boardControls = () => Y()?.s.idle_dim_seconds != null;
+const v2 = () => Y()?.s.version === 'esp32-v2', boardControls = () => Y()?.s.idle_dim_seconds != null, charge = () => v2() ? Y()?.secret.battery : real('battery');
 const memoryAvailable = () => !away() && (!v2() || Y().secret.share_memory === true);
 const chatAvailable = () => !v2() || Array.isArray(Y().secret.lines);
 const alerts = () => v2() ? Y().secret.timers : real('timers');
@@ -61,7 +61,7 @@ function ago(t) {
 function now() {
   if (S.first) return { eyes: { email: ['speaking', 'happy'], mail: ['speaking', 'curious'], invited: ['speaking', 'excited'], hello: ['speaking', 'excited'], awake: ['waking'], wifi: ['wifi_setup'], code: S.found === 'ask' ? ['press_dial'] : S.found === 'pick' ? ['speaking', 'curious'] : ['words', '', { left: S.eyes.slice(0, 2) || '??', right: S.eyes.slice(2) || '??' }] }[S.step] || eyes(), tone: '', title: '' };
   const y = Y(); if (!y) return { eyes: ['off'], tone: '', title: '' };
-  const n = name(), e = eyes(), said = y.secret.say, low = !real('plugged') && real('battery') != null && real('battery') <= 20;
+  const n = name(), e = eyes(), said = y.secret.say, low = !real('plugged') && charge() != null && charge() <= 20;
   if (!home.connected) return { eyes: ['off'], tone: 'off', title: 'Connecting again', text: 'Is your own internet working?' };
   if (y.leaving && v2()) return { eyes: e, tone: 'off', title: 'Waiting for confirmation', text: 'On the board, choose Wipe in the dial menu and hold the dial for 2.5 seconds.' };
   if (y.leaving) return { eyes: e, tone: 'off', title: 'Saying goodbye', text: y.online ? 'It’s wiping itself now' : `It wipes itself as soon as it’s back. Last seen ${ago(y.seen)}.` };
@@ -75,7 +75,7 @@ function now() {
   if (busy || e[0] === 'thinking') return { eyes: e, tone: 'think', title: busy || 'Hmm, let me think', text: esc(y.live.doing || 'One moment'), act: ['hush', 'Stop'] };
   if (said) return { eyes: e, tone: 'talk', title: 'Talking', text: `“${esc(said)}”`, act: ['hush', 'Stop'] };
   if (real('asleep')) return { eyes: e, tone: 'night', title: 'Fast asleep', text: 'Alarms still go off', act: ['wake', 'Wake up'] };
-  if (low) return { eyes: e, tone: 'low', title: 'Getting hungry', text: `${real('battery')}% left. Plug it in soon.` };
+  if (low) return { eyes: e, tone: 'low', title: 'Getting hungry', text: `${charge()}% left. Plug it in soon.` };
   const love = e[0] === 'speaking' && e[1] === 'love' ? 'love' : '';
   if (y.s.ai === false) return { eyes: e, tone: love, title: `${n} needs a brain`, text: v2() ? 'It echoes for now. Start the bridge with --live to give it one.' : 'Connect ChatGPT or OpenRouter, and you can chat', act: v2() ? ['brain', 'How?'] : ['brain', 'Connect'] };
   if (real('plan_full') && thinks()) return { eyes: e, tone: love, title: 'That was a lot of talking', text: 'You reached a limit of your ChatGPT plan', act: ['usage', 'Manage usage'] };
@@ -112,9 +112,9 @@ function stage() {
   if (html !== said) $('#say').innerHTML = said = html; paint(n.tone); document.body.classList.toggle('first', S.first);
   const who = $('#who'); who.hidden = S.first || !Y();
   // Only when it is really different: Safari loses a click when the button changes under the finger.
-  if (name() !== called) who.innerHTML = (called = name()) + I('down'); const b = real('battery');
-  const volts = v2() && Y().secret.battery_mv ? (Y().secret.battery_mv / 1000).toFixed(2) : '';
-  const battery = volts ? `<span aria-label="Battery ${volts} volts">${I('bat')}${volts} V</span>` : b == null ? '' : `<span aria-label="Battery ${b}%${real('plugged') ? ', charging' : ''}">${I('bat')}${b}%</span>`;
+  if (name() !== called) who.innerHTML = (called = name()) + I('down'); const b = charge();
+  const volts = v2() && Y().secret.battery_mv ? ` · ${(Y().secret.battery_mv / 1000).toFixed(2)} V` : '';
+  const battery = b == null && !volts ? '' : `<span aria-label="Battery${b != null ? ` ${b}%` : ''}${volts ? volts.slice(3) : ''}${real('plugged') ? ', charging' : ''}">${I('bat')}${b != null ? `${b}%` : ''}${volts}</span>`;
   const facts = away() || S.first ? '' : `${battery}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
   if (facts !== about) $('#facts').innerHTML = about = facts; $('#stage').classList.toggle('short', !S.first && S.page !== 'home' && !n.act); pose(n);
 }
