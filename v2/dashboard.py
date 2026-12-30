@@ -498,6 +498,8 @@ class Dashboard:
             result.update(self.pup.private_fields())
         if self.pup.battery_mv:
             result["battery_mv"] = self.pup.battery_mv
+            # Single-cell Li-ion: ~4.2 V full, ~3.4 V empty.
+            result["battery"] = round(min(100, max(0, (self.pup.battery_mv - 3400) / 8)))
         if self.identity.get("met"):
             result["together"] = [self.identity["met"], self.pup.talks]
         if self.ringing:

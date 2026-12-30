@@ -94,7 +94,9 @@ def test_optional_battery_reading_and_disconnect(tmp_path):
             assert "battery_mv" not in browser.open(json.loads(await home.recv())["p"])
             await device.send("battery 3820")
             update = json.loads(await home.recv())
-            assert "s" not in update and browser.open(update["p"])["battery_mv"] == 3820
+            assert "s" not in update
+            sealed = browser.open(update["p"])
+            assert sealed["battery_mv"] == 3820 and sealed["battery"] == 52
             await record(device, 1)
             await receive(device, 1)
             assert "3.82 volts" in ai.speak.call_args.args[0]
