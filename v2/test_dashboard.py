@@ -227,6 +227,34 @@ def test_dial_volume_turn_shows_the_level_briefly(tmp_path):
     asyncio.run(run())
 
 
+def test_a_running_timer_counts_down_on_the_eyes(tmp_path):
+    async def run():
+        async with (
+            lab(tmp_path, share_timers=True) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await watch(home)
+            await device.send("panel 55 0 70 0 0 1 0")
+            for _ in range(4):
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                    break
+            await device.send("agenda 8 300 t300:746561")
+            for _ in range(6):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "timer":
+                    break
+            assert 295 < eyes[2]["seconds"] <= 300
+            await device.send("agenda 9 0 -")
+            for _ in range(6):
+                eyes = json.loads(await home.recv()).get("l", {}).get("eyes")
+                if eyes and eyes[0] == "idle":
+                    break
+            assert eyes[0] == "idle"
+
+    asyncio.run(run())
+
+
 def test_activity_label_reaches_watchers_and_clears(tmp_path):
     def searching(recording, context):
         yield Command("work", "Searching the web")

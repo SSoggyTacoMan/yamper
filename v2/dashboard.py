@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import secrets
 from collections.abc import Awaitable, Callable
@@ -297,7 +298,27 @@ class Dashboard:
         if sound_changed and seen and name not in ("listening", "alarm") and not self.menu_view:
             self.level_until = self.loop.time() + 1
             self.live["eyes"] = ["muted" if muted else "level", self.face[1], {"percent": volume}]
+        self.timer_eyes()
         self.dirty = True
+
+    def timer_eyes(self) -> None:
+        """The board counts down its next alert on the eyes; the site counts down itself."""
+        if not self.live or self.menu_view or self.level_until:
+            return
+        name, mood = self.face
+        if self.live["eyes"][0] not in (name, "timer"):
+            return
+        if name not in ("idle", "offline", "error"):
+            if self.live["eyes"][0] == "timer":
+                self.live["eyes"] = [name, mood, {}]
+            return
+        remaining = min(
+            (due - self.pup.clock.time() for _, due in self.alerts.values()), default=None
+        )
+        if remaining and remaining > 0:
+            self.live["eyes"] = ["timer", mood, {"seconds": math.ceil(remaining)}]
+        elif self.live["eyes"][0] == "timer":
+            self.live["eyes"] = [name, mood, {}]
 
     def menu(self, shown: tuple[int, int, str] | None) -> None:
         self.menu_view = (
@@ -317,6 +338,8 @@ class Dashboard:
                 self.face[1],
                 self.menu_view or {},
             ]
+        if shown is None:
+            self.timer_eyes()
         self.dirty = True
 
     def wifi(self, name: str) -> None:
@@ -481,6 +504,8 @@ class Dashboard:
         first = secrets.randbelow(999_999_990) + 1
         now = self.pup.clock.time()
         self.alerts = {first + i: (slot, now + slot.seconds) for i, slot in enumerate(slots)}
+        self.timer_eyes()
+        self.dirty = True
 
     async def change_alert(self, number: int, message: dict[str, Any]) -> None:
         if self.agenda_revision is None or not 0 < number < 2**31:
@@ -831,6 +856,7 @@ class Dashboard:
                                 self.face[1],
                                 self.menu_view or {},
                             ]
+                            self.timer_eyes()
                             self.dirty = True
                     current = self.private() if self.watch else None
                     if self.dirty or (self.watch and private != current):
