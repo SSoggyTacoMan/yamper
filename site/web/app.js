@@ -532,5 +532,5 @@ function graphics() {
 }
 Promise.resolve().then(graphics).then(() => import('./model.js')).then(({ Model }) => {
   model = new Model($('#view'), face, { body: real('case_color'), dial: real('dial_color') }); globalThis.yamper.model = model; shade = '';
-  let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); act('pet'); };
+  let last = 0; model.onpoke = () => { if (!home || away() || S.first || Date.now() - last < 2500) return; last = Date.now(); model.jump(); act('pet').catch(() => { /* the board can refuse while a menu is open */ }); };
 }).catch(() => { const v = $('#view'); v.replaceChildren(...face.canvases); v.classList.add('flat'); const t0 = performance.now(); setInterval(() => face.frame((performance.now() - t0) / 1000), 50); }).finally(() => { $('#boot').classList.add('gone'); stage(); });
