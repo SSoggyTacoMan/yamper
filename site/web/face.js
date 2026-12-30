@@ -51,6 +51,7 @@ export class Face {
   }
   set(state, mood = 'neutral', data = {}) {
     if (state !== this.state || state === 'timer' && data.seconds !== this.data.seconds) this.since = this.last;
+    if (state === 'offline') state = 'off';
     if (!STATES[state] && !SCREENS[state]) state = 'idle'; if (!MOODS[mood]) mood = 'neutral';
     Object.assign(this, { state, mood, data });
   }
