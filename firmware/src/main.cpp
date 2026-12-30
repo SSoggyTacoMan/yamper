@@ -272,6 +272,7 @@ void offline() {
     batterySent = false;
 #endif
     agendaSent = false;
+    ringSent = false;
     panel.wipeRequested = false;
     if (panel.mode == Controls::Pairing || panel.mode == Controls::Erase) panel.dismiss();
     followUps.stop();
