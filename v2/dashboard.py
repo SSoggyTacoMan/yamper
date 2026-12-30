@@ -681,7 +681,15 @@ class Dashboard:
                 if self.interrupt:
                     await self.interrupt()
                 await self.answer(number)
-            elif self.extended and action in ("sleep", "wake", "hush", "find", "pet", "restart", "cheer"):
+            elif self.extended and action in (
+                "sleep",
+                "wake",
+                "hush",
+                "find",
+                "pet",
+                "restart",
+                "cheer",
+            ):
                 if action == "hush":
                     await self.adjust("hush", number, 1)
                 elif action in ("find", "pet", "restart", "cheer"):
