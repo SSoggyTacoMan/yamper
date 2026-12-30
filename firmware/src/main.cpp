@@ -36,7 +36,7 @@ struct Face {
     int seconds = 0, count = 0;
     Schedule::Entry alert{};
     bool syncing = false;
-    uint32_t petAt = 0;
+    uint32_t petAt = 0, cheerAt = 0;
     Controls::Item item = Controls::Timer;
     int value = 0;
     bool heard = false;
@@ -185,6 +185,7 @@ void drawEye(Adafruit_SH1106G &eye, Face f, int frame, bool showVolume, bool lef
         int index = f.state == State::Speaking ? f.emotion :
                     f.state == State::Listening ? listenEye :
                     f.state == State::Thinking ? f.activity :
+                    millis() - f.cheerAt < 1600 ? 2 :
                     millis() - f.petAt < 4000 ? 3 : idleEye;
         const uint8_t *bitmap = index < emotions
             ? eyes + (index * 4 + 2 * f.loud + !left) * 1024
@@ -493,7 +494,7 @@ void onPacket(transport::Packet &packet) {
                 bool accepted = panel.adjust(key, value);
                 if (!accepted && panel.remote(key, value, millis())) {
                     // Wake never opens or interrupts the mic. A pet just shows eyes.
-                    if (value && strcmp(key, "pet")) interruptTurn();
+                    if (value && strcmp(key, "pet") && strcmp(key, "cheer")) interruptTurn();
                     accepted = true;
                 }
                 if (accepted) panel.rest(millis(), true);
@@ -603,18 +604,36 @@ struct Button {
 Button talk(talkPin), mute(mutePin);
 
 // A short, tapered 1 kHz alert repeated once a second. No network or audio file needed.
+static const int wave[] = {0, 1531, 2828, 3696, 4000, 3696, 2828, 1531,
+                           0, -1531, -2828, -3696, -4000, -3696, -2828, -1531};
+
 void alert(uint32_t now) {
     static uint32_t last = 0;
     if (!audioReady || panel.muted || now - last < 20) return;
     uint32_t offset = (now - panel.rangAt) % 1000;
     if (offset >= 200) return;
     last = now;
-    static const int wave[] = {0, 1531, 2828, 3696, 4000, 3696, 2828, 1531,
-                               0, -1531, -2828, -3696, -4000, -3696, -2828, -1531};
     int gain = panel.volume * panel.volume;
     int fade = min(int(offset + 20), 200 - int(offset));
     for (int i = 0; i < samples; i++) {
         int value = wave[i % 16] * gain / 10000 * fade / 100;
+        stereo[2 * i] = stereo[2 * i + 1] = value * 65536;
+    }
+    size_t written;
+    i2s_write(audio, stereo, sizeof(stereo), &written, pdMS_TO_TICKS(20));
+}
+
+// A rising two-note success chirp, 320 ms, reusing the same wave table.
+void chirp(uint32_t now) {
+    static uint32_t last = 0;
+    uint32_t offset = now - panel.cheerAt;
+    if (!audioReady || panel.muted || offset >= 320 || now - last < 20) return;
+    last = now;
+    int gain = panel.volume * panel.volume;
+    int fade = min(100, min(int(offset) + 20, 320 - int(offset)));
+    for (int i = 0; i < samples; i++) {
+        int step = offset < 160 ? i : i * 4 / 3;
+        int value = wave[step % 16] * gain / 10000 * fade / 100;
         stereo[2 * i] = stereo[2 * i + 1] = value * 65536;
     }
     size_t written;
@@ -672,7 +691,9 @@ void panelStatus(uint32_t now) {
     if (panel.mode == Controls::Ring) state = 6;
     else if (face.state == State::Thinking && face.activity > sleepEye)
         state = 6 + face.activity - sleepEye;
-    int emotion = face.state == State::Idle && now - face.petAt < 4000 ? 3 : face.emotion;
+    int emotion = face.state == State::Idle
+                      ? (now - face.cheerAt < 1600 ? 2 : now - face.petAt < 4000 ? 3 : face.emotion)
+                      : face.emotion;
     snprintf(current, sizeof(current), "panel %d %d %d %d %d %d %d %d %lu %lu v2", panel.volume,
              int(panel.muted), panel.brightness, int(panel.talkMode), int(panel.asleep),
              state, emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
@@ -771,6 +792,9 @@ void controls() {
             i2s_zero_dma_buffer(audio);
         }
     }
+    if (panel.cheerAt && panel.mode == Controls::Normal && face.state == State::Idle) {
+        chirp(now);
+    }
     if (panel.mode == Controls::Pairing && face.mode != Controls::Pairing) {
         strcpy(face.code, dashboard ? "WAIT" : "OFF");
         if (dashboard) report("pair");
@@ -783,11 +807,13 @@ void controls() {
                 panel.item == Controls::Follow ? int(panel.followUps) : panel.brightness;
     if (face.count != panel.count || face.syncing != syncing || face.wipe != panel.wipeRequested ||
         face.item != panel.item || face.value != value || face.petAt != panel.petAt ||
+        face.cheerAt != panel.cheerAt ||
         face.mode != panel.mode || face.seconds != seconds || face.muted != panel.muted ||
         face.volume != panel.volume || face.brightness != panel.contrast() ||
         face.asleep != panel.asleep) {
         face.wipe = panel.wipeRequested;
         face.petAt = panel.petAt;
+        face.cheerAt = panel.cheerAt;
         face.count = panel.count;
         face.alert = panel.ringing;
         face.syncing = syncing;

@@ -24,7 +24,7 @@ struct Controls : Schedule {
     uint32_t dimSeconds = 60, sleepSeconds = 300;
     bool dimmed = false;
     int choice = 60;
-    uint32_t rangAt = 0, petAt = 0;
+    uint32_t rangAt = 0, petAt = 0, cheerAt = 0;
 
     bool set(uint32_t now, int seconds) {
         if (seconds && (running() || !add(now, seconds))) return false;
@@ -86,6 +86,11 @@ struct Controls : Schedule {
         // Love eyes for a few seconds; the face task times the window.
         if (!strcmp(key, "pet") && level == 1 && mode == Normal) {
             petAt = now;
+            return true;
+        }
+        // Excited eyes and a two-tone chirp; the face task times the window.
+        if (!strcmp(key, "cheer") && level == 1 && mode == Normal) {
+            cheerAt = now;
             return true;
         }
         return false;

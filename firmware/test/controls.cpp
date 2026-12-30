@@ -114,8 +114,11 @@ int main() {
     assert(rest.mode == Controls::Normal);
     assert(!rest.remote("pet", 0, 4500));
     assert(rest.remote("pet", 1, 4600) && rest.petAt == 4600);
+    assert(rest.remote("cheer", 1, 4650) && rest.cheerAt == 4650);
+    assert(!rest.remote("cheer", 0, 4651));
     rest.mode = Controls::Menu;
     assert(!rest.remote("find", 1, 4700) && !rest.remote("pet", 1, 4700));
+    assert(!rest.remote("cheer", 1, 4700));
     assert(rest.mode == Controls::Menu);
     rest.mode = Controls::Normal;
 

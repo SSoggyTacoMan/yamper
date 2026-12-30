@@ -568,6 +568,10 @@ def test_extended_panel_actions_wait_for_board_and_never_publish_labels(tmp_path
             assert await device.recv() == "adjust 7 pet 1"
             await device.send("refused 7")
             assert json.loads(await home.recv())["a"][0]["no"]
+            await home.send('{"t":"do","n":9,"do":"cheer"}')
+            assert await device.recv() == "adjust 9 cheer 1"
+            await device.send("applied 9")
+            assert json.loads(await home.recv())["a"] == [{"n": 9}]
             await home.send('{"t":"do","n":8,"do":"restart"}')
             assert await device.recv() == "adjust 8 restart 1"
             await device.send("applied 8")

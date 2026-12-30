@@ -279,7 +279,7 @@ async function picked(face) {
   try { return joined((await ask('pair/face', { face })).id); } catch (e) { DO.type(); hint(e.message, 1); }
 }
 function joined(id) { choose(id); S.eyes = ''; S.found = 'none'; S.step = 'colours'; feel({ jump: 1 }); setup(); }
-const cheer = () => { if (!away() && !v2()) home.act(S.id, 'cheer').catch(() => { /* an older Yamper cannot */ }); };
+const cheer = () => { if (!away()) home.act(S.id, 'cheer').catch(() => { /* an older Yamper cannot */ }); };
 function setup(calm) {
   S.first = true; stage(); main.classList.remove('sk'); main.removeAttribute('aria-busy'); main.classList.toggle('calm', !!calm); const at = ORDER.indexOf(S.step), parts = STEPS[S.step]();
   const html = `<div class="ask s-${S.step}">${at < 0 ? '' : `<div class="steps" role="img" aria-label="Step ${at + 1} of ${ORDER.length}">${ORDER.map((_, i) => `<i class="${i <= at ? 'on' : ''} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`}${parts.filter(Boolean).map((h, i) => h.replace(/^<(\w+)/, `<$1 style="--d:${i + 1}"`)).join('')}</div>`, page = $('.ask', main);
