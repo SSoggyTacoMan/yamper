@@ -274,6 +274,11 @@ class Dashboard:
         }
         self.dirty = True
 
+    def wifi(self, name: str) -> None:
+        if self.state.get("wifi") != name:
+            self.state["wifi"] = name
+            self.dirty = True
+
     def ring(self, label: str) -> None:
         self.ringing = label.removesuffix("!")
         self.dirty = True

@@ -117,6 +117,12 @@ def test_ringing_alert_label_is_private(tmp_path):
         ):
             home = await pair(device, connections)
             browser = await watch(home)
+            await device.send("wifi HomeNet-5G")
+            for _ in range(4):
+                if json.loads(await home.recv()).get("s", {}).get("wifi") == "HomeNet-5G":
+                    break
+            else:
+                raise AssertionError("wifi name never reached the site")
             await device.send("ring Drink water!")
             await device.send("panel 55 0 70 0 0 6 0")
             for _ in range(4):

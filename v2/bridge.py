@@ -342,6 +342,10 @@ async def session(
             if message.startswith("agenda ") and dashboard:
                 dashboard.agenda(message)
                 continue
+            if network := re.fullmatch(r"wifi ([ -~]{1,32})", message):
+                if dashboard:
+                    dashboard.wifi(network[1])
+                continue
             if ringing := re.fullmatch(r"ring ([ -~]{1,30})", message):
                 if dashboard:
                     dashboard.ring(ringing[1])
