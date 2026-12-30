@@ -509,6 +509,8 @@ class Dashboard:
                 self.lines.clear()
             result["lines"] = [n for n, _, _ in self.lines]
             result.update({f"c{n}": [who, text] for n, who, text in self.lines})
+            if self.live.get("eyes", [""])[0] == "speaking" and self.pup.last_reply:
+                result["say"] = self.pup.last_reply[:200]
         if self.agenda_revision is not None:
             result["timers"] = [
                 [key, slot.kind, due, slot.kind == "timer"]

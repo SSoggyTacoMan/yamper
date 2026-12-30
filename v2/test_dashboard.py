@@ -336,6 +336,10 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             assert await typed(4, "Forget everything", "say") == ["speaking 4"]
             assert ai.speak.call_args.args[0] == "Forget everything"
             assert ai.transcribe.call_count == 1
+            await device.send("panel 55 0 70 0 0 4 0 1 60 300 v2")
+            assert (await chat())["say"] == "Smaller than Earth."
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            assert "say" not in await chat()
             await home.send('{"t":"do","do":"fresh","n":5}')
             assert json.loads(await home.recv())["a"] == [{"n": 5}]
             cleared = await chat()

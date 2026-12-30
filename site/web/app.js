@@ -70,7 +70,7 @@ function now() {
   if (y.live.doing === 'find') return { eyes: e, tone: 'talk', title: 'Over here!', text: 'It’s making noise until you press its button', act: ['hush', 'Stop'], sway: 22 };
   if (e[0] === 'alarm') return { eyes: e, tone: 'alarm', title: y.secret.ring ? `${esc(y.secret.ring)}!` : 'Time’s up!', text: 'The timer went off just now', act: ['hush', 'Stop the alarm'], sway: 30 };
   if (e[0] === 'listening') return { eyes: e, tone: 'listen', title: 'Listening', text: 'The light on top is on while the microphone is open', act: v2() && boardControls() ? ['hush', 'Stop recording'] : undefined };
-  if (v2() && e[0] === 'speaking') return { eyes: e, tone: 'talk', title: 'Talking', text: 'Audio stays off the dashboard.', act: boardControls() ? ['hush', 'Stop'] : undefined };
+  if (v2() && e[0] === 'speaking') return { eyes: e, tone: 'talk', title: 'Talking', text: said ? `“${esc(said)}”` : 'Audio stays off the dashboard.', act: boardControls() ? ['hush', 'Stop'] : undefined };
   const busy = { searching: 'On the hunt', reading: 'Reading', writing: 'Writing it down', grooving: 'Good choice' }[e[0]];
   if (busy || e[0] === 'thinking') return { eyes: e, tone: 'think', title: busy || 'Hmm, let me think', text: esc(y.live.doing || 'One moment'), act: ['hush', 'Stop'] };
   if (said) return { eyes: e, tone: 'talk', title: 'Talking', text: `“${esc(said)}”`, act: ['hush', 'Stop'] };
