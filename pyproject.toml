@@ -29,7 +29,8 @@ ignore_missing_imports = true
 check_untyped_defs = true
 
 [tool.coverage.run]
-source = ["yamper"]
+source = ["yamper", "v2"]
+omit = ["*/test_*.py", "*/tests/*"]
 branch = true
 
 [tool.coverage.report]

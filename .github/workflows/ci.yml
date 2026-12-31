@@ -47,7 +47,16 @@ jobs:
       - name: Mypy
         run: mypy -p yamper -p v2
       - name: Pytest (hardware and network mocked)
-        run: pytest --cov=yamper --cov-report=term-missing
+        run: pytest --cov=yamper --cov=v2 --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=json:coverage.json
+      - name: Upload coverage artifacts
+        if: always() && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-py3.12
+          path: |
+            coverage.xml
+            coverage.json
+          if-no-files-found: warn
 
   site:
     # The browser check needs a graphics card, so that one runs on your own computer.
