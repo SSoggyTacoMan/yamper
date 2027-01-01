@@ -3,6 +3,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The dashboard protocol accepts printable ASCII SSIDs only. Valid WiFi names
+// outside that set stay connected but are omitted from the optional name report.
+inline bool printableSsid(const char *value) {
+    size_t length = strlen(value);
+    if (!length || length > 32) return false;
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char c = value[i];
+        if (c < 32 || c > 126) return false;
+    }
+    return true;
+}
+
 // Six NUL-padded fields, mirrored by v2/provision.py. One NVS blob keeps a
 // partial transfer or a failed validation from mixing old and new credentials.
 struct NetworkProfile {

@@ -76,7 +76,7 @@ int batteryMv = 0;
 bool batterySent = false;
 #endif
 uint32_t turn = 0;
-uint8_t soundAtStop = 0;
+uint32_t soundAtStop = 0;
 int captured = 0;
 int32_t stereo[2 * samples];
 
@@ -376,6 +376,8 @@ void endRecording(bool cancel) {
             delay(20);
         }
         if (face.state == State::Offline) return;
+        // Never acknowledge a truncated recording as a complete stop.
+        cancel = speech.overflowed() || speech.available() > 0;
     }
     setState(cancel ? State::Idle : State::Thinking);
     command(cancel ? "cancel" : "stop");
@@ -395,7 +397,17 @@ void record(bool held, bool pressed) {
     size_t bytes = 0;
     i2s_read(audio, stereo, sizeof(stereo), &bytes, 0);
     const int count = min(int(bytes / 8), maxSamples - captured);
-    for (int i = 0; i < count; ++i) speech.feed(stereo[2 * i] >> 16);
+    for (int i = 0; i < count; ++i) {
+        // Make room before feeding a full, sendable buffer. This also handles
+        // the exact sample where follow-up pre-roll becomes an active upload.
+        if (speech.available() == Speech::capacity && !sendSpeechChunk() &&
+            face.state == State::Offline) return;
+        speech.feed(stereo[2 * i] >> 16);
+        if (speech.overflowed()) {
+            endRecording(true);
+            return;
+        }
+    }
     captured += count;
     if (face.heard != speech.heard) {
         face.heard = speech.heard;
@@ -442,7 +454,7 @@ void onPacket(transport::Packet &packet) {
         else if (message == "dashboard" && transport::removable()) {
             dashboard = true;
             report("wipe-v2");
-            if (String name = transport::ssid(); name.length()) {
+            if (String name = transport::ssid(); printableSsid(name.c_str())) {
                 char network[40];
                 snprintf(network, sizeof(network), "wifi %s", name.c_str());
                 report(network);
@@ -519,12 +531,18 @@ void onPacket(transport::Packet &packet) {
             xQueueOverwrite(faces, &face);
         }
         else if (face.state == State::Thinking && message.startsWith(timerPrefix)) {
+            uint32_t now = millis();
+            if (panel.running() && !panel.remaining(now)) return;
             String duration = message.substring(timerPrefix.length());
             int seconds = duration.toInt();
-            if (duration == String(seconds)) panel.set(millis(), seconds);
+            if (duration == String(seconds)) panel.set(now, seconds);
         } else if (face.state == State::Thinking && message.startsWith("add" + id + " ")) {
-            panel.parse(millis(), message.c_str() + 4 + id.length());
+            uint32_t now = millis();
+            if (panel.running() && !panel.remaining(now)) return;
+            panel.parse(now, message.c_str() + 4 + id.length());
         } else if (face.state == State::Thinking && message.startsWith("drop" + id + " ")) {
+            uint32_t now = millis();
+            if (panel.running() && !panel.remaining(now)) return;
             String mask = message.substring(5 + id.length());
             if (mask == String(mask.toInt())) panel.drop(mask.toInt());
         } else if (face.state == State::Thinking && message.startsWith("work" + id + " ")) {
@@ -685,9 +703,11 @@ int dialStep() {
 
 void panelStatus(uint32_t now) {
     static char previous[64]{};
+    static char previousMenu[32] = "menu";
     static uint32_t reported = 0, revision = 0;
     if (!dashboard) {
         previous[0] = 0;
+        strcpy(previousMenu, "menu");
         return;
     }
     if (now - reported < 120 || !transport::audioSpace()) return;
@@ -704,7 +724,6 @@ void panelStatus(uint32_t now) {
              state, emotion, int(panel.followUps), (unsigned long)panel.dimSeconds,
              (unsigned long)panel.sleepSeconds);
     // The dial menu is mirrored to the site so watchers see the same labels.
-    static char previousMenu[32] = "menu";
     char menuLine[32];
     if (panel.mode == Controls::Menu || panel.mode == Controls::Adjust ||
         panel.mode == Controls::SetTime || panel.mode == Controls::Cancel) {
@@ -828,7 +847,7 @@ void controls() {
         if (dashboard && !ringSent) {
             ringSent = true;
             char message[40];
-            snprintf(message, sizeof(message), "ring %s", panel.ringing.label);
+            snprintf(message, sizeof(message), "ring %s", panel.ringLabel());
             report(message);
         }
     } else {
@@ -911,6 +930,9 @@ bool confirmUsb() {
 // Only the physical boot gesture opens the USB listener. A separate local
 // press commits a complete transfer. Normal operation never reads USB input.
 bool usbSetup() {
+    // Provisioning sends a 3,559-byte profile before its first reply. HWCDC
+    // defaults to 256 bytes, so allocate the queue before begin() initializes USB.
+    if (Serial.setRxBufferSize(8192) != 8192) return false;
     Serial.begin(115200);
     Serial.setTimeout(250);
     setupScreen(Setup::Wait);

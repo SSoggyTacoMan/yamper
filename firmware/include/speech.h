@@ -22,6 +22,7 @@ public:
         handsFree = automatic;
         started = now;
         heard = false;
+        overflow = false;
         write = queued = quiet = voiced = count = frames = 0;
         sum = squares = 0;
     }
@@ -42,9 +43,15 @@ public:
     }
 
     void feed(int16_t sample) {
-        buffer[write] = sample;
-        write = (write + 1) % capacity;
-        if (queued < capacity) ++queued;
+        // Pre-roll may overwrite old audio until the follow-up gate opens.
+        // After that, every queued sample is unsent: never silently replace it.
+        if ((follow && !heard) || queued < capacity) {
+            buffer[write] = sample;
+            write = (write + 1) % capacity;
+            if (queued < capacity) ++queued;
+        } else {
+            overflow = true;
+        }
         sum += sample;
         squares += int32_t(sample) * sample;
         if (++count < window) return;
@@ -70,6 +77,7 @@ public:
     }
 
     int available() const { return follow && !heard ? 0 : queued; }
+    bool overflowed() const { return overflow; }
     int16_t pop() {
         int position = (write + capacity - queued) % capacity;
         --queued;
@@ -77,12 +85,13 @@ public:
     }
     void clear() {
         write = queued = 0;
+        overflow = false;
         for (auto &value : buffer) value = 0;
     }
 
 private:
     uint32_t started = 0;
-    bool interrupted = false, handsFree = false;
+    bool interrupted = false, handsFree = false, overflow = false;
     int16_t buffer[capacity]{};
     int write = 0, queued = 0, count = 0, frames = 0, voiced = 0, quiet = 0;
     int64_t sum = 0, squares = 0, background = 0, recent[20]{};

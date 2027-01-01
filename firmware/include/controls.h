@@ -17,7 +17,7 @@ struct Controls : Schedule {
     int volume = 50;
     // Increases with every actual volume or mute change, so a delayed "sound"
     // response can be ignored even when the value returned to the earlier one.
-    uint8_t soundVersion = 0;
+    uint32_t soundVersion = 0;
     int brightness = 80;
     bool muted = false;
     bool asleep = false;
@@ -46,6 +46,11 @@ struct Controls : Schedule {
             mode = Normal;
         }
         return false;
+    }
+
+    const char *ringLabel() const {
+        if (*ringing.label) return ringing.label;
+        return ringing.kind == 'a' ? "WAKE UP!" : "TIME UP!";
     }
 
     bool editing() const { return mode != Normal && mode != Ring; }

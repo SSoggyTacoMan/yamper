@@ -122,6 +122,13 @@ int main() {
     assert(rest.mode == Controls::Menu);
     rest.mode = Controls::Normal;
 
+    assert(printableSsid("Desk"));
+    assert(printableSsid("12345678901234567890123456789012"));
+    assert(!printableSsid(""));
+    assert(!printableSsid("123456789012345678901234567890123"));
+    assert(!printableSsid("Desk\n"));
+    assert(!printableSsid("Caf\xc3\xa9"));
+
     NetworkProfile network{"Desk", "testtest", "bridge.test", "8765",
                            "01234567890123456789012345678901",
                            "-----BEGIN CERTIFICATE-----\nVGVzdA==\n-----END CERTIFICATE-----\n"};
@@ -135,6 +142,14 @@ int main() {
     assert(network.valid());
     network.host[253] = 'x';
     assert(!network.valid());
+
+    Controls labels;
+    labels.ringing.kind = 't';
+    assert(!strcmp(labels.ringLabel(), "TIME UP!"));
+    labels.ringing.kind = 'a';
+    assert(!strcmp(labels.ringLabel(), "WAKE UP!"));
+    strcpy(labels.ringing.label, "tea");
+    assert(!strcmp(labels.ringLabel(), "tea"));
 
     Controls c;
     c.dial(0, false, 1, true);
@@ -202,6 +217,9 @@ int main() {
     assert(c.sound(65, 1) && c.volume == 65 && c.muted);
     assert(!c.sound(101, 0) && !c.sound(-1, 0) && !c.sound(50, 2));
     assert(c.volume == 65 && c.muted);
+    Controls revisions;
+    for (int i = 0; i < 300; ++i) assert(revisions.sound(i % 2 ? 50 : 51, 0));
+    assert(revisions.soundVersion == 300);
     assert(c.light(30) && !c.light(0) && !c.light(101) && c.brightness == 30);
     c.asleep = true;
     tap(c, 86437000);
@@ -320,7 +338,7 @@ int main() {
     assert(speech.poll(450, true, true) == Speech::Cancel);
     speech.begin(0, Speech::Hold, false, true);
     for (int i = 0; i < Speech::rate; ++i) speech.feed(700);  // DC offset.
-    assert(!speech.heard && speech.available() == 0);
+    assert(!speech.heard && speech.available() == 0 && !speech.overflowed());
     for (int i = 0; i < 2 * Speech::window; ++i) speech.feed(i % 2 ? 1500 : -1500);
     assert(speech.heard && speech.available() == Speech::capacity);
     for (int i = 0; i < Speech::window; ++i) assert(speech.pop() == 700);
@@ -335,6 +353,16 @@ int main() {
     for (int i = 0; i < Speech::rate * 4; ++i) speech.feed(i % 2 ? 1100 : -1100);
     assert(speech.heard && speech.poll(4000, false, false) == Speech::Continue);
     assert(speech.poll(4010, true, true) == Speech::Send);
+
+    Speech upload;
+    upload.begin(0, Speech::Hold, false, false);
+    for (int i = 0; i < Speech::capacity; ++i) upload.feed(i + 1);
+    assert(!upload.overflowed() && upload.available() == Speech::capacity);
+    upload.feed(9999);
+    assert(upload.overflowed() && upload.available() == Speech::capacity);
+    for (int i = 0; i < Speech::capacity; ++i) assert(upload.pop() == i + 1);
+    upload.clear();
+    assert(!upload.overflowed() && !upload.available());
 
     FollowUps follow;
     for (int i = 0; i < FollowUps::limit; ++i) {
