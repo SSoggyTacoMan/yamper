@@ -36,7 +36,7 @@ const CHOICES = {
 const FACES = { love: 'Hearts', excited: 'Stars', dizzy: 'Swirls', cool: 'Sunglasses' }; // the same as in src/lobby.ts
 const MORE = ['people', 'household']; // pages behind Settings, which ask the server first
 const ORDER = ['awake', 'wifi', 'code', 'colours', 'name', 'brain', 'apps'], ALONE = ['email', 'mail', 'invited', 'hello', 'awake', 'wifi', 'code'];
-const S = { page: 'home', step: '', email: '', local: '', eyes: '', aloud: true, asked: '', id: null, first: false, found: 'none', typing: false, held: {}, react: null, seen: {} };
+const S = { page: 'home', step: '', email: '', local: '', eyes: '', aloud: true, asked: '', question: 0, id: null, first: false, found: 'none', typing: false, held: {}, react: null, seen: {} };
 try { S.id = localStorage.getItem('yamper'); } catch { /* a private window */ }
 
 // What Yamper says about itself, and what is still waiting for it
@@ -99,7 +99,7 @@ function paint(tone) {
   root.dataset.tone = tone; const at = tone ? read() : look, found = background(at['--stage'], at['--stage-ink'], tone === 'off' ? '#98999b' : body, dial);
   for (const v of THEMED) root.style.setProperty(v, look[v]); root.style.setProperty('--stage', found.colour); root.style.setProperty('--stage-ink', found.ink);
   const tab = $('link[rel=icon]'), drawn = 'data:image/svg+xml,' + encodeURIComponent(icon(ICON, body)); if (tab.href !== drawn) tab.href = drawn;
-  $('meta[name=theme-color]').content = found.colour; model?.paint({ body, dial });
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = found.colour; }); model?.paint({ body, dial });
 }
 function pose(n) {
   face.set(n.eyes[0], n.eyes[1] || 'neutral', n.eyes[2] || {}); face.light = .45 + real('brightness') / 182; if (!model) return;
@@ -369,7 +369,7 @@ const L = {
   deaf: () => D('It doesn’t hear me', '', steps([['ear', 'Hold the button on top while you talk. The light in it must be on.'], ['snd', 'Talk to its face, from less than two metres.'], ['tool', 'Look at the three small dots on its face. They must be open.'], ...(V('wake_word') === 'off' ? [] : [['bat', `“${WAKES[V('wake_word')] || esc(V('wake_word'))}” only works while it’s charging.`]])])),
   quiet: () => V('muted') ? D('It’s muted', 'Press the dial on top, or do it here.', '', Q('Close') + '<button class="btn" data-do="louder">Turn the sound on</button>') : V('volume') < 30 ? D('It’s very quiet', `The volume is ${V('volume')}%. Turn the dial on top to the right, or do it here.`, '', Q('Close') + '<button class="btn" data-do="louder">Make it louder</button>') : D('I can’t hear it', '', steps([['snd', 'Let it say something. Do its eyes move?'], ['wifi', 'Its eyes move, but you hear nothing? Then a wire of the speaker can be loose.']]), Q('Close') + `<button class="btn" data-do="hello" ${away() ? 'disabled' : ''}>Say something</button>`),
   strange: () => D('It says something strange', '', steps([['spark', 'It’s an AI, so it can be wrong. Check things that matter.'], ['smile', 'Does it know something wrong about you? Let it forget that, under Character.'], ['card', 'A smarter brain makes fewer mistakes. You find it under Connect.']])),
-  else: () => D('Something else', '', steps([['up', v2() ? 'Restart it: hold the dial, choose Restart, and tap to confirm. Or pick Restart above.' : 'Turn it off and on: hold the button on top for ten seconds, and then use the power button on its back.'], ['up', 'Then wait a minute. It starts by itself.'], ['tool', real('version') ? `Still wrong? Tell the person who built it. This is version ${esc(real('version'))}.` : 'Still wrong? Tell the person who built it.']])),
+  else: () => D('Something else', '', steps([['up', v2() ? 'Restart it from Settings → Care → Restart.' : 'Turn it off and on: hold the button on top for ten seconds, and then use the power button on its back.'], ['up', 'Then wait a minute. It starts by itself.'], ['tool', real('version') ? `Still wrong? Tell the person who built it. This is version ${esc(real('version'))}.` : 'Still wrong? Tell the person who built it.']])),
   asleep: () => D('Rise and shine', '', steps([['power', 'Press the button on my back briefly, let go, and then hold it.'], ['card', 'Still dark? Charge me for ten minutes with a USB-C cable.'], ['clock', 'After that, give me half a minute to wake up.']])),
   nowifi: () => D('Let’s get online', '', steps([['wifi', '“Yamper Setup” is not in the list? Wait a minute, or hold my dial and choose “WiFi setup”.'], ['page', 'No page opened? Stay on “Yamper Setup” and go to 192.168.4.1 in your browser.'], ['find', 'I only know 2.4 GHz WiFi, not 5 GHz. Most routers have both.'], ['again', 'Wrong password? Pick “Yamper Setup” again, and try once more.']])),
   help: () => D('Let’s find it', '', steps([['up', 'Is it on? Press its power button briefly, then hold it.'], ['card', 'Still dark? Charge it for ten minutes.'], ['wifi', v2() ? 'New WiFi? Plug it into a computer with USB-C and run the setup tool.' : 'New WiFi? Pick “Yamper Setup” in your phone’s WiFi list.']])),
@@ -487,13 +487,18 @@ document.addEventListener('submit', async e => {
 });
 /** Ask something from the page. The answer comes in the conversation, and out loud if you like. */
 async function question(text) {
+  const id = S.id, request = ++S.question, before = say().at(-1)?.[0] ?? 0, heard = aloud();
   S.asked = text; if (S.page !== 'chat') location.hash = 'chat'; else refresh(); main.scrollTop = 1e6;
-  try { await home.secretly(S.id, 'ask', { text, aloud: aloud() }); } catch (x) { S.asked = ''; refresh(); return oops(x); }
-  // Keep the pending bubble until the echoed line arrives, not a fixed 250 ms.
+  try { await home.secretly(id, 'ask', { text, aloud: heard }); } catch (x) {
+    if (S.id === id && S.question === request && S.asked === text) { S.asked = ''; refresh(); oops(x); }
+    return;
+  }
+  // Keep the pending bubble until this request's echoed line arrives, not an older match.
   const end = Date.now() + 8e3;
   (function waiting() {
-    if (S.asked !== text) return;
-    if (Date.now() > end || say().some(([, who, t]) => who === 'you' && t === text)) { S.asked = ''; return refresh(); }
+    if (S.id !== id || S.question !== request || S.asked !== text) return;
+    const echoed = say().some(([n, who, t]) => n > before && who === 'you' && t === text);
+    if (Date.now() > end || echoed) { S.asked = ''; return refresh(); }
     setTimeout(waiting, 300);
   })();
 }

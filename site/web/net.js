@@ -72,12 +72,12 @@ export class Home {
   }
 
   /** Ask for another value. It counts when Yamper confirms it. */
-  set(id, values) { for (const k in values) { clearTimeout(this.#slow.get(k)?.timer); this.#slow.delete(k); } return this.#send({ t: 'set', id, s: values }); }
+  set(id, values) { for (const k in values) { const slow = `${id}\0${k}`; clearTimeout(this.#slow.get(slow)?.timer); this.#slow.delete(slow); } return this.#send({ t: 'set', id, s: values }); }
   /** The same for something that moves: at most five times a second, and always the last value. */
   slide(id, key, value) {
-    const s = this.#slow.get(key); if (s) { s.value = value; return; }
-    this.#send({ t: 'set', id, s: { [key]: value } }); const mine = { value }; this.#slow.set(key, mine);
-    mine.timer = setTimeout(() => { this.#slow.delete(key); if (mine.value !== value) this.slide(id, key, mine.value); }, SLIDER);
+    const slow = `${id}\0${key}`, s = this.#slow.get(slow); if (s) { s.value = value; return; }
+    this.#send({ t: 'set', id, s: { [key]: value } }); const mine = { value }; this.#slow.set(slow, mine);
+    mine.timer = setTimeout(() => { this.#slow.delete(slow); if (mine.value !== value) this.slide(id, key, mine.value); }, SLIDER);
   }
   /** Ask Yamper to do something. Resolves when Yamper says that it did. */
   act(id, name, data = {}) {

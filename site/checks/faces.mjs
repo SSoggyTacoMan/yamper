@@ -1,6 +1,7 @@
 // Render every face state to a contact sheet for visual review.
 // Run `python3 -m http.server 8899` from the site/ directory first,
 // then `CHROMIUM=<path> node checks/faces.mjs`.
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const screens = [
   ['idle', 'neutral', {}], ['idle', 'love', {}], ['idle', 'excited', {}], ['idle', 'sleepy', {}],
@@ -17,7 +18,7 @@ const screens = [
   ['press_dial', 'neutral', {}], ['wifi_setup', 'neutral', {}], ['setup_needed', 'neutral', {}],
 ];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
-const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+const page = await browser.newPage({ viewport: { width: 1400, height: 700 } });
 await page.goto('http://127.0.0.1:8899/checks/blank.html');
 await page.evaluate(async list => {
   const { Face } = await import('/web/face.js');
@@ -37,6 +38,7 @@ await page.evaluate(async list => {
     grid.append(cell);
   }
 }, screens);
+assert(await page.evaluate(() => document.getElementById('grid').scrollWidth <= innerWidth), 'contact sheet fits the viewport');
 await page.locator('#grid').screenshot({ path: '.wrangler/faces.png' });
 await browser.close();
 console.log('faces.png written');
