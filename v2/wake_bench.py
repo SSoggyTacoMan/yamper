@@ -14,6 +14,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "software/tests/data"
 
 
 def measure(phrase: str, path: Path) -> dict[str, int | float | None]:
+    if phrase == wake.YAMPER and wake.config.MIC_SAMPLE_RATE != RATE:
+        raise ValueError("Set MIC_SAMPLE_RATE=16000 for the Yamper wake benchmark.")
     detector = wake.load_detector(phrase)
     with wave.open(str(path)) as source:
         if (source.getframerate(), source.getnchannels(), source.getsampwidth()) != (RATE, 1, 2):

@@ -20,8 +20,11 @@ def wav_source(rate=16000, channels=1, width=2, chunks=()):
 
 
 def install_mocks(monkeypatch, source, detector):
-    monkeypatch.setattr(wake_bench.wake, "load_detector", Mock(return_value=detector))
-    monkeypatch.setattr(wake_bench.wave, "open", Mock(return_value=source))
+    loader = Mock(return_value=detector)
+    opener = Mock(return_value=source)
+    monkeypatch.setattr(wake_bench.wake, "load_detector", loader)
+    monkeypatch.setattr(wake_bench.wave, "open", opener)
+    return loader, opener
 
 
 @pytest.mark.parametrize("format", [(8000, 1, 2), (16000, 2, 2), (16000, 1, 1)])
@@ -35,6 +38,20 @@ def test_measure_rejects_non_mono_16khz_16bit_wav(monkeypatch, format):
 
     detector.heard.assert_not_called()
     source.readframes.assert_not_called()
+
+
+def test_measure_rejects_a_mismatched_yamper_detector_rate(monkeypatch):
+    source = wav_source()
+    detector = Mock()
+    loader, opener = install_mocks(monkeypatch, source, detector)
+    monkeypatch.setattr(wake_bench.wake.config, "MIC_SAMPLE_RATE", 48000)
+
+    with pytest.raises(ValueError, match="MIC_SAMPLE_RATE"):
+        wake_bench.measure(wake_bench.wake.YAMPER, Path("unused.wav"))
+
+    loader.assert_not_called()
+    opener.assert_not_called()
+    detector.heard.assert_not_called()
 
 
 def test_measure_feeds_quiet_and_audio_chunks_without_hardware(monkeypatch):

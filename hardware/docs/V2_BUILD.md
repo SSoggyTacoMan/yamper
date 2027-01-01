@@ -100,7 +100,7 @@ Use one Y loom or breadboard row per clock. Check continuity within each trio, *
 
 ![LilyGO T8-S3 front and back. Wire from the component side with antenna up, USB-C down, IO1 at upper left and microSD at right. Read V1.2 on the back, then flip back before wiring.](../images/v2-photo-board.jpg)
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Run from the `yamper/v2` repo root. For offline boot use a fresh board without `firmware/include/local.h`. Reflashing may retain saved Wi-Fi settings.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Run from the repository root (`yamper/`), not `yamper/v2/`. For offline boot use a fresh board without `firmware/include/local.h`. Reflashing may retain saved Wi-Fi settings.
 
 1. Close serial monitors. Connect **only the T8-S3** by USB. Identify the new port.
 
