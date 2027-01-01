@@ -87,6 +87,14 @@ class Site:
             )
         ):
             raise ValueError("Use an HTTPS site origin or an HTTP loopback origin without a path.")
+        host = url.hostname
+        assert host is not None
+        if ":" in host:
+            host = f"[{host}]"
+        netloc = host + (f":{url.port}" if url.port is not None else "")
+        object.__setattr__(
+            self, "origin", url._replace(scheme=url.scheme.lower(), netloc=netloc).geturl()
+        )
         if set(self.reads) - set(READS):
             raise ValueError("Unsupported app tool.")
         if self.household_chat and not self.share_memory:
@@ -110,6 +118,7 @@ class Site:
             and re.fullmatch("[A-Za-z0-9_-]{43}", str(saved.get("secret", "")))
             and type(saved.get("paired")) is bool
             and type(saved.get("wiped", False)) is bool
+            and ("cleaned" not in saved or type(saved["cleaned"]) is bool)
             and ("met" not in saved or type(saved["met"]) is int)
             and ("talks" not in saved or type(saved["talks"]) is int)
             and ("ticket" not in saved or re.fullmatch("[a-f0-9]{32}", str(saved["ticket"])))
@@ -123,6 +132,9 @@ class Site:
     def release(self, saved: dict[str, Any]) -> None:
         # A lost final reply must not strand a confirmed board. Keep no household credentials.
         if "ticket" in saved:
+            # Keep the valid identity until the receipt is durable, but do not
+            # leave a quarantined copy of household data behind.
+            self.store().path.with_suffix(".corrupt").unlink(missing_ok=True)
             if not self.store().save({"origin": self.origin, "receipt": saved["ticket"]}):
                 raise OSError
         else:
@@ -130,8 +142,12 @@ class Site:
 
     def connection(self, identity: dict[str, Any]) -> connect:
         key = f"Yamper {identity['id']}.{identity['secret']}"
+        url = urlsplit(self.origin)
+        endpoint = url._replace(
+            scheme="wss" if url.scheme == "https" else "ws", path="/api/device"
+        ).geturl()
         return connect(
-            self.origin.replace("http", "ws", 1) + "/api/device",
+            endpoint,
             additional_headers={"Authorization": key},
             compression=None,
             max_size=65536,
@@ -151,13 +167,17 @@ class Site:
         if not saved.get("wiped") or "cleanup" not in saved:
             raise ValueError("No confirmed removal to finish.")
         self.check_cleanup(saved, memory_dir)
+        if saved.get("cleaned"):
+            return
         # Never use a file path from the saved identity as a deletion target.
         if memory_dir:
             JsonFile(memory_dir / "v2-profile.json").delete()
         JsonFile(self.directory / "v2-preferences.json").delete()
-        del saved["cleanup"]
-        if not self.store().save(saved):
+        done = dict(saved, cleaned=True)
+        if not self.store().save(done):
             raise OSError
+        saved.clear()
+        saved.update(done)
 
     async def finish_removals(self, memory_dir: Path | None = None) -> None:
         """A wiped board no longer has Wi-Fi. Finish only previously confirmed removals."""
@@ -165,7 +185,7 @@ class Site:
             await self.removal.wait()
             try:
                 saved = self.identity()
-                if saved.get("wiped") and "cleanup" in saved:
+                if saved.get("wiped") and "cleanup" in saved and not saved.get("cleaned"):
                     self.finish_cleanup(saved, memory_dir)
             except OSError:
                 await asyncio.sleep(5)
@@ -236,6 +256,7 @@ class Dashboard:
         self.panel_sound: tuple[int, bool] | None = None
         self.ringing: str | None = None
         self.doing = ""
+        self.saying = ""
         self.watch = False
         self.seal = Seal()
         self.wipe: int | None = None
@@ -303,6 +324,15 @@ class Dashboard:
 
     def timer_eyes(self) -> None:
         """The board counts down its next alert on the eyes; the site counts down itself."""
+        if self.level_until and self.loop.time() >= self.level_until:
+            self.level_until = 0
+            if self.live.get("eyes", [""])[0] in ("level", "muted"):
+                self.live["eyes"] = [
+                    "menu" if self.menu_view else self.face[0],
+                    self.face[1],
+                    self.menu_view or {},
+                ]
+                self.dirty = True
         if not self.live or self.menu_view or self.level_until:
             return
         name, mood = self.face
@@ -354,6 +384,9 @@ class Dashboard:
         if self.identity.get("met") and self.identity.get("talks") != self.pup.talks:
             self.identity["talks"] = self.pup.talks
             self.store.save(self.identity)
+        if self.saying:
+            self.saying = ""
+            self.dirty = True
         if not self.doing:
             return
         self.doing = ""
@@ -600,8 +633,8 @@ class Dashboard:
                 self.lines.clear()
             result["lines"] = [n for n, _, _ in self.lines]
             result.update({f"c{n}": [who, text] for n, who, text in self.lines})
-            if self.live.get("eyes", [""])[0] == "speaking" and self.pup.last_reply:
-                result["say"] = self.pup.last_reply[:200]
+            if self.live.get("eyes", [""])[0] == "speaking" and self.saying:
+                result["say"] = self.saying[:200]
         if self.agenda_revision is not None:
             result["timers"] = [
                 [key, slot.kind, due, slot.kind == "timer"]
@@ -635,7 +668,11 @@ class Dashboard:
 
     async def receive(self, message: dict[str, Any]) -> bool:
         kind = message.get("t")
-        if self.identity.get("wiped") and "cleanup" in self.identity:
+        if (
+            self.identity.get("wiped")
+            and "cleanup" in self.identity
+            and not self.identity.get("cleaned")
+        ):
             return False
         if kind == "gone" or (kind == "code" and self.identity.get("wiped")):
             if self.identity.get("wiped"):
@@ -785,23 +822,25 @@ class Dashboard:
                 raise ValueError
         elif self.identity.get("ticket") != ticket:
             raise ValueError
-        # Journal the physical confirmation before touching either private file.
-        saved = dict(
-            self.identity,
-            wiped=True,
-            cleanup=self.site.check_cleanup(self.identity, self.memory_dir),
+        cleanup = self.site.check_cleanup(self.identity, self.memory_dir)
+        completed = bool(
+            self.identity.get("wiped")
+            and (self.identity.get("cleaned") or "cleanup" not in self.identity)
         )
-        if not self.store.save(saved):
-            raise OSError
-        self.identity = saved
-        self.pup.forget_profile()
-        self.preferences.delete()
-        self.undo = None
-        done = self.identity.copy()
-        del done["cleanup"]
-        if not self.store.save(done):
-            raise OSError
-        self.identity = done
+        if not completed:
+            # Journal confirmation before touching either private file. The
+            # directory binding stays until the household retires the ticket.
+            saved = dict(self.identity, wiped=True, cleanup=cleanup, cleaned=False)
+            if not self.store.save(saved):
+                raise OSError
+            self.identity = saved
+            self.pup.forget_profile()
+            self.preferences.delete()
+            self.undo = None
+            done = dict(saved, cleaned=True)
+            if not self.store.save(done):
+                raise OSError
+            self.identity = done
         if ticket is not None:
             await self.device.send("wipe-saved " + ticket)
         if self.wipe is not None:
@@ -846,15 +885,8 @@ class Dashboard:
                     ):
                         self.undo = None
                     if self.level_until and self.loop.time() >= self.level_until:
-                        self.level_until = 0
-                        if self.live.get("eyes", [""])[0] in ("level", "muted"):
-                            self.live["eyes"] = [
-                                "menu" if self.menu_view else self.face[0],
-                                self.face[1],
-                                self.menu_view or {},
-                            ]
-                            self.timer_eyes()
-                            self.dirty = True
+                        self.timer_eyes()
+                        self.dirty = True
                     current = self.private() if self.watch else None
                     if self.dirty or (self.watch and private != current):
                         update: dict[str, Any] = {"t": "now"}

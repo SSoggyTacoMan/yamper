@@ -17,7 +17,8 @@ from yamper.apps import ToolCall
 
 from . import bridge
 from .companion import Command, Companion
-from .dashboard import Dashboard, Site
+from .dashboard import Dashboard, Prompt, Site
+from .schedule import Slot
 from .test_bridge import AUTH, TOKEN
 from .test_companion import PANEL, provider
 from .test_conversation import receive, record
@@ -128,10 +129,14 @@ def test_ringing_alert_label_is_private(tmp_path):
             await device.send("panel 55 0 70 0 0 6 0")
             for _ in range(4):
                 packet = json.loads(await home.recv())
+                if "p" not in packet:
+                    continue
                 sealed = packet.pop("p")
                 assert "Drink" not in str(packet)
                 if "ring" in browser.open(sealed):
                     break
+            else:
+                raise AssertionError("ring never reached the dashboard")
             assert browser.open(sealed)["ring"] == "Drink water"
             await device.send("ring OVER HERE!")
             for _ in range(4):
@@ -163,7 +168,7 @@ def test_dial_menu_mirrors_to_the_eyes_and_restores(tmp_path):
             await watch(home)
             await device.send("panel 55 0 70 0 0 1 0")
             for _ in range(4):
-                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [""])[0] == "idle":
                     break
             await device.send("menu 3 0 Eyes 80%")
             for _ in range(4):
@@ -204,7 +209,7 @@ def test_dial_volume_turn_shows_the_level_briefly(tmp_path):
             await watch(home)
             await device.send("panel 55 0 70 0 0 1 0")
             for _ in range(4):
-                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [""])[0] == "idle":
                     break
             await device.send("panel 70 0 70 0 0 1 0")
             for _ in range(4):
@@ -238,7 +243,7 @@ def test_a_running_timer_counts_down_on_the_eyes(tmp_path):
             await watch(home)
             await device.send("panel 55 0 70 0 0 1 0")
             for _ in range(4):
-                if json.loads(await home.recv()).get("l", {}).get("eyes", [])[0] == "idle":
+                if json.loads(await home.recv()).get("l", {}).get("eyes", [""])[0] == "idle":
                     break
             await device.send("agenda 8 300 t300:746561")
             for _ in range(6):
@@ -252,6 +257,31 @@ def test_a_running_timer_counts_down_on_the_eyes(tmp_path):
                 if eyes and eyes[0] == "idle":
                     break
             assert eyes[0] == "idle"
+
+    asyncio.run(run())
+
+
+def test_timer_eyes_return_after_a_menu_during_a_volume_overlay(tmp_path):
+    async def run():
+        dashboard = Dashboard(Site("https://example.org", tmp_path), Mock(), Companion())
+        now = [1000.0]
+        dashboard.loop = Mock()
+        dashboard.loop.time.side_effect = lambda: now[0]
+        dashboard.panel("panel 55 0 70 0 0 1 0")
+        dashboard.alerts = {1: (Slot("timer", 300), dashboard.pup.clock.time() + 300)}
+        dashboard.timer_eyes()
+        assert dashboard.live["eyes"][0] == "timer"
+
+        dashboard.panel("panel 60 0 70 0 0 1 0")
+        assert dashboard.live["eyes"][0] == "level"
+        dashboard.menu((0, 0, "Timer", "Set"))
+        dashboard.menu(None)
+        assert dashboard.live["eyes"][0] == "idle"
+
+        now[0] = 1002
+        dashboard.timer_eyes()
+        assert dashboard.level_until == 0
+        assert dashboard.live["eyes"][0] == "timer"
 
     asyncio.run(run())
 
@@ -302,10 +332,15 @@ def test_household_memory_round_trip_and_public_state(tmp_path, sharing):
             browser = await watch(home)
 
             async def private():
-                packet = json.loads(await home.recv())
-                sealed = packet.pop("p")
-                assert not re.search("Ada|rain|snow|concise|owner_name|wishes|facts", str(packet))
-                return browser.open(sealed)
+                while True:
+                    packet = json.loads(await home.recv())
+                    if "p" not in packet:
+                        continue
+                    sealed = packet.pop("p")
+                    assert not re.search(
+                        "Ada|rain|snow|concise|owner_name|wishes|facts", str(packet)
+                    )
+                    return browser.open(sealed)
 
             async def edit(action, data=None, ok=True):
                 request = {"t": "do", "do": action, "n": 15}
@@ -476,12 +511,15 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             browser = await watch(home)
 
             async def chat():
-                frame = json.loads(await home.recv())
-                sealed = frame.pop("p")
-                # Only the plaintext fields are checked; the ciphertext is random
-                # base64 and can coincidentally contain these words.
-                assert not re.search("Mars|planet|Earth|big", json.dumps(frame))
-                return browser.open(sealed)
+                while True:
+                    frame = json.loads(await home.recv())
+                    if "p" not in frame:
+                        continue
+                    sealed = frame.pop("p")
+                    # Only the plaintext fields are checked; the ciphertext is random
+                    # base64 and can coincidentally contain these words.
+                    assert not re.search("Mars|planet|Earth|big", json.dumps(frame))
+                    return browser.open(sealed)
 
             async def typed(n, text, action="ask", aloud=False):
                 x = browser.close({"text": text, "aloud": aloud})
@@ -513,16 +551,45 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             assert await typed(4, "Forget everything", "say") == ["speaking 4"]
             assert ai.speak.call_args.args[0] == "Forget everything"
             assert ai.transcribe.call_count == 1
-            await device.send("panel 55 0 70 0 0 4 0 1 60 300 v2")
-            assert (await chat())["say"] == "Smaller than Earth."
-            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
-            assert "say" not in await chat()
             await home.send('{"t":"do","do":"fresh","n":5}')
-            assert json.loads(await home.recv())["a"] == [{"n": 5}]
+            while True:
+                frame = json.loads(await home.recv())
+                if "a" in frame:
+                    assert frame["a"] == [{"n": 5}]
+                    break
             cleared = await chat()
             assert cleared["lines"] == [] and "c1" not in cleared
             await home.send('{"t":"do","do":"ask","n":6,"x":"bad"}')
-            assert json.loads(await home.recv())["a"][0]["no"]
+            while True:
+                frame = json.loads(await home.recv())
+                if "a" in frame:
+                    assert frame["a"][0]["no"]
+                    break
+
+    asyncio.run(run())
+
+
+def test_speech_caption_uses_the_current_sentence_and_clears(tmp_path):
+    async def run():
+        site = Site("https://example.org", tmp_path, share_memory=True, household_chat=True)
+        pup = Companion()
+        pup.last_reply = "Previous reply"
+        dashboard = Dashboard(site, Mock(), pup)
+        dashboard.interactive = True
+        dashboard.live = {"eyes": ["speaking", "happy", {}]}
+        turn = bridge.Turn(
+            0,
+            pup,
+            PANEL,
+            dashboard=dashboard,
+            prompt=Prompt(1, "Current prompt", True, True),
+        )
+        list(bridge.voice_reply(provider(), bytes(8), turn))
+        assert dashboard.saying == "Current prompt"
+        assert dashboard.private()["say"] == "Current prompt"
+        dashboard.done()
+        assert "say" not in dashboard.private()
+        assert pup.last_reply == "Previous reply"
 
     asyncio.run(run())
 
@@ -669,9 +736,13 @@ def test_alert_snapshots_are_private_and_edits_require_current_ids(tmp_path, sha
             browser = await watch(home)
 
             async def snapshot():
-                raw = await home.recv()
-                assert not re.search("tea|746561|labels|timers", raw)
-                return browser.open(json.loads(raw)["p"])
+                while True:
+                    packet = json.loads(await home.recv())
+                    if "p" not in packet:
+                        continue
+                    sealed = packet.pop("p")
+                    assert not re.search("tea|746561|labels|timers", json.dumps(packet))
+                    return browser.open(sealed)
 
             async def set_timer(data):
                 await home.send(
@@ -780,10 +851,11 @@ def test_household_live_updates_reconnect_and_physical_wipe(tmp_path):
                 await home.send('{"t":"watch","on":true}')
                 await device.send("panel 65 0 60 1 0 2 0")
                 while True:
-                    message = await home.recv()
-                    assert "Unpublished" not in message and TOKEN not in message
-                    update = json.loads(message)
-                    if update["l"]["light"]:
+                    update = json.loads(await home.recv())
+                    update.pop("p", None)  # Random ciphertext is not a plaintext leak check.
+                    plaintext = json.dumps(update)
+                    assert "Unpublished" not in plaintext and TOKEN not in plaintext
+                    if update.get("l", {}).get("light"):
                         break
                 assert update["s"]["talk_mode"] == "hold"
                 assert update["l"]["eyes"][0] == "listening"
@@ -859,9 +931,12 @@ def test_wipe_retries_before_and_after_bridge_confirmation(tmp_path):
                 retry = await connections.get()
                 await retry.send('{"t":"do","do":"wipe","n":2}')
                 assert json.loads(await retry.recv())["a"] == [{"n": 2}]
+                quarantined = tmp_path / "v2-household.corrupt"
+                quarantined.write_text("private")
                 await retry.send('{"t":"gone"}')
                 await retry.wait_closed()
                 assert restarted.store().load() == {"origin": site.origin, "receipt": ticket}
+                assert not quarantined.exists()
                 board = Mock(send=AsyncMock())
                 dashboard = Dashboard(restarted, board, Companion(tmp_path))
                 await dashboard.wiped(ticket)
@@ -913,9 +988,30 @@ def test_wipe_requires_matching_ticket_and_durable_cleanup(tmp_path, monkeypatch
         with pytest.raises(ValueError, match="original memory directory"):
             restarted.finish_cleanup(restarted.identity(), tmp_path / "different")
         assert (tmp_path / "v2-profile.json").exists()
+        corrupt = tmp_path / "v2-profile.corrupt"
+        corrupt.write_text("private")
         restarted.finish_cleanup(restarted.identity(), tmp_path)
         assert not (tmp_path / "v2-profile.json").exists()
-        assert "cleanup" not in restarted.identity()
+        assert not corrupt.exists()
+        assert restarted.identity()["cleaned"] is True
+        assert restarted.identity()["cleanup"] == str(tmp_path.resolve())
+
+        board.send.reset_mock()
+        retry = Dashboard(restarted, board, Companion(tmp_path))
+        profile = tmp_path / "v2-profile.json"
+        profile.write_text('{"name":"Replacement"}')
+        await retry.wiped(ticket)
+        assert profile.exists()  # A completed retry never deletes a replacement profile.
+        board.send.assert_awaited_once_with("wipe-saved " + ticket)
+
+        other = tmp_path / "different"
+        other.mkdir()
+        sentinel = other / "v2-profile.json"
+        sentinel.write_text('{"name":"Other"}')
+        retry.memory_dir = other
+        with pytest.raises(ValueError, match="original memory directory"):
+            await retry.wiped(ticket)
+        assert sentinel.exists()
 
     asyncio.run(run())
 
@@ -1000,7 +1096,7 @@ def test_connected_app_only_exposes_named_read_and_checks_revocation(tmp_path):
     asyncio.run(run())
 
 
-def test_origin_and_tool_boundaries(tmp_path):
+def test_origin_and_tool_boundaries(tmp_path, monkeypatch):
     for origin in ("http://example.org", "https://user:pass@example.org", "https://example.org/a"):
         with pytest.raises(ValueError):
             Site(origin, tmp_path)
@@ -1014,6 +1110,18 @@ def test_origin_and_tool_boundaries(tmp_path):
             Dashboard(site, Mock(), Companion())
 
     asyncio.run(run())
+
+    upper = Site("HTTPS://EXAMPLE.ORG", tmp_path / "upper")
+    loopback = Site("Http://127.0.0.1:8765", tmp_path / "loopback")
+    assert upper.origin == "https://example.org"
+    assert loopback.origin == "http://127.0.0.1:8765"
+    connector = Mock()
+    monkeypatch.setattr("v2.dashboard.connect", connector)
+    identity = {"id": "a" * 24, "secret": "b" * 43}
+    upper.connection(identity)
+    assert connector.call_args.args[0] == "wss://example.org/api/device"
+    loopback.connection(identity)
+    assert connector.call_args.args[0] == "ws://127.0.0.1:8765/api/device"
 
 
 def test_private_reports_and_no_unrequested_erase(tmp_path):
@@ -1037,8 +1145,10 @@ def test_private_reports_and_no_unrequested_erase(tmp_path):
         assert json.loads(sent.pop())["a"][0]["no"]
         await dashboard.receive({"t": "watch", "on": True})
         await dashboard.receive({"t": "do", "do": "report", "report": 1, "n": 3})
-        raw = sent.pop()
-        assert "Private" not in raw and "rain" not in raw
-        assert json.loads(raw)["a"][0]["r"]["x"]
+        packet = json.loads(sent.pop())
+        encrypted = packet["a"][0]["r"].pop("x")
+        assert encrypted
+        plaintext = json.dumps(packet)
+        assert "Private" not in plaintext and "rain" not in plaintext
 
     asyncio.run(run())

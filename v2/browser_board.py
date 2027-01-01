@@ -77,4 +77,6 @@ if __name__ == "__main__":
     origin, folder = sys.argv[1:]
     if not origin.startswith(("http://127.0.0.1:", "http://[::1]:")):
         raise ValueError("Expected a local test site.")
-    asyncio.run(run(Site(origin, Path(folder), share_memory=True, household_chat=True)))
+    asyncio.run(
+        run(Site(origin, Path(folder), share_memory=True, household_chat=True, share_timers=True))
+    )

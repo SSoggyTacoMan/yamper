@@ -166,6 +166,8 @@ def voice_reply(
         context.segments += 1
         if not audio:
             raise ValueError("Empty speech clip")
+        if context.dashboard:
+            context.dashboard.saying = sentence[:200]
         if context.levels and feeling in persona.EMOTIONS:
             yield Command("face", str(persona.EMOTIONS.index(feeling)))
         yield audio
@@ -538,7 +540,11 @@ def server(
         try:
             if site and site.removal.is_set():
                 saved = site.identity()
-                if saved.get("ticket") and saved.get("wiped") and "cleanup" not in saved:
+                if (
+                    saved.get("ticket")
+                    and saved.get("wiped")
+                    and (saved.get("cleaned") or "cleanup" not in saved)
+                ):
                     # Receipt only, even when the household is unreachable. No new session.
                     try:
                         async with asyncio.timeout(5):
