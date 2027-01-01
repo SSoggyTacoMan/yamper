@@ -349,8 +349,16 @@ void listen(bool automatic = false) {
 }
 
 // Send one buffered speech chunk. Returns false when the queue is full or sending fails.
-bool sendSpeechChunk() {
-    if (!speech.available() || !transport::audioSpace()) return false;
+bool sendSpeechChunk(bool waitForSpace = false) {
+    if (!speech.available()) return false;
+    if (waitForSpace) {
+        // A transient full queue must not cost a sample. Sustained backpressure
+        // still reaches the overflow path and cancels instead of truncating audio.
+        for (int tries = 0; tries < 25 && !transport::audioSpace() &&
+             face.state != State::Offline; ++tries)
+            delay(2);
+    }
+    if (face.state == State::Offline || !transport::audioSpace()) return false;
     transport::Packet chunk{transport::Packet::Audio};
     const int length = min(samples, speech.available());
     chunk.size = 4 + 2 * length;
@@ -398,9 +406,9 @@ void record(bool held, bool pressed) {
     i2s_read(audio, stereo, sizeof(stereo), &bytes, 0);
     const int count = min(int(bytes / 8), maxSamples - captured);
     for (int i = 0; i < count; ++i) {
-        // Make room before feeding a full, sendable buffer. This also handles
-        // the exact sample where follow-up pre-roll becomes an active upload.
-        if (speech.available() == Speech::capacity && !sendSpeechChunk() &&
+        // Retry a brief queue-full before feeding a full, sendable buffer. This
+        // also handles the sample where follow-up pre-roll becomes an active upload.
+        if (speech.available() == Speech::capacity && !sendSpeechChunk(true) &&
             face.state == State::Offline) return;
         speech.feed(stereo[2 * i] >> 16);
         if (speech.overflowed()) {
