@@ -62,6 +62,7 @@ class Turn:
     tts: float = 0
     segments: int = 0
     first_frame: float | None = None
+    captions: dict[int, tuple[bytes, str]] = field(default_factory=dict)
 
     def log_timing(self, outcome: str, recording: bytes) -> None:
         # Count audio samples, not time spent waiting for a follow-up.
@@ -83,6 +84,18 @@ class Turn:
         return self.cancelled.is_set() or (
             self.revision is not None and self.revision != self.companion.chat_revision
         )
+
+    def caption(self, audio: bytes, sentence: str) -> None:
+        if self.dashboard and not self.stale():
+            # Keep the clip alive so its id cannot be reused while prefetched.
+            self.captions[id(audio)] = (audio, sentence[:200])
+
+    def publish_caption(self, chunk: bytes) -> None:
+        caption = self.captions.pop(id(chunk), None)
+        if self.stale() or not self.dashboard or not caption or caption[0] is not chunk:
+            return
+        self.dashboard.saying = caption[1]
+        self.dashboard.saying_owner = self
 
 
 Reply = Callable[[bytes, Turn], Iterator[bytes | Command]]
@@ -145,6 +158,10 @@ def voice_reply(
                 reply and reply.action == "forget_everything"
             ):
                 context.heard = text
+            if context.revision is not None:
+                # Only this turn changed chat while holding the lock. Later edits
+                # still invalidate delivery; its own forget must not cancel itself.
+                context.revision = pup.chat_revision
         arm = pup.defer_question() if reply and reply.listen else None
 
     audible = not context.levels or (not pup.settings.muted and pup.settings.volume > 0)
@@ -163,11 +180,12 @@ def voice_reply(
             )
         finally:
             context.tts += monotonic() - began
+        if context.stale():
+            return
         context.segments += 1
         if not audio:
             raise ValueError("Empty speech clip")
-        if context.dashboard:
-            context.dashboard.saying = sentence[:200]
+        context.caption(audio, sentence)
         if context.levels and feeling in persona.EMOTIONS:
             yield Command("face", str(persona.EMOTIONS.index(feeling)))
         yield audio
@@ -257,6 +275,7 @@ async def play(
                 if not speaking:
                     await socket.send(f"speaking {turn}")
                     speaking = True
+                context.publish_caption(chunk)
                 deadline = asyncio.get_running_loop().time()
                 for offset in range(0, len(chunk), FRAME_BYTES):
                     frame = chunk[offset : offset + FRAME_BYTES]
@@ -293,10 +312,11 @@ async def play(
         except ConnectionClosed:
             pass
     finally:
-        if context.dashboard:
-            context.dashboard.done()
         # A provider call already running in a worker may outlive its asyncio task.
         context.cancelled.set()
+        context.captions.clear()
+        if context.dashboard:
+            context.dashboard.done(context)
         if pending:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)

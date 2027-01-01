@@ -146,7 +146,7 @@ def test_every_forget_wording_is_excluded_from_shared_chat(phrase):
     pup.local("Remember that my dog is called Pip", 0, PANEL)
     pup.finish("What is Pip?", "A dog.", chat=True)
     ai = provider(phrase)
-    turn = bridge.Turn(0, pup, PANEL)
+    turn = bridge.Turn(0, pup, PANEL, revision=pup.chat_revision)
     list(bridge.voice_reply(ai, bytes(8), turn))
     assert turn.heard == ""
     assert not pup.history

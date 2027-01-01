@@ -38,7 +38,10 @@ await page.evaluate(async list => {
     grid.append(cell);
   }
 }, screens);
-assert(await page.evaluate(() => document.getElementById('grid').scrollWidth <= innerWidth), 'contact sheet fits the viewport');
+assert(await page.evaluate(() => {
+  const grid = document.getElementById('grid'), box = grid.getBoundingClientRect();
+  return box.left >= 0 && box.right <= innerWidth && box.left + grid.scrollWidth <= innerWidth;
+}), 'contact sheet fits the viewport');
 await page.locator('#grid').screenshot({ path: '.wrangler/faces.png' });
 await browser.close();
 console.log('faces.png written');

@@ -129,10 +129,10 @@ def test_ringing_alert_label_is_private(tmp_path):
             await device.send("panel 55 0 70 0 0 6 0")
             for _ in range(4):
                 packet = json.loads(await home.recv())
-                if "p" not in packet:
-                    continue
-                sealed = packet.pop("p")
+                sealed = packet.pop("p", None)
                 assert "Drink" not in str(packet)
+                if sealed is None:
+                    continue
                 if "ring" in browser.open(sealed):
                     break
             else:
@@ -334,12 +334,12 @@ def test_household_memory_round_trip_and_public_state(tmp_path, sharing):
             async def private():
                 while True:
                     packet = json.loads(await home.recv())
-                    if "p" not in packet:
-                        continue
-                    sealed = packet.pop("p")
+                    sealed = packet.pop("p", None)
                     assert not re.search(
                         "Ada|rain|snow|concise|owner_name|wishes|facts", str(packet)
                     )
+                    if sealed is None:
+                        continue
                     return browser.open(sealed)
 
             async def edit(action, data=None, ok=True):
@@ -513,12 +513,12 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
             async def chat():
                 while True:
                     frame = json.loads(await home.recv())
-                    if "p" not in frame:
-                        continue
-                    sealed = frame.pop("p")
+                    sealed = frame.pop("p", None)
                     # Only the plaintext fields are checked; the ciphertext is random
                     # base64 and can coincidentally contain these words.
                     assert not re.search("Mars|planet|Earth|big", json.dumps(frame))
+                    if sealed is None:
+                        continue
                     return browser.open(sealed)
 
             async def typed(n, text, action="ask", aloud=False):
@@ -584,12 +584,83 @@ def test_speech_caption_uses_the_current_sentence_and_clears(tmp_path):
             dashboard=dashboard,
             prompt=Prompt(1, "Current prompt", True, True),
         )
-        list(bridge.voice_reply(provider(), bytes(8), turn))
-        assert dashboard.saying == "Current prompt"
-        assert dashboard.private()["say"] == "Current prompt"
-        dashboard.done()
+        captions = []
+
+        class Socket:
+            async def send(self, message):
+                if isinstance(message, bytes):
+                    captions.append((dashboard.saying, dashboard.private().get("say")))
+
+        await bridge.play(
+            Mock(send=Socket().send), 1, partial(bridge.voice_reply, provider()), bytes(8), turn
+        )
+        assert captions == [("Current prompt", "Current prompt")]
+        assert dashboard.saying == "" and dashboard.saying_owner is None
         assert "say" not in dashboard.private()
         assert pup.last_reply == "Previous reply"
+
+    asyncio.run(run())
+
+
+def test_caption_waits_for_its_clip_not_prefetch(tmp_path):
+    async def run():
+        dashboard = Dashboard(Site("https://example.org", tmp_path), Mock(), Companion())
+        turn = bridge.Turn(0, dashboard=dashboard)
+        first, second = bytes(bridge.FRAME_BYTES * 2), bytes(bridge.FRAME_BYTES)
+
+        def reply(audio, context):
+            context.caption(first, "First")
+            yield first
+            context.caption(second, "Second")
+            yield second
+
+        captions = []
+
+        class Socket:
+            async def send(self, message):
+                if isinstance(message, bytes):
+                    captions.append(dashboard.saying)
+
+        await bridge.play(Mock(send=Socket().send), 1, reply, b"", turn)
+        assert captions == ["First", "First", "Second"]
+
+    asyncio.run(run())
+
+
+def test_cancelled_synthesis_cannot_replace_a_new_caption(tmp_path):
+    async def run():
+        pup = Companion()
+        dashboard = Dashboard(Site("https://example.org", tmp_path), Mock(), pup)
+        turn = bridge.Turn(
+            0,
+            pup,
+            PANEL,
+            dashboard=dashboard,
+            prompt=Prompt(1, "Old caption", True, True),
+            revision=pup.chat_revision,
+        )
+        ai = provider()
+        clip = ai.speak.return_value
+        started, release = Event(), Event()
+
+        def slow(*args):
+            started.set()
+            assert release.wait(4)
+            return clip
+
+        ai.speak.side_effect = slow
+        task = asyncio.create_task(
+            bridge.play(Mock(send=AsyncMock()), 1, partial(bridge.voice_reply, ai), bytes(8), turn)
+        )
+        ready = await asyncio.to_thread(started.wait, 1)
+        turn.cancelled.set()
+        dashboard.saying = "New caption"
+        dashboard.saying_owner = "new turn"
+        release.set()
+        await task
+        assert ready
+        assert dashboard.saying == "New caption"
+        assert dashboard.saying_owner == "new turn"
 
     asyncio.run(run())
 
@@ -738,10 +809,10 @@ def test_alert_snapshots_are_private_and_edits_require_current_ids(tmp_path, sha
             async def snapshot():
                 while True:
                     packet = json.loads(await home.recv())
-                    if "p" not in packet:
-                        continue
-                    sealed = packet.pop("p")
+                    sealed = packet.pop("p", None)
                     assert not re.search("tea|746561|labels|timers", json.dumps(packet))
+                    if sealed is None:
+                        continue
                     return browser.open(sealed)
 
             async def set_timer(data):
@@ -1122,6 +1193,17 @@ def test_origin_and_tool_boundaries(tmp_path, monkeypatch):
     assert connector.call_args.args[0] == "wss://example.org/api/device"
     loopback.connection(identity)
     assert connector.call_args.args[0] == "ws://127.0.0.1:8765/api/device"
+
+    legacy = Site("https://example.org", tmp_path / "legacy")
+    legacy.store().save(
+        {"origin": "https://EXAMPLE.ORG", "id": "a" * 24, "secret": "b" * 43, "paired": True}
+    )
+    assert legacy.identity()["origin"] == "https://EXAMPLE.ORG"
+
+    async def restored():
+        Dashboard(legacy, Mock(), Companion())
+
+    asyncio.run(restored())
 
 
 def test_private_reports_and_no_unrequested_erase(tmp_path):

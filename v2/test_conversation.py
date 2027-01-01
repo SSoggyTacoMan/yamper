@@ -87,6 +87,31 @@ def test_cancel_after_first_frame_does_not_arm_confirmation():
     assert pup.memory.facts == ["I like snow"]
 
 
+def test_forget_acknowledges_its_own_chat_reset():
+    ai = provider("Remember that I like snow", "Forget the last thing")
+    turns = []
+
+    def reply(audio, turn):
+        turns.append(turn)
+        yield from bridge.voice_reply(ai, audio, turn)
+
+    async def run():
+        async with bench(reply) as url, connect(url, additional_headers=AUTH) as client:
+            assert await client.recv() == "ready 1"
+            await record(client, 1)
+            await receive(client, 1)
+            await record(client, 2)
+            assert "speaking 2" in await receive(client, 2)
+
+    asyncio.run(run())
+    pup = turns[-1].companion
+    assert not pup.memory.facts
+    assert turns[-1].revision == pup.chat_revision
+    assert turns[-1].heard == ""
+    assert "forgot" in ai.speak.call_args.args[0].lower()
+    assert "snow" not in ai.speak.call_args.args[0].lower()
+
+
 def test_prefetch_during_playback_commits_only_after_last_frame():
     advanced = Event()
     frames = []

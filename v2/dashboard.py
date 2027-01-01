@@ -54,6 +54,17 @@ MODES = ("auto", "hold", "toggle")
 MENU_ITEMS = ("Timer", "Talk", "Follow", "Eyes", "Sleep", "Pair", "Exit")
 
 
+def canonical_origin(origin: str) -> str:
+    url = urlsplit(origin)
+    host = url.hostname
+    if not host:
+        raise ValueError("Invalid site origin.")
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host + (f":{url.port}" if url.port is not None else "")
+    return url._replace(scheme=url.scheme.lower(), netloc=netloc).geturl()
+
+
 @dataclass(frozen=True)
 class Prompt:
     number: int
@@ -87,14 +98,7 @@ class Site:
             )
         ):
             raise ValueError("Use an HTTPS site origin or an HTTP loopback origin without a path.")
-        host = url.hostname
-        assert host is not None
-        if ":" in host:
-            host = f"[{host}]"
-        netloc = host + (f":{url.port}" if url.port is not None else "")
-        object.__setattr__(
-            self, "origin", url._replace(scheme=url.scheme.lower(), netloc=netloc).geturl()
-        )
+        object.__setattr__(self, "origin", canonical_origin(self.origin))
         if set(self.reads) - set(READS):
             raise ValueError("Unsupported app tool.")
         if self.household_chat and not self.share_memory:
@@ -105,8 +109,13 @@ class Site:
 
     def identity(self) -> dict[str, Any]:
         saved = self.store().load()
-        if saved and saved.get("origin") != self.origin:
-            raise ValueError("Use a separate identity directory for each dashboard.")
+        if saved:
+            try:
+                origin = canonical_origin(str(saved.get("origin", "")))
+            except ValueError:
+                origin = ""
+            if origin != self.origin:
+                raise ValueError("Use a separate identity directory for each dashboard.")
         if "receipt" in saved:
             if saved.keys() != {"origin", "receipt"} or not re.fullmatch(
                 "[a-f0-9]{32}", str(saved["receipt"])
@@ -257,6 +266,7 @@ class Dashboard:
         self.ringing: str | None = None
         self.doing = ""
         self.saying = ""
+        self.saying_owner: object | None = None
         self.watch = False
         self.seal = Seal()
         self.wipe: int | None = None
@@ -380,12 +390,13 @@ class Dashboard:
             self.live["doing"] = self.doing
             self.dirty = True
 
-    def done(self) -> None:
+    def done(self, owner: object | None = None) -> None:
         if self.identity.get("met") and self.identity.get("talks") != self.pup.talks:
             self.identity["talks"] = self.pup.talks
             self.store.save(self.identity)
-        if self.saying:
+        if self.saying and (owner is None or owner is self.saying_owner):
             self.saying = ""
+            self.saying_owner = None
             self.dirty = True
         if not self.doing:
             return
