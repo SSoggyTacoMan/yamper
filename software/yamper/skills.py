@@ -611,16 +611,16 @@ def _set_alarm(skills: Skills, match: re.Match[str]) -> Reply | None:
 
 
 @skill(
-    rf"remind (?:me|us) (?:to |that |about )?(.+?) in ({_DURATION})",
-    rf"(?:set |make )?(?:a )?remind(?:er)?(?: me)? in ({_DURATION}) (?:to |that |about )?(.+)",
+    rf"remind (?:me|us) (?:to |that |about )?(?P<label>.+?) in (?P<duration>{_DURATION})",
+    rf"(?:set |make )?(?:a )?remind(?:er)?(?: me)? in (?P<duration>{_DURATION}) "
+    rf"(?:to |that |about )?(?P<label>.+)",
 )
 def _remind_in(skills: Skills, match: re.Match[str]) -> Reply | None:
-    first, second = match.groups()
-    label, duration = (first, second) if parse_duration(second) else (second, first)
-    seconds = parse_duration(duration)
+    seconds = parse_duration(match["duration"])
     if not seconds:
         return None
-    skills.timers.add_countdown(seconds, REMINDER, from_speaker(skills.as_heard(label)))
+    label = from_speaker(skills.as_heard(match["label"]))
+    skills.timers.add_countdown(seconds, REMINDER, label)
     return Reply(f"Okay, I'll remind you in {spoken_duration(seconds)}.")
 
 

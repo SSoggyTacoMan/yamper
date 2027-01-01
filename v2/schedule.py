@@ -21,6 +21,8 @@ class Slot:
     label: str = ""
 
     def encode(self) -> str:
+        if self.kind == REMINDER and not self.label:
+            raise ValueError("Reminders need a label.")
         suffix = ":" + self.label.encode("ascii").hex() if self.label else ""
         return f"{self.kind[0]}{self.seconds}{suffix}"
 

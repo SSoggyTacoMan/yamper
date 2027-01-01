@@ -137,6 +137,22 @@ def test_forgotten_fact_is_not_spoken_or_repeated(tmp_path):
     assert not Companion(tmp_path).memory.facts
 
 
+@pytest.mark.parametrize(
+    "phrase",
+    ["Please forget the last thing", "forget\tthe last thing", "Hey, forget the last thing"],
+)
+def test_every_forget_wording_is_excluded_from_shared_chat(phrase):
+    pup = Companion()
+    pup.local("Remember that my dog is called Pip", 0, PANEL)
+    pup.finish("What is Pip?", "A dog.", chat=True)
+    ai = provider(phrase)
+    turn = bridge.Turn(0, pup, PANEL)
+    list(bridge.voice_reply(ai, bytes(8), turn))
+    assert turn.heard == ""
+    assert not pup.history
+    assert "pip" not in ai.speak.call_args.args[0].lower()
+
+
 def test_history_limits_expiry_and_isolation(monkeypatch):
     monkeypatch.setattr(config, "MAX_HISTORY", 1)
     monkeypatch.setattr(config, "CONVERSATION_TIMEOUT", 60)

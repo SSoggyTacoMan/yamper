@@ -143,9 +143,7 @@ class Companion(Skills):
             return Reply("I can run one countdown. Try saying set a timer for five minutes.")
         if handler is skills._set_timer and duration_seconds(match[1]) is None:
             return Reply("Try one duration, like five minutes.")
-        if handler is skills._remind_in and not any(
-            duration_seconds(part) for part in match.groups()
-        ):
+        if handler is skills._remind_in and not duration_seconds(match["duration"]):
             return Reply("Try one duration, like five minutes.")
         if (
             handler

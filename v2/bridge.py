@@ -22,6 +22,7 @@ from websockets.exceptions import ConnectionClosed
 from yamper import dsp, errors, persona
 from yamper.providers import AI, CloudAI
 from yamper.reply_text import ReplyReader, sounds_like
+from yamper.skills import normalise
 
 from .companion import Command, Companion, Levels
 from .countdown import LIMIT
@@ -78,6 +79,11 @@ class Turn:
             return None
         return max(0, self.remaining - int(monotonic() - self.stopped))
 
+    def stale(self) -> bool:
+        return self.cancelled.is_set() or (
+            self.revision is not None and self.revision != self.companion.chat_revision
+        )
+
 
 Reply = Callable[[bytes, Turn], Iterator[bytes | Command]]
 
@@ -123,9 +129,7 @@ def voice_reply(
         return
     with pup.lock:
         # A dashboard reset can finish while transcription is still in flight.
-        if context.cancelled.is_set() or (
-            context.revision is not None and context.revision != pup.chat_revision
-        ):
+        if context.stale():
             return
         if prompt and prompt.repeat:
             reply, change = None, None
@@ -137,7 +141,7 @@ def voice_reply(
                 context.slots,
                 monotonic() - context.stopped,
             )
-            if not text.lower().startswith("forget ") and not (
+            if not normalise(text).startswith("forget ") and not (
                 reply and reply.action == "forget_everything"
             ):
                 context.heard = text
@@ -150,7 +154,7 @@ def voice_reply(
         context.silent = True
 
     def speak(sentence: str, feeling: str | None) -> Iterator[bytes | Command]:
-        if context.cancelled.is_set() or context.silent:
+        if context.stale() or context.silent:
             return
         began = monotonic()
         try:
@@ -180,7 +184,7 @@ def voice_reply(
             context.silent = True
         if reply.action == "sleep":
             yield Command("sleep")
-        if (audible or prompt) and reply.speech and not context.cancelled.is_set():
+        if (audible or prompt) and reply.speech and not context.stale():
             context.follow = bool(
                 context.mode and not reply.ends and not reply.action and not reply.listen
             )
@@ -188,16 +192,19 @@ def voice_reply(
             # A confirmation question is still the last delivered reply: arm it
             # and record it, so "repeat that" repeats the question itself.
             def deliver() -> None:
-                if arm:
-                    arm()
-                pup.finish(text, reply.speech, chat=False)
+                with pup.lock:
+                    if context.stale():
+                        return
+                    if arm:
+                        arm()
+                    pup.finish(text, reply.speech, chat=False)
 
             context.delivered = deliver
         return
     reader = ReplyReader()
     research = Research(ai, web, think, context.dashboard)
     for piece in research.stream(pup, text, context.cancelled):
-        if context.cancelled.is_set():
+        if context.stale():
             return
         if isinstance(piece, Command):
             if context.levels:
@@ -209,13 +216,16 @@ def voice_reply(
             break
     for sentence, feeling in reader.finish():
         yield from speak(sentence, feeling)
-    if reader.text and not context.cancelled.is_set():
+    if reader.text and not context.stale():
         context.answer = reader.text
 
         def finish() -> None:
-            pup.finish(text, reader.text, chat=True)
-            for report in research.reports:
-                pup.reports.add(*report)
+            with pup.lock:
+                if context.stale():
+                    return
+                pup.finish(text, reader.text, chat=True)
+                for report in research.reports:
+                    pup.reports.add(*report)
 
         context.delivered = finish
         context.follow = bool(audible and context.mode)
@@ -255,13 +265,17 @@ async def play(
                     await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
             if context.prompt and not context.prompt.repeat and not context.answer:
                 raise ValueError("Empty answer")
-            if (speaking or context.prompt) and context.delivered:
-                context.delivered()
-            if context.dashboard and context.answer:
-                if context.heard:
-                    context.dashboard.line("you", context.heard)
-                context.dashboard.line("yamper", context.answer)
-            if speaking and context.follow:
+            fresh = False
+            with context.companion.lock:
+                fresh = not context.stale()
+                if fresh:
+                    if (speaking or context.prompt) and context.delivered:
+                        context.delivered()
+                    if context.dashboard and context.answer:
+                        if context.heard:
+                            context.dashboard.line("you", context.heard)
+                        context.dashboard.line("yamper", context.answer)
+            if speaking and context.follow and fresh:
                 await socket.send(f"follow {turn}")
             await socket.send(f"idle {turn}" if speaking or context.silent else f"error {turn}")
             outcome = "ok" if speaking else "silent" if context.silent else "empty"
@@ -308,12 +322,19 @@ async def session(
     recording: bytearray | None = None
     deadline = None
     playback: asyncio.Task[None] | None = None
+    active: Turn | None = None
+
+    def cancel_playback() -> None:
+        # Provider workers can outlive their asyncio task; invalidate their turn too.
+        if active:
+            active.cancelled.set()
+        if playback:
+            playback.cancel()
 
     async def interrupt() -> None:
         # Don't wait for a blocked provider, or let its eventual reply restore history.
         if playback and not playback.done() and not playback.cancelling():
-            context.cancelled.set()
-            playback.cancel()
+            cancel_playback()
             await socket.send(f"idle {turn}")
 
     if dashboard:
@@ -380,7 +401,7 @@ async def session(
             confirmation = re.fullmatch(r"wipe-confirm ([0-9a-f]{32})", message)
             if dashboard and (message == "wiped" or confirmation):
                 if playback:
-                    playback.cancel()
+                    cancel_playback()
                     await asyncio.gather(playback, return_exceptions=True)
                 try:
                     await dashboard.wiped(confirmation[1] if confirmation else None)
@@ -429,14 +450,14 @@ async def session(
             slots = decode(schedule, int(seconds)) if schedule else None
             if action == "start" and turn < int(number) <= 0xFFFFFFFF:
                 if playback:
-                    playback.cancel()
+                    cancel_playback()
                 capture_mode = mode or ""
                 turn = int(number)
                 recording = bytearray()
                 deadline = asyncio.get_running_loop().time() + MAX_SECONDS + 2
             elif int(number) == turn and action == "cancel":
                 if playback:
-                    playback.cancel()
+                    cancel_playback()
                 recording = None
                 deadline = None
                 await socket.send(f"idle {turn}")
@@ -454,6 +475,8 @@ async def session(
                         revision=companion.chat_revision,
                         timings=timings,
                     )
+                    cancel_playback()
+                    active = context
                     playback = asyncio.create_task(
                         play(socket, turn, reply, bytes(recording), context)
                     )
@@ -473,7 +496,7 @@ async def session(
         if dashboard and dashboard.identity.get("wiped"):
             dashboard.site.removal.set()
         if playback:
-            playback.cancel()
+            cancel_playback()
             await asyncio.gather(playback, return_exceptions=True)
 
 

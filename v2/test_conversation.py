@@ -108,6 +108,54 @@ def test_prefetch_during_playback_commits_only_after_last_frame():
     assert frames == ["frame"] * 4 + ["committed"]
 
 
+def test_delivery_after_chat_reset_is_ignored():
+    ai = provider("Tell me about Mars")
+    ai.stream.return_value = iter(["A planet."])
+    pup = Companion()
+    turn = bridge.Turn(0, pup, PANEL, revision=pup.chat_revision)
+    list(bridge.voice_reply(ai, bytes(8), turn))
+    assert turn.delivered
+    pup.clear_chat()
+    turn.delivered()
+    assert not pup.history and not pup.last_reply
+
+
+def test_delayed_confirmation_is_not_rearmed_after_chat_reset():
+    pup = Companion()
+    pup.local("Remember that I like snow", 0, PANEL)
+    ai = provider("forget everything")
+    turn = bridge.Turn(0, pup, PANEL, revision=pup.chat_revision)
+    list(bridge.voice_reply(ai, bytes(8), turn))
+    assert turn.delivered
+    pup.clear_chat()
+    turn.delivered()
+    pup.local("yes", 0, PANEL)
+    assert pup.memory.facts == ["I like snow"]
+    assert not pup.last_reply
+
+
+def test_play_skips_stale_delivery_and_dashboard_lines():
+    pup = Companion()
+    dashboard = Mock()
+    delivered = Mock()
+    turn = bridge.Turn(0, pup, PANEL, dashboard=dashboard, revision=pup.chat_revision)
+
+    def reply(audio, context):
+        context.heard = "private question"
+        context.answer = "private answer"
+        context.delivered = delivered
+        yield bytes(2)
+
+    class Socket:
+        async def send(self, message):
+            if message == "speaking 1":
+                pup.clear_chat()
+
+    asyncio.run(bridge.play(Mock(send=Socket().send), 1, reply, b"", turn))
+    delivered.assert_not_called()
+    dashboard.line.assert_not_called()
+
+
 def test_thinking_web_and_reports_stay_in_session():
     ai = provider("Research the weather")
     ai.can_search.return_value = ai.can_think.return_value = True

@@ -6,6 +6,7 @@ from functools import partial
 import pytest
 from websockets.asyncio.client import connect
 from yamper.clock import VirtualClock
+from yamper.timers import ALARM, REMINDER, TIMER
 
 from . import bridge
 from .companion import Command, Companion
@@ -111,3 +112,25 @@ def test_full_device_and_expired_snapshot_cannot_mutate_another_deadline():
     assert reply and "due" in reply.speech and not change
     _, change = pup.local("Cancel all timers", 15, PANEL, slots)
     assert change == Command("drop", "255")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Remind me in five minutes to exercise for two minutes",
+        "Remind me to exercise for two minutes in five minutes",
+    ],
+)
+def test_reminder_uses_the_matched_duration_and_label(text):
+    reply, change = Companion().local(text, 0, PANEL, ())
+    assert reply and reply.speech == "Okay, I'll remind you in 5 minutes."
+    assert change == Command("add", Slot(REMINDER, 300, "exercise for two minutes").encode())
+
+
+def test_cancel_all_mask_cannot_outlive_its_sorted_snapshot():
+    slots = (Slot(TIMER, 5), Slot(ALARM, 60), Slot(REMINDER, 120, "tea"))
+    reply, change = Companion().local("Cancel all timers", 5, PANEL, slots, 5.1)
+    assert reply and "due" in reply.speech and not change
+
+    reply, change = Companion().local("Cancel all timers", 5, PANEL, slots, 4.9)
+    assert reply and change == Command("drop", "1")

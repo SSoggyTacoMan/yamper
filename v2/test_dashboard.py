@@ -527,6 +527,66 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
     asyncio.run(run())
 
 
+def test_typed_turn_cancels_the_previous_playback_and_delivery(tmp_path):
+    commits = []
+
+    def reply(audio, context):
+        number = context.prompt.number
+        context.answer = f"answer {number}"
+        context.delivered = lambda: commits.append(number)
+        yield bytes(bridge.FRAME_BYTES * (200 if number == 1 else 1))
+
+    async def run():
+        async with (
+            lab(tmp_path, reply, share_memory=True, household_chat=True) as (url, connections),
+            connect(url, additional_headers=AUTH) as device,
+        ):
+            home = await pair(device, connections)
+            await device.send("panel 55 0 70 0 0 1 0 1 60 300 v2")
+            assert json.loads(await home.recv())["s"]["follow_up_seconds"] == 8
+            browser = await watch(home)
+
+            async def ask(number):
+                x = browser.close({"text": f"question {number}", "aloud": False})
+                await home.send(json.dumps({"t": "do", "do": "ask", "n": number, "x": x}))
+                assert await device.recv() == f"prompt {number}"
+                await device.send(f"typed {number} {number} 0 55 0 70 -")
+                while True:
+                    frame = json.loads(await home.recv())
+                    if "a" in frame:
+                        assert frame["a"] == [{"n": number}]
+                        break
+                while (message := await device.recv()) != f"thinking {number}":
+                    if number == 1:
+                        raise AssertionError(f"unexpected first-turn message: {message!r}")
+
+            await ask(1)
+            assert await device.recv() == "speaking 1"
+            first = await device.recv()
+            assert isinstance(first, bytes) and bridge.HEADER.unpack_from(first)[0] == 1
+
+            await ask(2)
+            messages = []
+            while (message := await device.recv()) != "idle 2":
+                messages.append(message)
+            assert "speaking 2" in messages
+            assert any(
+                isinstance(message, bytes) and bridge.HEADER.unpack_from(message)[0] == 2
+                for message in messages
+            )
+            assert all(
+                not isinstance(message, bytes) or bridge.HEADER.unpack_from(message)[0] == 2
+                for message in messages
+            )
+            assert not any(
+                isinstance(message, str) and message.endswith(" 1") for message in messages
+            )
+            await asyncio.sleep(0.05)
+            assert commits == [2]
+
+    asyncio.run(run())
+
+
 def test_hello_speaks_a_greeting_and_needs_sound_and_chat(tmp_path):
     ai = provider()
 
