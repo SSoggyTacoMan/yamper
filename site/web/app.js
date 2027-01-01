@@ -487,17 +487,17 @@ document.addEventListener('submit', async e => {
 });
 /** Ask something from the page. The answer comes in the conversation, and out loud if you like. */
 async function question(text) {
-  const id = S.id, request = ++S.question, before = say().at(-1)?.[0] ?? 0, heard = aloud();
+  const id = S.id, request = ++S.question, token = `${Date.now()}:${request}`, heard = aloud();
   S.asked = text; if (S.page !== 'chat') location.hash = 'chat'; else refresh(); main.scrollTop = 1e6;
-  try { await home.secretly(id, 'ask', { text, aloud: heard }); } catch (x) {
+  try { await home.secretly(id, 'ask', { text, aloud: heard, token }); } catch (x) {
     if (S.id === id && S.question === request && S.asked === text) { S.asked = ''; refresh(); oops(x); }
     return;
   }
-  // Keep the pending bubble until this request's echoed line arrives, not an older match.
+  // Match this request's token, never an older identical line or a reset line ID.
   const end = Date.now() + 8e3;
   (function waiting() {
     if (S.id !== id || S.question !== request || S.asked !== text) return;
-    const echoed = say().some(([n, who, t]) => n > before && who === 'you' && t === text);
+    const echoed = say().some(([, who, t, echo]) => who === 'you' && t === text && echo === token);
     if (Date.now() > end || echoed) { S.asked = ''; return refresh(); }
     setTimeout(waiting, 300);
   })();

@@ -14,6 +14,7 @@ from yamper.toolbox import RESEARCH
 
 from . import bridge
 from .companion import Command, Companion
+from .dashboard import Prompt
 from .test_bridge import AUTH, bench
 from .test_companion import PANEL, provider
 
@@ -179,6 +180,29 @@ def test_play_skips_stale_delivery_and_dashboard_lines():
     asyncio.run(bridge.play(Mock(send=Socket().send), 1, reply, b"", turn))
     delivered.assert_not_called()
     dashboard.line.assert_not_called()
+
+
+def test_stale_silent_turn_closes_idle_not_error():
+    pup = Companion()
+    turn = bridge.Turn(
+        0, pup, PANEL, prompt=Prompt(1, "Repeat", True, True), revision=pup.chat_revision
+    )
+    pup.clear_chat()
+
+    def reply(audio, context):
+        yield from ()
+
+    class Socket:
+        def __init__(self):
+            self.messages = []
+
+        async def send(self, message):
+            self.messages.append(message)
+
+    socket = Socket()
+    asyncio.run(bridge.play(Mock(send=socket.send), 1, reply, b"", turn))
+    assert socket.messages[-1] == "idle 1"
+    assert "error 1" not in socket.messages
 
 
 def test_thinking_web_and_reports_stay_in_session():

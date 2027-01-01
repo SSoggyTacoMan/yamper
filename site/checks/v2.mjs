@@ -101,6 +101,26 @@ try {
   }), 'second question echo', 5e3);
   await page.waitForSelector('[data-k=new]', { state: 'detached' });
 
+  // A reconnect can reset line IDs below the baseline; the request token still matches.
+  const history = await page.evaluate(() => {
+    const y = yamper.home.yampers.get(yamper.S.id);
+    return (y.secret.lines || []).map(n => y.secret[`c${n}`]);
+  });
+  await page.evaluate(entries => {
+    const y = yamper.home.yampers.get(yamper.S.id);
+    for (const key of Object.keys(y.secret)) if (/^c\d+$/.test(key)) delete y.secret[key];
+    y.secret.lines = entries.map((_, i) => 50 + i);
+    entries.forEach((entry, i) => { y.secret[`c${50 + i}`] = entry; });
+    yamper.home.changed('now', yamper.S.id, {});
+  }, history);
+  await page.fill('#ask input', 'What is my name?');
+  await page.keyboard.press('Enter');
+  await until(() => page.evaluate(() => {
+    const y = yamper.home.yampers.get(yamper.S.id);
+    const echoes = (y?.secret.lines || []).filter(n => y.secret[`c${n}`]?.[0] === 'you' && y.secret[`c${n}`]?.[1] === 'What is my name?').length;
+    return echoes === 3 && !yamper.S.asked;
+  }), 'token echo after line ID reset', 5e3);
+
   // A late failure for board A must not clear board B's pending question.
   await page.evaluate(() => {
     yamper.testA = yamper.S.id;

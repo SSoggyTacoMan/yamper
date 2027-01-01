@@ -569,6 +569,20 @@ def test_typed_chat_uses_shared_context_without_mic_or_follow_up(tmp_path):
     asyncio.run(run())
 
 
+def test_chat_tokens_are_optional_metadata(tmp_path):
+    async def run():
+        site = Site("https://example.org", tmp_path, share_memory=True, household_chat=True)
+        dashboard = Dashboard(site, Mock(), Companion())
+        dashboard.interactive = True
+        dashboard.line("you", "Untagged")
+        dashboard.line("you", "Tagged", "request-123")
+        private = dashboard.private()
+        assert private["c1"] == ["you", "Untagged"]
+        assert private["c2"] == ["you", "Tagged", "request-123"]
+
+    asyncio.run(run())
+
+
 def test_speech_caption_uses_the_current_sentence_and_clears(tmp_path):
     async def run():
         site = Site("https://example.org", tmp_path, share_memory=True, household_chat=True)

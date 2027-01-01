@@ -71,6 +71,7 @@ class Prompt:
     text: str
     aloud: bool
     repeat: bool
+    token: str = ""
 
 
 @dataclass(frozen=True)
@@ -250,7 +251,7 @@ class Dashboard:
         self.interactive = False
         self.prompt: Prompt | None = None
         self.prompt_until = 0.0
-        self.lines: list[tuple[int, str, str]] = []
+        self.lines: list[tuple[int, str, str, str]] = []
         self.line_id = 0
         self.chat_revision = pup.chat_revision
         self.agenda_revision: int | None = None
@@ -583,14 +584,14 @@ class Dashboard:
         self.changes[number] = ("agenda", 0)
         await self.device.send(f"agenda {number} {self.agenda_revision} {operation}")
 
-    def line(self, who: str, text: str) -> None:
+    def line(self, who: str, text: str, token: str = "") -> None:
         if not self.site.household_chat or self.wipe is not None:
             return
         if self.chat_revision != self.pup.chat_revision:
             self.lines.clear()
             self.chat_revision = self.pup.chat_revision
         self.line_id += 1
-        self.lines.append((self.line_id, who, text[:1000]))
+        self.lines.append((self.line_id, who, text[:1000], token[:80]))
         del self.lines[:-20]
 
     async def ask(self, number: int, action: str, message: dict[str, Any]) -> None:
@@ -607,17 +608,22 @@ class Dashboard:
             data = self.seal.open(message["x"])
             text = data["text"]
             aloud = data.get("aloud", False)
+            token = data.get("token", "")
             if (
                 type(aloud) is not bool
                 or not isinstance(text, str)
                 or not 1 <= len(text.strip()) <= 600
+                or not isinstance(token, str)
+                or len(token) > 80
+                or not token.isascii()
+                or not token.isprintable()
                 or not 0 < number < 2**31
             ):
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             await self.answer(number, "Check your message and try again.")
             return
-        self.prompt = Prompt(number, text.strip(), aloud or action == "say", action == "say")
+        self.prompt = Prompt(number, text.strip(), aloud or action == "say", action == "say", token)
         self.prompt_until = self.loop.time() + 8
         await self.device.send(f"prompt {number}")
 
@@ -651,8 +657,13 @@ class Dashboard:
         if self.site.household_chat and self.interactive:
             if self.chat_revision != self.pup.chat_revision or self.pup.expired():
                 self.lines.clear()
-            result["lines"] = [n for n, _, _ in self.lines]
-            result.update({f"c{n}": [who, text] for n, who, text in self.lines})
+            result["lines"] = [n for n, _, _, _ in self.lines]
+            result.update(
+                {
+                    f"c{n}": [who, text] + ([token] if token else [])
+                    for n, who, text, token in self.lines
+                }
+            )
             if self.live.get("eyes", [""])[0] == "speaking" and self.saying:
                 result["say"] = self.saying[:200]
         if self.agenda_revision is not None:

@@ -294,12 +294,17 @@ async def play(
                         context.delivered()
                     if context.dashboard and context.answer:
                         if context.heard:
-                            context.dashboard.line("you", context.heard)
+                            context.dashboard.line(
+                                "you", context.heard, context.prompt.token if context.prompt else ""
+                            )
                         context.dashboard.line("yamper", context.answer)
             if speaking and context.follow and fresh:
                 await socket.send(f"follow {turn}")
-            await socket.send(f"idle {turn}" if speaking or context.silent else f"error {turn}")
-            outcome = "ok" if speaking else "silent" if context.silent else "empty"
+            await socket.send(
+                f"idle {turn}" if not fresh or speaking or context.silent else f"error {turn}"
+            )
+            if fresh:
+                outcome = "ok" if speaking else "silent" if context.silent else "empty"
     except ConnectionClosed:
         return
     except Exception:
