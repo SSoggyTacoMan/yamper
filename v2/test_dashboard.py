@@ -1020,6 +1020,39 @@ def test_wipe_retries_before_and_after_bridge_confirmation(tmp_path):
     asyncio.run(run())
 
 
+def test_finish_removals_logs_and_retries_configuration_errors(tmp_path, monkeypatch, capsys):
+    async def run():
+        site = Site("https://example.org", tmp_path)
+        site.removal.set()
+        identities = Mock(
+            side_effect=[
+                ValueError("original memory directory"),
+                ValueError("original memory directory"),
+                {"wiped": False},
+            ]
+        )
+        monkeypatch.setattr(Site, "identity", identities)
+        real_sleep = asyncio.sleep
+        sleeps = []
+
+        async def sleep(seconds):
+            sleeps.append(seconds)
+            await real_sleep(0)
+
+        monkeypatch.setattr(asyncio, "sleep", sleep)
+        task = asyncio.create_task(site.finish_removals(tmp_path))
+        for _ in range(4):
+            await real_sleep(0)
+        assert not task.done()
+        assert identities.call_count == 3
+        assert sleeps == [5, 5]
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(run())
+    assert capsys.readouterr().out.count("V2 removal cleanup will retry") == 1
+
+
 def test_wipe_requires_matching_ticket_and_durable_cleanup(tmp_path, monkeypatch):
     async def run():
         site = Site("https://example.org", tmp_path)

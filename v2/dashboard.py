@@ -190,12 +190,20 @@ class Site:
 
     async def finish_removals(self, memory_dir: Path | None = None) -> None:
         """A wiped board no longer has Wi-Fi. Finish only previously confirmed removals."""
+        last_cleanup_error = ""
         while True:
             await self.removal.wait()
             try:
                 saved = self.identity()
                 if saved.get("wiped") and "cleanup" in saved and not saved.get("cleaned"):
                     self.finish_cleanup(saved, memory_dir)
+            except ValueError as exc:
+                message = str(exc)
+                if message != last_cleanup_error:
+                    print(f"V2 removal cleanup will retry: {message}", flush=True)
+                    last_cleanup_error = message
+                await asyncio.sleep(5)
+                continue
             except OSError:
                 await asyncio.sleep(5)
                 continue
@@ -212,6 +220,7 @@ class Site:
                                     json.dumps({"t": "now", "a": [{"n": message["n"]}]})
                                 )
                 self.removal.clear()
+                last_cleanup_error = ""
             except (OSError, WebSocketException, KeyError, TypeError, ValueError):
                 await asyncio.sleep(5)
 
