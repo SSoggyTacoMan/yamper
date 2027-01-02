@@ -3,6 +3,7 @@ import { readFileSync as read } from 'node:fs';
 import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { partGeometry, screenMesh } from '../web/model.js';
 import { contrast, distance, icon, stage, theme, THEMED } from '../web/colour.js';
+import { Seal } from '../web/seal.js';
 import { REPO, SITE } from './world.mjs';
 
 let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', what, more); };
@@ -65,4 +66,18 @@ ok('every app has its own logo, in a safe file', logos.length === 9 && !bare.len
 const kinds = t => [...t.matchAll(/(\w+)/g)].map(m => m[1]).join(), faces = kinds([...app.match(/const FACES = \{(.*?)\};/)[1].matchAll(/(\w+):/g)].map(m => m[1]).join()); ok('page and server know the same faces', faces === kinds(read(`${SITE}src/lobby.ts`, 'utf8').match(/FACES = \[(.*?)\]/)[1]) && faces.split(',').every(f => names(face, 'const MOODS =').split(',').includes(f)), faces);
 const link = read(`${REPO}software/yamper/link.py`, 'utf8'), shared = [...link.match(/SHARED = \(([\s\S]*?)\n\)/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]).sort().join(), settings = [...keys(read(`${SITE}src/protocol.ts`, 'utf8'), 'SETTINGS: Record<string, Check> =').matchAll(/^ {2}(\w+):/gm)].map(m => m[1]).sort().join(); ok('robot and server share the same settings', shared === settings, shared);
 ok('nothing pretends: no preview, no fake people or timers', !/Preview|K7M4|Bliksem|sam@example|Maaren/i.test(app + read(`${SITE}web/index.html`, 'utf8')));
+
+// What a robot seals, the server cannot check. A robot that someone took over must not write HTML into the page.
+const b64 = b => Buffer.from(b).toString('base64'), utf = s => new TextEncoder().encode(s), lock = async (key, purpose, data) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return b64(Buffer.concat([iv, Buffer.from(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf(purpose) }, key, data))])); };
+const seal = new Seal(), curve = { name: 'ECDH', namedCurve: 'P-256' }, robot = await crypto.subtle.generateKey(curve, true, ['deriveBits']), raw = crypto.getRandomValues(new Uint8Array(32));
+const shareKey = await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', Buffer.from(await seal.invitation(), 'base64'), curve, false, []) }, robot.privateKey, 256);
+const wrap = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: utf('yamper key') }, await crypto.subtle.importKey('raw', shareKey, 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+await seal.accept('y', { k: b64(await crypto.subtle.exportKey('raw', robot.publicKey)), w: await lock(wrap, 'yamper key', raw) });
+const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']), sent = async v => JSON.stringify(await seal.open('y', await lock(key, 'yamper', utf(JSON.stringify(v)))));
+const real = { battery: 82, battery_mv: 3860, together: [1767000000, 0], reports: [[3, 'E-bikes', 1767000000]], timers: [[1, 'timer', 1767000000.5, true]], say: '<b>', lines: [1], c1: ['you', 'Hi', 1] }, X = '"><a href=//x>';
+ok('the page takes everything a real robot seals', await sent(real) === JSON.stringify(real) && await sent({ battery: null }) === '{"battery":null}', await sent(real));
+const evil = [{ battery: X }, { battery: [X] }, { battery_mv: X }, { together: [1, X] }, { together: [X, 1] }, { together: X }, { reports: X }, { timers: { 0: X } }], left = []; for (const e of evil) if (await sent(e) !== '{}') left.push(JSON.stringify(e));
+ok('and no HTML where a number belongs', !left.length && await sent({ reports: [[X, 'a', 1], [1, 'a', X], [2, 'a', 1]], timers: [[X, 'timer', 1, 1], [1, 'timer', X, 1], null] }) === '{"reports":[[2,"a",1]],"timers":[]}', left.join());
+const around = Object.assign({}, await seal.open('y', await lock(key, 'yamper', utf(`{"__proto__":{"reports":[[${JSON.stringify(X)},"a",1]],"battery":${JSON.stringify(X)}},"say":"hi"}`))));
+ok('also not as a prototype, which the page would read as if it were its own', around.say === 'hi' && around.reports === undefined && around.battery === undefined, JSON.stringify(around.reports));
 process.exit(bad ? 1 : 0);
