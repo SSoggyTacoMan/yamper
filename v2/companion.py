@@ -87,14 +87,17 @@ class Companion(Skills):
         directory: Path | None = None,
         clock: Clock | None = None,
         profile_lock: Lock | None = None,
+        lock: RLock | None = None,
     ):
         # Provider workers and the dashboard share this session. Keep all disk
         # and memory edits together. No lock is held during a provider request.
-        self.lock = RLock()
+        # A shared lock orders this load after a previous session's last edit.
+        self.lock = lock or RLock()
         self.revision = 0
         self.chat_revision = 0
         self.profile = JsonFile(directory / "v2-profile.json", profile_lock) if directory else None
-        saved = self.profile.load() if self.profile else {}
+        with self.lock:
+            saved = self.profile.load() if self.profile else {}
         cfg = config.Config(
             robot_name=config.ROBOT_NAME,
             timezone=config.TIMEZONE,

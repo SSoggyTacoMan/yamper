@@ -138,13 +138,18 @@ def test_ringing_alert_label_is_private(tmp_path):
                 raise AssertionError("ring never reached the dashboard")
             assert browser.open(sealed)["ring"] == "Drink water"
             await device.send("ring OVER HERE!")
+            cleared = {}
             for _ in range(4):
-                if json.loads(await home.recv()).get("l", {}).get("doing") == "find":
+                packet = json.loads(await home.recv())
+                if "p" in packet:
+                    cleared = browser.open(packet["p"])
+                if packet.get("l", {}).get("doing") == "find":
                     break
             else:
                 raise AssertionError("find never surfaced on the dashboard")
+            assert cleared.get("ring") == "OVER HERE"
             await device.send("panel 55 0 70 0 0 1 0")
-            doing, cleared = "find", {}
+            doing = "find"
             for _ in range(4):
                 packet = json.loads(await home.recv())
                 doing = packet.get("l", {}).get("doing", doing)

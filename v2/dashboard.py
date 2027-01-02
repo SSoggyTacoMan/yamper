@@ -250,6 +250,9 @@ class Dashboard:
         self.extended = False
         self.interactive = False
         self.prompt: Prompt | None = None
+        # Bumped when a memory edit cancels pending conversation work, so a
+        # prompt being acknowledged cannot escape the invalidation.
+        self.prompt_gen = 0
         self.prompt_until = 0.0
         self.lines: list[tuple[int, str, str, str]] = []
         self.line_id = 0
@@ -631,11 +634,20 @@ class Dashboard:
         if not self.prompt or self.prompt.number != number:
             return None
         pending, self.prompt = self.prompt, None
+        generation = (self.pup.chat_revision, self.prompt_gen)
         if not self.watch or self.wipe is not None or self.loop.time() >= self.prompt_until:
             return None
         try:
             await self.answer(number)
         except (OSError, WebSocketException):
+            return None
+        # A reset or memory edit during the ack wait invalidates this prompt.
+        if (
+            generation != (self.pup.chat_revision, self.prompt_gen)
+            or not self.watch
+            or self.wipe is not None
+            or self.loop.time() >= self.prompt_until
+        ):
             return None
         return pending
 
@@ -694,6 +706,7 @@ class Dashboard:
             return
         if self.interrupt:
             self.prompt = None
+            self.prompt_gen += 1
             await self.interrupt()
         await self.answer(number)
 
