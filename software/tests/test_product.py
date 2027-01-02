@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,41 @@ def test_wiring_guide_lists_exactly_these_wires():
 
 def test_diagram_is_up_to_date():
     assert (REPO / "hardware/wiring/diagram.svg").read_text() == wires.diagram()
+
+
+def test_v2_harness_matches_firmware():
+    drawing = _load(Path("hardware/wiring/draw_v2.py"))
+    cpp = (REPO / "firmware/src/main.cpp").read_text()
+    pins = {
+        (module, terminal): gpio
+        for gpio, (_, _, ends, _) in drawing.SIGNALS.items()
+        for module, terminal, _ in ends
+    }
+    for bus, side in (("Wire", "Left"), ("Wire1", "Right")):
+        module = f"{side} OLED"
+        assert f"{bus}.begin({pins[module, 'SDA']}, {pins[module, 'SCL']})" in cpp
+    for name, endpoints in {
+        "talkPin": [("Talk", "NO")],
+        "ringPin": [("LED driver", "R2")],
+        "dialA": [("EC11", "S1")],
+        "dialB": [("EC11", "S2")],
+        "mutePin": [("EC11", "KEY")],
+        "bck_io_num": [("Mic", "SCK"), ("Amp", "BCLK")],
+        "ws_io_num": [("Mic", "WS"), ("Amp", "LRC")],
+        "data_in_num": [("Mic", "SD")],
+        "data_out_num": [("Amp", "DIN")],
+    }.items():
+        gpio = int(re.search(rf"\b{name}\s*=\s*(\d+)", cpp)[1])
+        assert {pins[endpoint] for endpoint in endpoints} == {gpio}
+
+
+def test_v2_sheets_and_offline_tracer_are_current():
+    drawing = _load(Path("hardware/wiring/draw_v2.py"))
+    signals, power = drawing.signal_sheet(), drawing.power_sheet()
+    for name, content in (("v2.svg", signals), ("v2-power.svg", power)):
+        ET.fromstring(content)
+        assert (drawing.HERE / name).read_text() == content
+    assert (drawing.HERE / "v2.html").read_text() == drawing.tracer(signals, power)
 
 
 def test_model_leaves_space_for_every_plug():

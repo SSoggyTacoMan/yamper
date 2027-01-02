@@ -118,6 +118,8 @@ def parse_number(text: str) -> float | None:
 
 def parse_duration(text: str) -> float | None:
     """ "an hour and a half", "2 minutes and 30 seconds" -> seconds."""
+    # Normalize like parse_number so "half-an-hour" is 0.5 h, not "an hour".
+    text = text.replace("-", " ")
     total = 0.0
     found = False
     for match in _PART.finditer(text):
@@ -266,7 +268,7 @@ class Skills:
             match = pattern.fullmatch(sentence)
             if match:
                 try:
-                    reply = handler(self, match)
+                    reply = self.invoke(handler, match)
                 except TimerError as exc:
                     reply = Reply(str(exc), "confused")
                 if reply is not None:
@@ -276,6 +278,10 @@ class Skills:
             if fact:
                 self.memory.remember(fact)
         return None
+
+    def invoke(self, handler: Handler, match: re.Match[str]) -> Reply | None:
+        """Device variants can decline unsupported commands before any side effects."""
+        return handler(self, match)
 
     def as_heard(self, part: str) -> str:
         """Give back a part of the normalised sentence with its original capitals."""
@@ -605,16 +611,16 @@ def _set_alarm(skills: Skills, match: re.Match[str]) -> Reply | None:
 
 
 @skill(
-    rf"remind (?:me|us) (?:to |that |about )?(.+?) in ({_DURATION})",
-    rf"(?:set |make )?(?:a )?remind(?:er)?(?: me)? in ({_DURATION}) (?:to |that |about )?(.+)",
+    rf"remind (?:me|us) (?:to |that |about )?(?P<label>.+?) in (?P<duration>{_DURATION})",
+    rf"(?:set |make )?(?:a )?remind(?:er)?(?: me)? in (?P<duration>{_DURATION}) "
+    rf"(?:to |that |about )?(?P<label>.+)",
 )
 def _remind_in(skills: Skills, match: re.Match[str]) -> Reply | None:
-    first, second = match.groups()
-    label, duration = (first, second) if parse_duration(second) else (second, first)
-    seconds = parse_duration(duration)
+    seconds = parse_duration(match["duration"])
     if not seconds:
         return None
-    skills.timers.add_countdown(seconds, REMINDER, from_speaker(skills.as_heard(label)))
+    label = from_speaker(skills.as_heard(match["label"]))
+    skills.timers.add_countdown(seconds, REMINDER, label)
     return Reply(f"Okay, I'll remind you in {spoken_duration(seconds)}.")
 
 

@@ -1,8 +1,10 @@
 # Parts
 
+**Building the ESP32-S3 version?** Use the [V2 parts list and connector checks](V2_BOM.md). The list below is for V1 only.
+
 Everything that goes into one Yamper. The case is made for exactly these sizes, so check the last column before you order.
 
-See the [V1 Netherlands buying guide](V1_BUYING_GUIDE.md) for retailer links, archived 0.96″ display options and shipping notes. The [V2 plan](V2_PLAN.md) has the ESP32-S3 prototype BOM.
+See the [V1 Netherlands buying guide](V1_BUYING_GUIDE.md) for retailer links, archived 0.96″ display options and shipping notes.
 
 ## Electronics
 

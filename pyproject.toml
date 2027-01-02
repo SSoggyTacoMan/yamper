@@ -1,6 +1,6 @@
 [tool.pytest.ini_options]
 pythonpath = ["software"]
-testpaths = ["software/tests"]
+testpaths = ["software/tests", "v2"]
 
 [tool.ruff]
 extend-exclude = ["hardware/cad/archive"]
@@ -29,7 +29,8 @@ ignore_missing_imports = true
 check_untyped_defs = true
 
 [tool.coverage.run]
-source = ["yamper"]
+source = ["yamper", "v2"]
+omit = ["*/test_*.py", "*/tests/*"]
 branch = true
 
 [tool.coverage.report]

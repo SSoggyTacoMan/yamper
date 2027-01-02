@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 366" font-family="Avenir Next,Helvetica,sans-serif" fill="#182834">
+  <title>Controls gauge and T8-S3 mounting hardware</title>
+  <desc>Flat roof gauge for button and breakout. Screw through circuit board, insulating spacer and slotted deck into nut.</desc>
+  <rect width="1000" height="366" rx="20" fill="#f5f4ec"/>
+  <path d="M608 26V340" stroke="#bcc7c4" stroke-width="2"/>
+  <text x="36" y="51" font-size="25" font-weight="700">Controls gauge</text>
+  <text x="640" y="51" font-size="25" font-weight="700">Board mount  /  3 sets</text>
+  <rect x="94" y="67" width="400" height="224" fill="#e77332"/>
+  <circle cx="206" cy="179" r="66.4" fill="#f5f4ec"/>
+  <circle cx="398" cy="167" r="92" fill="none" stroke="#743411" stroke-width="2" stroke-dasharray="6 5"/>
+  <circle cx="398" cy="167" r="29.2" fill="#f5f4ec"/>
+  <g text-anchor="middle" font-weight="700">
+    <text x="206" y="174" font-size="21">Button</text><text x="206" y="201" font-size="20">16.6</text>
+    <text x="398" y="174" font-size="20">7.3</text>
+    <text x="398" y="227" font-size="20">EC11</text>
+  </g>
+  <text x="36" y="332" font-size="20">Millimetres. Dashed circle: 23 mm breakout.</text>
+  <rect x="666" y="85" width="77" height="33" rx="8" fill="#71818a"/>
+  <path d="M705 83V102" stroke="#273744" stroke-width="7"/>
+  <rect x="690" y="111" width="29" height="215" fill="#889aa2"/>
+  <path d="M645 121H765V152H645Z" fill="#19212c"/>
+  <path d="M661 155H687V218H661ZM722 155H748V218H722Z" fill="#ffdc91" stroke="#cc983e" stroke-width="2"/>
+  <rect x="636" y="222" width="137" height="42" rx="3" fill="#e77332"/>
+  <path d="M658 280L670 267H739L751 280V303H658Z" fill="#71818a"/>
+  <path d="M742 101H789M765 137H789M748 183H789M773 242H789M750 287H789" stroke="#263948" stroke-width="2"/>
+  <g font-size="20" font-weight="600">
+    <text x="799" y="108">M1.6 x 10</text><text x="799" y="144">T8-S3 PCB</text>
+    <text x="799" y="183">3 mm spacer</text><text x="799" y="206" font-weight="400">Insulating</text>
+    <text x="799" y="249">Printed shelf</text><text x="799" y="294">M1.6 nut</text>
+  </g>
+</svg>

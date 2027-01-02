@@ -6,7 +6,7 @@ Yamper is a small 3D-printed robot you talk to. It has two OLED screens for eyes
 
 **Nobody has built one yet.** The case, the software and the website are finished and tested on a computer, but nothing has been printed or run on a real Pi. The website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com). What still needs checking on real hardware is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
 
-There are two versions. This page describes V1, which runs on a Raspberry Pi Zero 2 W. V2 is a cheaper prototype on an ESP32-S3: see the [plan](docs/V2_PLAN.md).
+There are two versions. This page describes V1, which runs on a Raspberry Pi Zero 2 W. V2 is a cheaper prototype on an ESP32-S3: see the [build guide](hardware/docs/V2_BUILD.md) ([PDF](hardware/docs/V2_BUILD.pdf)), the [parts](docs/V2_BOM.md), the [bridge](v2/README.md) and the [plan](docs/V2_PLAN.md).
 
 ## What it does
 

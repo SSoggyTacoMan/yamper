@@ -119,6 +119,10 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
+# Optional V2 bridge memory
+v2-profile.json
+v2-profile.corrupt
+
 # The website
 node_modules/
 site/public/

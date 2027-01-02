@@ -72,9 +72,9 @@ def as_number(value: Any, default: float = 0.0) -> float:
 class JsonFile:
     """A small JSON object on disk with atomic writes."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, lock: threading.Lock | None = None):
         self.path = path
-        self._lock = threading.Lock()
+        self._lock = lock or threading.Lock()
 
     def load(self) -> dict[str, Any]:
         with self._lock:

@@ -1,29 +1,20 @@
 """The connection with the website, against a website that lives in this file."""
 
-import base64
 import json
 import os
 import queue
 import time
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 from yamper import config, network
 from yamper import link as module
 from yamper.link import Link, Traffic, fact_id
-from yamper.sealed import (
-    FROM_BROWSER,
-    Seal,
-    SealError,
-    _decrypt,
-    _encrypt,
-    public_bytes,
-    shared_key,
-)
+from yamper.sealed import Seal, SealError
 from yamper.settings import SettingError, Settings
 from yamper.timers import REMINDER
 
 from tests.fakes import make_robot
+from tests.sealed_browser import Browser
 
 SITE = "https://yamper.ssoggy.com"
 
@@ -65,27 +56,6 @@ class Website:
     def said(self, key):
         found = [json.loads(text) for text in self.heard if text != "p"]
         return [message[key] for message in found if key in message]
-
-
-class Browser:
-    """The other side of the sealing."""
-
-    def __init__(self):
-        self.own = ec.generate_private_key(ec.SECP256R1())
-        self.key = b""
-
-    def public(self):
-        return base64.b64encode(public_bytes(self.own)).decode()
-
-    def accept(self, message):
-        shared = shared_key(self.own, base64.b64decode(message["k"]))
-        self.key = _decrypt(shared, message["w"], b"yamper key")
-
-    def open(self, text):
-        return json.loads(_decrypt(self.key, text, b"yamper"))
-
-    def close(self, value):
-        return _encrypt(self.key, json.dumps(value).encode(), FROM_BROWSER)
 
 
 @pytest.fixture

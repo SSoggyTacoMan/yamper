@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yamper V2 / Wire tracer</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0 auto; max-width:1460px; color:var(--foreground,#182834); font:15px/1.45 var(--font-sans,"Avenir Next",sans-serif) }
+main { padding-block:10px }
+nav,.controls,.chips { display:flex; align-items:center; flex-wrap:wrap; gap:7px }
+nav { margin-bottom:12px }
+button { font:inherit; font-size:14px; font-weight:600; background:transparent; color:inherit; border:1px solid var(--border,#c5d2d6); border-radius:7px; padding:7px 12px; cursor:pointer }
+button[aria-pressed=true] { background:var(--foreground,#182834); color:var(--background,white); border-color:transparent }
+button:hover { border-color:currentColor }
+button:focus-visible { outline:3px solid #e98528; outline-offset:2px }
+#full { margin-left:auto }
+.drawing { overflow:hidden; border-radius:var(--radius,10px); border:1px solid var(--border,#cad3d4); background:#f9f8f1 }
+svg { display:block; width:100%; height:auto; aspect-ratio:1680/1188 }
+svg[hidden] { display:none }
+g[data-net]:not([data-net=unused]), g[data-pin]:not([data-pin=unused]) { cursor:pointer }
+g.faded { opacity:.16 }
+g.selected path[stroke-width="6"] { stroke-width:9 }
+g.selected text { font-weight:bold }
+.controls { margin:14px 0 10px; justify-content:space-between }
+.controls strong { font-size:18px; letter-spacing:-.025em }
+#reset { font-size:13px; font-weight:500; border:none; text-decoration:underline; padding-right:1px }
+.bar { width:100%; height:4px; background:var(--secondary,#e4e9e7); border-radius:4px; margin-bottom:12px }
+#progress { height:100%; border-radius:4px; background:#e97829 }
+#readout { border-left:4px solid #e97829; padding-left:12px; margin:12px 0; overflow-wrap:anywhere }
+#readout b { font-size:16px }
+#hint { margin:4px 0; color:var(--foreground,#374f5a); font-size:14px }
+.chips { margin-top:8px }
+.chips span { flex-basis:75px; font-size:14px; font-weight:600 }
+.chips small { margin-left:5px; font:500 13px/1.4 var(--font-sans,"Avenir Next",sans-serif) }
+.chips button { border-radius:20px; padding:6px 10px; font:600 13px/1.4 var(--font-mono,Menlo,monospace) }
+.chips button::before { content:""; display:inline-block; width:10px; height:10px; border-radius:5px; background:var(--wire); margin-right:6px; outline:1px solid #ffffff88 }
+.chips button.done::before { content:"\2713"; width:auto; height:auto; color:inherit; background:none; outline:none }
+#actions { margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+#actions[hidden] { display:none }
+#check { background:#f58b44; border-color:transparent; color:#151f28 }
+.foot { font-size:13px; margin:16px 0 2px; color:var(--muted-foreground,#657780) }
+@media(min-width:1000px) {
+  main { display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:0 22px }
+  nav { grid-column:1/-1 }
+  .drawing { align-self:start }
+  .controls { margin-top:0 }
+  .chips span { flex-basis:100% }
+}
+@media(max-width:520px) {
+  nav { gap:5px }
+  button { font-size:13px; padding:8px 9px }
+  .chips { gap:5px }
+  .chips span { flex-basis:100% }
+  .chips button { padding:8px 10px }
+  #full { margin-left:0 }
+  .chips small { font-size:12px }
+  .chips button { padding-inline:7px }
+}
+@media print {
+  @page { size:A3 landscape; margin:0 }
+  main { padding:0; display:block }
+  body { max-width:none }
+  nav, aside { display:none }
+  .drawing { border:none; border-radius:0; overflow:visible }
+  svg,svg[hidden] { display:block; break-after:page }
+  svg:last-child { break-after:auto }
+  g.faded { opacity:1 }
+}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Drawing view">
+  <button data-view="signals">Signals</button>
+  <button data-view="power">Power</button>
+  <button data-view="pins">Pinouts</button>
+  <button data-view="driver">LED circuit</button>
+  <button id="full" hidden>Whole sheet</button>
+</nav>
+<div class="drawing">
+<!--signals-->
+<!--power-->
+</div>
+<aside>
+  <div class="controls"><strong>Trace a wire</strong><span id="count"></span></div>
+  <div class="bar"><div id="progress"></div></div>
+  <div id="readout" aria-live="polite"><b id="path"></b><p id="hint"></p></div>
+  <div id="groups"></div>
+  <div id="actions" hidden>
+    <button id="check">Mark checked</button>
+    <button id="next">Next wire &rarr;</button>
+    <button id="reset">Clear focus</button>
+  </div>
+  <p class="foot">USB unplugged while wiring. A check marks a visual inspection, not a live test. Checks last until this page closes or reloads.</p>
+</aside>
+</main>
+<script>
+const nets = /*nets*/;
+const $ = id => document.getElementById(id);
+const sheets = [...document.querySelectorAll('.drawing svg')];
+const full = '0 0 1680 1188';
+const views = {
+  signals:[0,full], power:[1,full], pins:[1,'28 446 832 588'], driver:[1,'844 451 818 579'],
+  dial:[0,'895 161 774 548'], face:[0,'21 106 760 538'], audio:[0,'21 514 760 538'],
+  speaker:[0,'1115 476 558 395'], rails:[1,full],
+  '3V3':[1,'22 290 842 596'], '+5V':[1,'845 290 818 579']
+};
+const checked = new Set();
+const buttons = new Map();
+let active = null, view = 'signals';
+
+function show(name, key=null) {
+  view = name;
+  active = key;
+  const [page, area] = views[name];
+  sheets.forEach((svg,i) => {
+    svg.toggleAttribute('hidden', i !== page);
+    svg.setAttribute('viewBox', i === page ? area : full);
+    for (const part of svg.querySelectorAll('[data-net]')) {
+      part.classList.toggle('faded', !!key && part.dataset.net !== key);
+      part.classList.toggle('selected', part.dataset.net === key);
+    }
+  });
+  const tab = ['driver','pins'].includes(name) ? name : page ? 'power' : 'signals';
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed',b.dataset.view===tab);
+  for (const [id,b] of buttons) b.setAttribute('aria-pressed',id===key);
+  const item = nets.find(row=>row[0]===key);
+  $('readout').style.borderColor = item ? item[5] : '#e97829';
+  $('path').textContent = item ? item[2]+' \u2192 '+item[3] : 'Select a wire or pin below';
+  $('hint').textContent = item ? item[4] : 'Follow the highlighted route, then check each connection with power off.';
+  $('actions').hidden = !item;
+  $('full').hidden = area===full && (!item || views[item[6]][1]===full);
+  $('full').textContent = area === full ? 'Zoom to wire' : 'Whole sheet';
+  progress();
+}
+
+function progress() {
+  $('count').textContent = `${checked.size} / ${nets.length} checked`;
+  $('progress').style.width = `${100*checked.size/nets.length}%`;
+  $('check').textContent = checked.has(active) ? 'Undo check' : 'Mark checked';
+  for (const [key,b] of buttons) {
+    b.classList.toggle('done',checked.has(key));
+    b.setAttribute('aria-label',b.title + (checked.has(key) ? ', checked' : ''));
+  }
+}
+
+function select(key) {
+  const item = nets.find(row=>row[0]===key);
+  if (item) show(item[6],key);
+}
+for (const name of ['Eyes','Controls','Audio','Power']) {
+  const list = document.createElement('div');
+  list.className='chips';
+  const heading = document.createElement('span');
+  heading.textContent = name;
+  list.append(heading);
+  for (const [key,group,source,destination,,color] of nets) {
+    if (group!==name) continue;
+    const b = document.createElement('button');
+    b.textContent = key==='speaker' ? 'Speaker' : key==='driver' ? 'LED' : key;
+    if (/^\d+$/.test(key)) {
+      const note = document.createElement('small');
+      note.textContent = destination.split(' + ')[0].replace('Right OLED ','R ').replace('Left OLED ','L ')
+        .replace('Talk NO','Talk').replace('LED driver R2','LED').replace('EC11 KEY','Push')
+        .replace('EC11 ','Dial ').replace('Mic SCK','BCLK').replace('Mic WS','WS');
+      b.append(note);
+    }
+    b.title = source+' to '+destination;
+    b.style.setProperty('--wire',color);
+    b.onclick = () => select(key);
+    buttons.set(key,b);
+    list.append(b);
+  }
+  $('groups').append(list);
+}
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => show(b.dataset.view);
+for (const svg of sheets) svg.onclick = e => {
+  const hit = e.target.closest('[data-net],[data-pin]');
+  if (hit) select(hit.dataset.net || hit.dataset.pin);
+};
+$('full').onclick = () => {
+  if (views[view][1]===full && active) select(active);
+  else show(views[view][0] ? 'power':'signals',active);
+};
+$('reset').onclick = () => show(views[view][0] ? 'power':'signals');
+$('check').onclick = () => {
+  if (checked.has(active)) checked.delete(active); else checked.add(active);
+  progress();
+};
+$('next').onclick = () => {
+  const keys = [...buttons.keys()];
+  const start = keys.indexOf(active)+1;
+  const order = keys.slice(start).concat(keys.slice(0,start));
+  select(order.find(key=>!checked.has(key)) || order[0]);
+};
+window.addEventListener('beforeprint',()=>sheets.forEach(sheet=>sheet.setAttribute('viewBox',full)));
+window.addEventListener('afterprint',()=>show(view,active));
+show('signals');
+</script>
+</body>
+</html>
