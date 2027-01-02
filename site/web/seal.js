@@ -27,7 +27,7 @@ export class Seal {
     this.#keys.set(id, await crypto.subtle.importKey('raw', await open(lock, w, WRAP), 'AES-GCM', false, ['encrypt', 'decrypt']));
   }
   has(id) { return this.#keys.has(id); }
-  async open(id, sealed) { return checked(JSON.parse(new TextDecoder().decode(await open(this.#keys.get(id), sealed, FROM)))); }
+  async open(id, sealed) { return checked(JSON.parse(new TextDecoder().decode(await open(this.#keys.get(id), sealed, FROM)), (k, v) => k === '__proto__' ? undefined : v)); }
   async close(id, value) {
     const nonce = crypto.getRandomValues(new Uint8Array(12)), data = await crypto.subtle.encrypt(aes(nonce, TO), this.#keys.get(id), text.encode(JSON.stringify(value)));
     const all = new Uint8Array(12 + data.byteLength); all.set(nonce); all.set(new Uint8Array(data), 12); return pack(all);

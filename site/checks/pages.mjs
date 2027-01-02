@@ -78,4 +78,6 @@ const real = { battery: 82, battery_mv: 3860, together: [1767000000, 0], reports
 ok('the page takes everything a real robot seals', await sent(real) === JSON.stringify(real) && await sent({ battery: null }) === '{"battery":null}', await sent(real));
 const evil = [{ battery: X }, { battery: [X] }, { battery_mv: X }, { together: [1, X] }, { together: [X, 1] }, { together: X }, { reports: X }, { timers: { 0: X } }], left = []; for (const e of evil) if (await sent(e) !== '{}') left.push(JSON.stringify(e));
 ok('and no HTML where a number belongs', !left.length && await sent({ reports: [[X, 'a', 1], [1, 'a', X], [2, 'a', 1]], timers: [[X, 'timer', 1, 1], [1, 'timer', X, 1], null] }) === '{"reports":[[2,"a",1]],"timers":[]}', left.join());
+const around = Object.assign({}, await seal.open('y', await lock(key, 'yamper', utf(`{"__proto__":{"reports":[[${JSON.stringify(X)},"a",1]],"battery":${JSON.stringify(X)}},"say":"hi"}`))));
+ok('also not as a prototype, which the page would read as if it were its own', around.say === 'hi' && around.reports === undefined && around.battery === undefined, JSON.stringify(around.reports));
 process.exit(bad ? 1 : 0);
