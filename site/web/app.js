@@ -114,7 +114,7 @@ function stage() {
   // Only when it is really different: Safari loses a click when the button changes under the finger.
   if (name() !== called) who.innerHTML = (called = name()) + I('down'); const b = charge();
   const volts = v2() && Y().secret.battery_mv ? ` · ${(Y().secret.battery_mv / 1000).toFixed(2)} V` : '';
-  const battery = b == null && !volts ? '' : `<span aria-label="Battery${b != null ? ` ${b}%` : ''}${volts ? volts.slice(3) : ''}${real('plugged') ? ', charging' : ''}">${I('bat')}${b != null ? `${b}%` : ''}${volts}</span>`;
+  const battery = b == null && !volts ? '' : `<span aria-label="Battery${b != null ? ` ${b}%` : ''}${volts ? `${b != null ? ', ' : ' '}${volts.slice(3)}` : ''}${real('plugged') ? ', charging' : ''}">${I('bat')}${b != null ? `${b}%` : ''}${volts}</span>`;
   const facts = away() || S.first ? '' : `${battery}${real('wifi') ? `<span role="img" aria-label="Connected to ${esc(real('wifi'))}">${I('wifi')}</span>` : ''}`;
   if (facts !== about) $('#facts').innerHTML = about = facts; $('#stage').classList.toggle('short', !S.first && S.page !== 'home' && !n.act); pose(n);
 }
@@ -416,7 +416,7 @@ const DO = {
   leave: b => moves(b, { do: 'leave' }), build() { dlg.close(); open('https://github.com/SSoggyTacoMan/yamper#readme', '_blank', 'noopener'); },
   add() { dlg.close(); S.step = 'hello'; setup(); }, type() { S.typing = true; S.found = 'none'; setup(); }, back() { S.step = 'wifi'; S.typing = false; S.found = 'none'; setup(); }, stay() { finish(); }, again() { S.step = 'email'; setup(); },
   aloud() { const next = !aloud(); if (v2()) { Y().aloud = next; try { localStorage.setItem(`aloud:${S.id}`, next ? '1' : '0'); } catch { /* a private window */ } } else S.aloud = next; refresh(); toast(aloud() ? 'It answers out loud' : 'It answers in silence'); },
-  fresh: () => home.act(S.id, 'fresh').then(() => toast('Conversation cleared')).catch(oops),
+  fresh() { const id = S.id; return home.act(id, 'fresh').then(() => { if (S.id === id) { S.question++; S.asked = ''; refresh(); } toast('Conversation cleared'); }).catch(oops); },
   zone() { const v = $('#zone').value; dlg.close(); save('timezone', v); refresh(); }, owner() { const v = $('#own').value.trim(); dlg.close(); home.secretly(S.id, 'personal', { owner_name: v }).catch(oops); }, restart() { dlg.close(); act('restart').then(() => toast('See you in a minute')); }, update() { dlg.close(); act('update'); }, async look(b) { busy(b, 'Looking'); try { if (!(await home.act(S.id, 'look')).new) toast('This is the newest version'); } catch (e) { oops(e); } if (dlg.open && dlg.dataset.live === 'update') show('update'); }, login(b) { busy(b, 'Opening OpenRouter'); login('free' in b.dataset); },
   mute() { save('muted', !V('muted')); feel({ view: DIALVIEW }, 1400); }, louder() { dlg.close(); home.set(S.id, { muted: false, volume: Math.max(V('volume'), 60) }); },
   nap: () => act(real('asleep') ? 'wake' : 'sleep'), find: () => act('find'), hello() { dlg.close(); act('hello'); },
@@ -487,7 +487,7 @@ document.addEventListener('submit', async e => {
 });
 /** Ask something from the page. The answer comes in the conversation, and out loud if you like. */
 async function question(text) {
-  const id = S.id, request = ++S.question, token = `${Date.now()}:${request}`, heard = aloud();
+  const id = S.id, request = ++S.question, token = `${Date.now()}:${request}`, heard = aloud(), seen = Math.max(0, ...say().map(e => e[0]));
   S.asked = text; if (S.page !== 'chat') location.hash = 'chat'; else refresh(); main.scrollTop = 1e6;
   try { await home.secretly(id, 'ask', { text, aloud: heard, token }); } catch (x) {
     if (S.id === id && S.question === request && S.asked === text) { S.asked = ''; refresh(); oops(x); }
@@ -497,7 +497,9 @@ async function question(text) {
   const end = Date.now() + 8e3;
   (function waiting() {
     if (S.id !== id || S.question !== request || S.asked !== text) return;
-    const echoed = say().some(([, who, t, echo]) => who === 'you' && t === text && echo === token);
+    // V2 echoes the request token; a board that does not still counts once a
+    // line newer than anything seen at ask time carries the same words.
+    const echoed = say().some(([k, who, t, echo]) => who === 'you' && t === text && (echo === token || typeof echo !== 'string' && k > seen));
     if (Date.now() > end || echoed) { S.asked = ''; return refresh(); }
     setTimeout(waiting, 300);
   })();

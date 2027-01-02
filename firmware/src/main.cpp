@@ -76,7 +76,7 @@ int batteryMv = 0;
 bool batterySent = false;
 #endif
 uint32_t turn = 0;
-uint32_t soundAtStop = 0;
+uint32_t soundAtStop = 0, lightAtStop = 0;
 int captured = 0;
 int32_t stereo[2 * samples];
 
@@ -307,6 +307,7 @@ void command(const char *verb, int request = 0) {
     }
     if (request || !strcmp(verb, "stop")) {
         soundAtStop = panel.soundVersion;
+        lightAtStop = panel.lightVersion;
         uint32_t now = millis();
         if (panel.running() && !panel.remaining(now)) {
             // The next control tick will cancel this turn and ring the alert.
@@ -576,7 +577,8 @@ void onPacket(transport::Packet &packet) {
                 panel.sound(volume, muted);
         } else if (face.state == State::Thinking && message.startsWith("light" + id + " ")) {
             String value = message.substring(6 + id.length());
-            if (value == String(value.toInt())) panel.light(value.toInt());
+            if (panel.lightVersion == lightAtStop && value == String(value.toInt()))
+                panel.light(value.toInt());
         } else if (message == "sleep" + id && (face.state == State::Speaking ||
                                                 face.state == State::Thinking)) {
             panel.asleep = true;

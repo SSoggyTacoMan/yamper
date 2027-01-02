@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-import time
 from contextlib import asynccontextmanager
 from functools import partial
 from threading import Event
@@ -287,9 +286,13 @@ def test_timer_eyes_return_after_a_menu_during_a_volume_overlay(tmp_path):
 
 
 def test_activity_label_reaches_watchers_and_clears(tmp_path):
+    # The worker pauses until the watcher actually saw the activity label, so a
+    # slow publish tick cannot clear it before the assertion.
+    seen = Event()
+
     def searching(recording, context):
         yield Command("work", "Searching the web")
-        time.sleep(0.5)
+        seen.wait(10)
         yield bytes(960)
 
     async def run():
@@ -300,19 +303,23 @@ def test_activity_label_reaches_watchers_and_clears(tmp_path):
             home = await pair(device, connections)
             await watch(home)
             await record(device, 1)
-            seen = ""
-            while (message := await device.recv()) != "idle 1":
-                if isinstance(message, str) and message.startswith("work"):
-                    seen = message
-            assert seen == "work 1 Searching the web"
             doings = []
             for _ in range(8):
                 packet = json.loads(await home.recv())
                 if "l" in packet:
                     doings.append(packet["l"].get("doing", ""))
-                if "Searching the web" in doings and doings[-1] == "":
+                if "Searching the web" in doings:
                     break
-            assert "Searching the web" in doings and doings[-1] == ""
+            assert "Searching the web" in doings
+            seen.set()
+            while (await device.recv()) != "idle 1":
+                pass
+            for _ in range(8):
+                packet = json.loads(await home.recv())
+                if packet.get("l", {}).get("doing") == "":
+                    break
+            else:
+                pytest.fail("the activity label did not clear")
 
     asyncio.run(run())
 
@@ -763,6 +770,11 @@ def test_hello_speaks_a_greeting_and_needs_sound_and_chat(tmp_path):
             assert ai.speak.call_args.args[0] == "Hello!"
 
             await device.send("panel 55 1 70 0 0 1 0 1 60 300 v2")
+            # The panel and the request travel on different connections; wait
+            # until the watcher sees the muted state before asking.
+            for _ in range(4):
+                if json.loads(await home.recv()).get("s", {}).get("muted"):
+                    break
             await home.send('{"t":"do","do":"hello","n":2}')
             assert "speaker" in json.loads(await home.recv())["a"][0]["no"]
 

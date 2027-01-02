@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 from typing import Any
 
 from yamper import config, persona, skills
@@ -82,13 +82,18 @@ class Link:
 
 
 class Companion(Skills):
-    def __init__(self, directory: Path | None = None, clock: Clock | None = None):
+    def __init__(
+        self,
+        directory: Path | None = None,
+        clock: Clock | None = None,
+        profile_lock: Lock | None = None,
+    ):
         # Provider workers and the dashboard share this session. Keep all disk
         # and memory edits together. No lock is held during a provider request.
         self.lock = RLock()
         self.revision = 0
         self.chat_revision = 0
-        self.profile = JsonFile(directory / "v2-profile.json") if directory else None
+        self.profile = JsonFile(directory / "v2-profile.json", profile_lock) if directory else None
         saved = self.profile.load() if self.profile else {}
         cfg = config.Config(
             robot_name=config.ROBOT_NAME,

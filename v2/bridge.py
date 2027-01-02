@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 
 import numpy as np
@@ -335,8 +335,9 @@ async def session(
     memory_dir: Path | None,
     timings: bool,
     site: Site | None,
+    profile_lock: Lock | None = None,
 ) -> None:
-    companion = Companion(memory_dir)
+    companion = Companion(memory_dir, profile_lock=profile_lock)
     dashboard = Dashboard(site, socket, companion) if site else None
     if dashboard:
         dashboard.state["ai"] = getattr(reply, "func", None) is voice_reply
@@ -544,6 +545,8 @@ def server(
         raise ValueError("Supply --cert and --key for a network listener.")
     if site:
         site.check_cleanup(site.identity(), memory_dir)
+    # A reconnect must see the earlier session's finished profile writes.
+    profile_lock = Lock()
     busy = False
 
     async def connect(socket: ServerConnection) -> None:
@@ -582,7 +585,7 @@ def server(
                         pass
                 await socket.close(1013, "Removal pending")
                 return
-            await session(socket, reply, memory_dir, timings, site)
+            await session(socket, reply, memory_dir, timings, site, profile_lock)
         finally:
             busy = False
 

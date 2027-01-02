@@ -18,6 +18,8 @@ struct Controls : Schedule {
     // Increases with every actual volume or mute change, so a delayed "sound"
     // response can be ignored even when the value returned to the earlier one.
     uint32_t soundVersion = 0;
+    // Same guard for a delayed "light" answer from an older voice turn.
+    uint32_t lightVersion = 0;
     int brightness = 80;
     bool muted = false;
     bool asleep = false;
@@ -227,6 +229,7 @@ struct Controls : Schedule {
 
     bool light(int percent) {
         if (percent < 1 || percent > 100) return false;
+        if (percent != brightness) ++lightVersion;
         brightness = percent;
         return true;
     }
