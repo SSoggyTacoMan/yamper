@@ -1,11 +1,5 @@
 # Owner tasks (human, on real hardware)
 
-> **Run with (T3 Code / Devin):** folder `/Users/maaren/yamper` · model
-> `claude-opus-5-6-medium` · Thinking **high** (max for CAD/architecture) · Session Mode
-> Code · `/goal` **yes**. Prompt: `~/GOAL_PROMPTS.md` #13 — full product pass: 3D
-> model/parts/CAD, BOM/wiring/assembly and matching firmware/software, not only Python.
-> Read `docs/ROADMAP.md` §7 first. Read-only subagents ok; one writer.
-
 Only you can do these: they need the printer, the real parts, your accounts or your keys. Nothing below has been done yet. Go from top to bottom; each part finds problems that are harder to fix later.
 
 ## 1. Before you order or print
