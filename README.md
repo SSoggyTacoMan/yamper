@@ -1,30 +1,34 @@
 # Yamper
 
-**ESP32-S3 prototype:** [V2 parts and soldering checks](docs/V2_BOM.md) · [Build Yamper V2](hardware/docs/V2_BUILD.md) · [Printable bench guide](hardware/docs/V2_BUILD.pdf) · [Try the bridge](v2/README.md) · [Validation plan](docs/V2_PLAN.md). The Pi-based instructions below describe V1.
-
-A personal assistant in a small robot that you build yourself. Take it along in your bag, or put it in its dock and just talk to it. It has two expressive OLED eyes, one talk button, a small dial, and a battery that you charge with USB-C.
+Yamper is a small 3D-printed robot you talk to. It has two OLED screens for eyes, a talk button, a volume dial and a battery that charges over USB-C. You build it yourself, and it works in its dock or in your bag.
 
 ![Yamper](hardware/images/front.jpg)
 
-> **Status:** the case, the software and the website are finished on the computer. Nothing has been printed or run on a real Pi yet, and the website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com) with Turnstile and Resend login codes (receiving a live login code and connecting an app there are not tested yet). What still has to be checked is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+**Nobody has built one yet.** The case, the software and the website are finished and tested on a computer, but nothing has been printed or run on a real Pi. The website is online at [yamper.ssoggy.com](https://yamper.ssoggy.com). What still needs checking on real hardware is in [docs/OWNER_TASKS.md](docs/OWNER_TASKS.md).
+
+There are two versions. This page describes V1, which runs on a Raspberry Pi Zero 2 W. V2 is a cheaper prototype on an ESP32-S3: see the [build guide](hardware/docs/V2_BUILD.md) ([PDF](hardware/docs/V2_BUILD.pdf)), the [parts](docs/V2_BOM.md), the [bridge](v2/README.md) and the [plan](docs/V2_PLAN.md).
 
 ## What it does
 
-- **Talk.** Hold the button and speak, or tap it once and just speak. After an answer it listens for 8 more seconds, so you can go on without the button. Press while it talks to interrupt it.
-- **Finds things out.** It searches the web when it needs to, and when you say "research" it digs into a subject, tells you the result, and puts the whole report with its sources on the website.
-- **Knows your things**, if you connect them: Google Calendar, Todoist, Gmail, Notion, Slack, Google Drive, GitHub, Linear and Spotify. It can read, add an event or a to-do, and control the music. It can never send, change or delete.
-- **Shows what it does with its eyes.** A magnifying glass while it searches, sunglasses when you take it along, tears of laughter, a fly that it follows, and dizzy when you spin the dial.
-- **Is at home in two places.** In its dock it shows the time and stays awake during the day. On the go it saves its battery and can use the hotspot of your phone.
-- **Has a character.** Moods that change with the time, the battery and attention. It learns your name and remembers what you tell it, until you say "forget everything".
-- **Works without AI too.** Time, date, timers, alarms, reminders, volume, battery, jokes, dice and "what can you do" are answered on the robot itself.
-- **Can listen for "Hey Yamper"**, if you turn that on, and only while it is charging. Then you need no button. It is off by default.
-- **Has a dial.** Turn it for the volume, press it to mute, and hold it for a short menu that Yamper reads out loud.
-- **Has a dashboard** on the web, in the colour of your own Yamper. Chat with it, set timers, read its research, see what it knows, tell it in your own words how to be, and change everything else.
-- **Keeps private things private.** The light in the button is on while it records. Sound is never stored, conversations are never in the logs, and the website cannot read what Yamper knows.
+Hold the button and talk, or tap it once and talk. After an answer it keeps listening for 8 seconds, so you can go on without the button. Press the button while it talks to interrupt it.
 
-You need one AI service. If you have ChatGPT Plus or Pro, Yamper can use that. Or log in to OpenRouter on the website, and set how much it may cost in a month. A key for [Hack Club AI](https://ai.hackclub.com/dashboard), free for teenagers, or OpenAI works too. What you say goes to that service, and with the standard settings to Google to turn speech into text and back.
+It can search the web. If you say "research" and a subject, it reads for longer, tells you the result, and puts the report with its sources on the website.
 
-## Try it without any hardware
+You can connect Google Calendar, Todoist, Gmail, Notion, Slack, Google Drive, GitHub, Linear and Spotify. It can read them, add an event or a to-do, and control the music. It can't send, change or delete anything.
+
+Time, timers, alarms, reminders, volume and battery are handled on the robot itself, without AI. The dial sets the volume, mutes when you press it, and opens a spoken menu when you hold it. The wake word "Hey Yamper" is off by default and only works while it charges.
+
+The eyes show what it is doing: a magnifying glass while it searches, the time while it charges, sunglasses when you unplug it. Spin the dial too fast and it gets dizzy.
+
+On the website you can chat with it, set timers, read its research, see and delete what it remembers about you, and change its settings.
+
+## Privacy and cost
+
+The light in the button is on while it records. Sound is never stored, conversations are not logged, and the website's server can't read what Yamper knows about you.
+
+What you say does go to an AI service that you choose: your own ChatGPT Plus or Pro plan, OpenRouter with a monthly limit that you set, OpenAI, or [Hack Club AI](https://ai.hackclub.com/dashboard), which is free for teenagers. With the standard settings, Google turns speech into text and back.
+
+## Try it without hardware
 
 ```bash
 cd software
