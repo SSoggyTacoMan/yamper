@@ -149,6 +149,9 @@ struct Controls : Schedule {
     void dial(uint32_t now, bool down, int step, bool canEdit) {
         if (down && !wasDown) {
             pressed = now;
+            // A press is an interaction too, or a menu could time out mid-tap
+            // and the release would toggle mute instead of selecting.
+            if (editing()) interacted = now;
             handled = (mode == Ring || asleep);
             if (handled) dismiss();
         }

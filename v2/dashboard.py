@@ -920,6 +920,9 @@ class Dashboard:
                         self.dirty = True
                     current = self.private() if self.watch else None
                     if self.dirty or (self.watch and private != current):
+                        # Clear before the send: a board update arriving while
+                        # send() waits on backpressure stays dirty for next time.
+                        self.dirty = False
                         update: dict[str, Any] = {"t": "now"}
                         if previous != self.state:
                             update["s"] = self.state
@@ -932,7 +935,6 @@ class Dashboard:
                         if len(update) > 1:
                             await self.send(update)
                             sent = self.loop.time()
-                        self.dirty = False
                 if self.loop.time() - sent >= 25:
                     await socket.send("p")
                     sent = self.loop.time()
